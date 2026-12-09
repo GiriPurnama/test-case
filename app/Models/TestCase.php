@@ -1,0 +1,126 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class TestCase extends Model
+{
+    use HasFactory;
+
+    public const RESULT_PASSED = 'Passed';
+
+    public const RESULT_FAILED = 'Failed';
+
+    public const RESULT_BLOCKED = 'Blocked';
+
+    public const RESULT_NOT_RUN = 'Belum Diuji';
+
+    public const RESULTS = [
+        self::RESULT_PASSED,
+        self::RESULT_FAILED,
+        self::RESULT_BLOCKED,
+        self::RESULT_NOT_RUN,
+    ];
+
+    public const TYPES = [
+        'Positif',
+        'Negatif',
+    ];
+
+    protected $fillable = [
+        'test_project_id',
+        'no',
+        'module',
+        'feature_code',
+        'function_name',
+        'test_id',
+        'reference',
+        'type',
+        'script_test',
+        'procedure_test',
+        'expected_result',
+        'result',
+        'actual_result',
+        'tester_name',
+        'test_date',
+        'evidence',
+        'evidence_path',
+        'evidence_original_name',
+        'created_by',
+        'updated_by',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'test_date' => 'date',
+        ];
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(TestProject::class, 'test_project_id');
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function audits(): HasMany
+    {
+        return $this->hasMany(TestCaseAudit::class);
+    }
+
+    public function evidences(): HasMany
+    {
+        return $this->hasMany(TestCaseEvidence::class)->latest();
+    }
+
+    /**
+     * Ringkasan evidence untuk laporan: teks/link dan daftar nama file.
+     */
+    public function evidenceSummary(): ?string
+    {
+        $files = $this->relationLoaded('evidences')
+            ? $this->evidences->pluck('original_name')
+            : $this->evidences()->pluck('original_name');
+
+        $parts = array_filter([
+            $this->evidence,
+            $files->isNotEmpty() ? $files->implode(', ') : null,
+        ]);
+
+        return $parts === [] ? null : implode(' | ', $parts);
+    }
+
+    public function hasEvidenceFile(): bool
+    {
+        return $this->evidences()->exists();
+    }
+
+    public function scopeFilter(Builder $query, array $filters): Builder
+    {
+        return $query
+            ->when($filters['from'] ?? null, fn (Builder $q, $date) => $q->whereDate('test_date', '>=', $date))
+            ->when($filters['to'] ?? null, fn (Builder $q, $date) => $q->whereDate('test_date', '<=', $date))
+            ->when($filters['project_id'] ?? null, fn (Builder $q, $id) => $q->where('test_project_id', $id))
+            ->when($filters['type'] ?? null, fn (Builder $q, $type) => $q->where('type', $type))
+            ->when($filters['result'] ?? null, fn (Builder $q, $result) => $q->where('result', $result))
+            ->when($filters['module'] ?? null, fn (Builder $q, $module) => $q->where('module', $module))
+            ->when($filters['q'] ?? null, function (Builder $q, $term) {
+                $q->where(function (Builder $inner) use ($term) {
+                    $like = '%'.$term.'%';
+                    $inner->where('test_id', 'ilike', $like)
+                        ->orWhere('script_test', 'ilike', $like)
+                        ->orWhere('function_name', 'ilike', $like)
+                        ->orWhere('tester_name', 'ilike', $like);
+                });
+            });
+    }
+}
