@@ -13,26 +13,40 @@ class TestCaseFilters
      */
     public static function fromRequest(Request $request, bool $defaultRange = false): array
     {
-        $from = self::date($request->query('from'));
-        $to = self::date($request->query('to'));
+        return self::fromArray($request->query(), $defaultRange);
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array{from: ?string, to: ?string, project_id: ?int, type: ?string, result: ?string, module: ?string, q: ?string}
+     */
+    public static function fromArray(array $values, bool $defaultRange = false): array
+    {
+        $from = self::date($values['from'] ?? null);
+        $to = self::date($values['to'] ?? null);
 
         if ($defaultRange && ! $from && ! $to) {
             $from = Carbon::today()->startOfMonth()->toDateString();
             $to = Carbon::today()->toDateString();
         }
 
-        $type = $request->query('type');
-        $result = $request->query('result');
+        $type = $values['type'] ?? null;
+        $result = $values['result'] ?? null;
 
         return [
             'from' => $from,
             'to' => $to,
-            'project_id' => $request->filled('project_id') ? (int) $request->query('project_id') : null,
+            'project_id' => self::filled($values['project_id'] ?? null) ? (int) $values['project_id'] : null,
             'type' => in_array($type, TestCase::TYPES, true) ? $type : null,
             'result' => in_array($result, TestCase::RESULTS, true) ? $result : null,
-            'module' => $request->filled('module') ? (string) $request->query('module') : null,
-            'q' => $request->filled('q') ? trim((string) $request->query('q')) : null,
+            'module' => self::filled($values['module'] ?? null) ? (string) $values['module'] : null,
+            'q' => self::filled($values['q'] ?? null) ? trim((string) $values['q']) : null,
         ];
+    }
+
+    private static function filled(mixed $value): bool
+    {
+        return $value !== null && $value !== '' && $value !== [];
     }
 
     private static function date(mixed $value): ?string

@@ -91,11 +91,20 @@
 
     <form method="POST" action="{{ route('test-cases.bulk-update') }}" id="bulkForm">
         @csrf
+        <input type="hidden" name="select_all" id="bulkSelectAll" value="0">
+        <input type="hidden" name="filter[from]" value="{{ $filters['from'] }}">
+        <input type="hidden" name="filter[to]" value="{{ $filters['to'] }}">
+        <input type="hidden" name="filter[project_id]" value="{{ $filters['project_id'] }}">
+        <input type="hidden" name="filter[type]" value="{{ $filters['type'] }}">
+        <input type="hidden" name="filter[result]" value="{{ $filters['result'] }}">
+        <input type="hidden" name="filter[module]" value="{{ $filters['module'] }}">
+        <input type="hidden" name="filter[q]" value="{{ $filters['q'] }}">
+
         <div class="card bulk-card">
             <div class="bulk-bar">
                 <div class="bulk-info">
                     <strong id="bulkCount">0</strong> test case dipilih
-                    <div class="small muted">Centang test case, lalu ubah hasil/tester/tanggal sekaligus.</div>
+                    <div class="small muted" id="bulkHint">Centang test case, lalu ubah hasil/tester/tanggal sekaligus. Kotak centang di header tabel mencentang seluruh data sesuai filter (lintas halaman).</div>
                 </div>
                 <div class="bulk-fields">
                     <div class="field">
@@ -134,7 +143,7 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th style="width:36px"><input type="checkbox" id="checkAll" title="Pilih semua di halaman ini"></th>
+                        <th style="width:36px"><input type="checkbox" id="checkAll" data-total="{{ $testCases->total() }}" title="Pilih semua test case sesuai filter (lintas halaman)"></th>
                         <th style="width:52px">No</th>
                         <th>Test ID</th>
                         <th>Modul / Fungsi</th>

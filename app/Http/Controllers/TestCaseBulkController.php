@@ -5,9 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\TestCase;
 use App\Models\TestCaseAudit;
 use App\Support\TestCaseAuditLogger;
+use App\Support\TestCaseFilters;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -17,14 +20,12 @@ class TestCaseBulkController extends Controller
     public function update(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:500'],
+            'select_all' => ['nullable', 'boolean'],
+            'ids' => ['nullable', 'array', 'max:500'],
             'ids.*' => ['integer', 'exists:test_cases,id'],
             'result' => ['nullable', Rule::in(TestCase::RESULTS)],
             'tester_name' => ['nullable', 'string', 'max:100'],
             'test_date' => ['nullable', 'date'],
-        ], [
-            'ids.required' => 'Pilih minimal satu test case terlebih dahulu.',
-            'ids.min' => 'Pilih minimal satu test case terlebih dahulu.',
         ]);
 
         $updates = array_filter([
@@ -39,11 +40,17 @@ class TestCaseBulkController extends Controller
             ]);
         }
 
+        $testCases = $this->selectedTestCases($request);
+
+        if ($testCases->isEmpty()) {
+            return back()->withInput()->withErrors([
+                'ids' => 'Pilih minimal satu test case terlebih dahulu.',
+            ]);
+        }
+
         $updated = 0;
 
-        DB::transaction(function () use ($data, $updates, $request, &$updated) {
-            $testCases = TestCase::query()->whereIn('id', $data['ids'])->get();
-
+        DB::transaction(function () use ($testCases, $updates, $request, &$updated) {
             foreach ($testCases as $testCase) {
                 $changes = TestCaseAuditLogger::diff($testCase, $updates);
 
@@ -66,19 +73,23 @@ class TestCaseBulkController extends Controller
 
     public function destroy(Request $request): RedirectResponse
     {
-        $data = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:500'],
+        $request->validate([
+            'select_all' => ['nullable', 'boolean'],
+            'ids' => ['nullable', 'array', 'max:500'],
             'ids.*' => ['integer', 'exists:test_cases,id'],
-        ], [
-            'ids.required' => 'Pilih minimal satu test case terlebih dahulu.',
-            'ids.min' => 'Pilih minimal satu test case terlebih dahulu.',
         ]);
+
+        $testCases = $this->selectedTestCases($request);
+
+        if ($testCases->isEmpty()) {
+            return back()->withInput()->withErrors([
+                'ids' => 'Pilih minimal satu test case terlebih dahulu.',
+            ]);
+        }
 
         $deleted = 0;
 
-        DB::transaction(function () use ($data, &$deleted) {
-            $testCases = TestCase::query()->whereIn('id', $data['ids'])->get();
-
+        DB::transaction(function () use ($testCases, &$deleted) {
             foreach ($testCases as $testCase) {
                 foreach ($testCase->evidences as $evidence) {
                     Storage::disk('local')->delete($evidence->path);
@@ -95,21 +106,25 @@ class TestCaseBulkController extends Controller
     public function copy(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:500'],
+            'select_all' => ['nullable', 'boolean'],
+            'ids' => ['nullable', 'array', 'max:500'],
             'ids.*' => ['integer', 'exists:test_cases,id'],
             'copy_date' => ['nullable', 'date'],
-        ], [
-            'ids.required' => 'Pilih minimal satu test case terlebih dahulu.',
-            'ids.min' => 'Pilih minimal satu test case terlebih dahulu.',
         ]);
+
+        $testCases = $this->selectedTestCases($request);
+
+        if ($testCases->isEmpty()) {
+            return back()->withInput()->withErrors([
+                'ids' => 'Pilih minimal satu test case terlebih dahulu.',
+            ]);
+        }
 
         $targetDate = $data['copy_date'] ?? Carbon::today()->toDateString();
         $nextNo = (int) TestCase::max('no') + 1;
         $copied = 0;
 
-        DB::transaction(function () use ($data, $targetDate, $request, &$nextNo, &$copied) {
-            $testCases = TestCase::query()->whereIn('id', $data['ids'])->orderBy('id')->get();
-
+        DB::transaction(function () use ($testCases, $targetDate, $request, &$nextNo, &$copied) {
             foreach ($testCases as $testCase) {
                 $copy = $testCase->replicate();
                 $copy->no = $nextNo++;
@@ -131,5 +146,34 @@ class TestCaseBulkController extends Controller
         });
 
         return back()->with('status', "{$copied} test case berhasil diduplikasi ke tanggal ".Carbon::parse($targetDate)->format('d/m/Y').'.');
+    }
+
+    /**
+     * Test case yang akan diproses oleh aksi massal.
+     *
+     * Jika "pilih semua" aktif, seluruh test case yang cocok dengan filter
+     * halaman saat ini ikut diproses (lintas halaman). Jika tidak, hanya
+     * test case yang dicentang secara manual.
+     *
+     * @return Collection<int, TestCase>
+     */
+    private function selectedTestCases(Request $request): Collection
+    {
+        return $this->selectedQuery($request)->get();
+    }
+
+    private function selectedQuery(Request $request): Builder
+    {
+        if ($request->boolean('select_all')) {
+            $filters = TestCaseFilters::fromArray((array) $request->input('filter', []));
+
+            return TestCase::query()
+                ->filter($filters)
+                ->ordered();
+        }
+
+        return TestCase::query()
+            ->whereIn('id', (array) $request->input('ids', []))
+            ->ordered();
     }
 }

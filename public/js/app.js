@@ -25,44 +25,81 @@ document.addEventListener('DOMContentLoaded', function () {
 
     var checkAll = document.getElementById('checkAll');
     var caseCheckboxes = Array.prototype.slice.call(document.querySelectorAll('.case-checkbox'));
+    var selectAllInput = document.getElementById('bulkSelectAll');
     var bulkCount = document.getElementById('bulkCount');
+    var bulkHint = document.getElementById('bulkHint');
     var bulkSubmit = document.getElementById('bulkSubmit');
     var bulkCopy = document.getElementById('bulkCopy');
     var bulkDelete = document.getElementById('bulkDelete');
+    var totalMatching = checkAll ? parseInt(checkAll.getAttribute('data-total'), 10) || 0 : 0;
+
+    function formatNumber(value) {
+        return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    }
+
+    function selectAllActive() {
+        return !!selectAllInput && selectAllInput.value === '1';
+    }
 
     function syncBulkSelection() {
         var checked = caseCheckboxes.filter(function (box) { return box.checked; }).length;
+        var total = selectAllActive() ? totalMatching : checked;
 
         if (bulkCount) {
-            bulkCount.textContent = checked;
+            bulkCount.textContent = formatNumber(total);
+        }
+
+        if (bulkHint) {
+            bulkHint.textContent = selectAllActive()
+                ? 'Seluruh ' + formatNumber(totalMatching) + ' test case sesuai filter akan diproses (lintas halaman).'
+                : 'Hanya ' + formatNumber(checked) + ' test case yang dicentang akan diproses.';
         }
 
         if (bulkSubmit) {
-            bulkSubmit.disabled = checked === 0;
+            bulkSubmit.disabled = total === 0;
         }
 
         if (bulkCopy) {
-            bulkCopy.disabled = checked === 0;
+            bulkCopy.disabled = total === 0;
         }
 
         if (bulkDelete) {
-            bulkDelete.disabled = checked === 0;
+            bulkDelete.disabled = total === 0;
+            bulkDelete.setAttribute('data-confirm', selectAllActive()
+                ? 'Hapus seluruh ' + formatNumber(totalMatching) + ' test case sesuai filter? Tindakan ini tidak dapat dibatalkan.'
+                : 'Hapus ' + formatNumber(checked) + ' test case yang dipilih? Tindakan ini tidak dapat dibatalkan.');
         }
 
         if (checkAll) {
-            checkAll.checked = caseCheckboxes.length > 0 && checked === caseCheckboxes.length;
-            checkAll.indeterminate = checked > 0 && checked < caseCheckboxes.length;
+            checkAll.checked = selectAllActive()
+                ? totalMatching > 0
+                : caseCheckboxes.length > 0 && checked === caseCheckboxes.length;
+            checkAll.indeterminate = ! selectAllActive()
+                && checked > 0 && checked < caseCheckboxes.length;
         }
     }
 
     if (checkAll) {
         checkAll.addEventListener('change', function () {
+            if (selectAllInput) {
+                selectAllInput.value = checkAll.checked ? '1' : '0';
+            }
+
             caseCheckboxes.forEach(function (box) { box.checked = checkAll.checked; });
             syncBulkSelection();
         });
     }
 
-    caseCheckboxes.forEach(function (box) { box.addEventListener('change', syncBulkSelection); });
+    caseCheckboxes.forEach(function (box) {
+        box.addEventListener('change', function () {
+            if (! box.checked && selectAllActive() && selectAllInput) {
+                selectAllInput.value = '0';
+            }
+
+            syncBulkSelection();
+        });
+    });
+
     syncBulkSelection();
 
     document.querySelectorAll('form[data-confirm]').forEach(function (form) {

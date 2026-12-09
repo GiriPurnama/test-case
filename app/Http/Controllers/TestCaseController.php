@@ -23,8 +23,7 @@ class TestCaseController extends Controller
         $testCases = TestCase::query()
             ->with('project')
             ->filter($filters)
-            ->orderByDesc('test_date')
-            ->orderByDesc('id')
+            ->ordered()
             ->paginate(15)
             ->withQueryString();
 

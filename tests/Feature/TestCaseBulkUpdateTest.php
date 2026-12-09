@@ -99,4 +99,125 @@ class TestCaseBulkUpdateTest extends TestCase
 
         $this->assertSame(TestCaseModel::RESULT_NOT_RUN, $case->fresh()->result);
     }
+
+    public function test_bulk_update_with_select_all_updates_every_case_matching_the_filter(): void
+    {
+        $user = User::factory()->create();
+        $project = TestProject::factory()->create();
+
+        $matching = TestCaseModel::factory()->count(3)->create([
+            'test_project_id' => $project->id,
+            'module' => 'Login',
+            'result' => TestCaseModel::RESULT_NOT_RUN,
+            'test_date' => null,
+        ]);
+
+        $other = TestCaseModel::factory()->create([
+            'test_project_id' => $project->id,
+            'module' => 'Invoice',
+            'result' => TestCaseModel::RESULT_NOT_RUN,
+            'test_date' => null,
+        ]);
+
+        $this->actingAs($user)->post(route('test-cases.bulk-update'), [
+            'select_all' => 1,
+            'ids' => [],
+            'filter' => ['module' => 'Login'],
+            'result' => TestCaseModel::RESULT_PASSED,
+        ])->assertRedirect();
+
+        foreach ($matching as $case) {
+            $this->assertSame(TestCaseModel::RESULT_PASSED, $case->fresh()->result);
+        }
+
+        $this->assertSame(TestCaseModel::RESULT_NOT_RUN, $other->fresh()->result);
+    }
+
+    public function test_bulk_update_with_select_all_follows_the_active_search(): void
+    {
+        $user = User::factory()->create();
+        $project = TestProject::factory()->create();
+
+        $found = TestCaseModel::factory()->create([
+            'test_project_id' => $project->id,
+            'test_id' => 'TC-FOUND',
+            'result' => TestCaseModel::RESULT_NOT_RUN,
+            'test_date' => null,
+        ]);
+
+        $missing = TestCaseModel::factory()->create([
+            'test_project_id' => $project->id,
+            'test_id' => 'TC-OTHER',
+            'result' => TestCaseModel::RESULT_NOT_RUN,
+            'test_date' => null,
+        ]);
+
+        $this->actingAs($user)->post(route('test-cases.bulk-update'), [
+            'select_all' => 1,
+            'ids' => [],
+            'filter' => ['q' => 'FOUND'],
+            'result' => TestCaseModel::RESULT_PASSED,
+        ])->assertRedirect();
+
+        $this->assertSame(TestCaseModel::RESULT_PASSED, $found->fresh()->result);
+        $this->assertSame(TestCaseModel::RESULT_NOT_RUN, $missing->fresh()->result);
+    }
+
+    public function test_bulk_update_with_manual_selection_only_updates_checked_cases(): void
+    {
+        $user = User::factory()->create();
+        $project = TestProject::factory()->create();
+
+        $checked = TestCaseModel::factory()->create([
+            'test_project_id' => $project->id,
+            'module' => 'Login',
+            'result' => TestCaseModel::RESULT_NOT_RUN,
+            'test_date' => null,
+        ]);
+
+        $unchecked = TestCaseModel::factory()->create([
+            'test_project_id' => $project->id,
+            'module' => 'Login',
+            'result' => TestCaseModel::RESULT_NOT_RUN,
+            'test_date' => null,
+        ]);
+
+        $this->actingAs($user)->post(route('test-cases.bulk-update'), [
+            'select_all' => 0,
+            'ids' => [$checked->id],
+            'filter' => ['module' => 'Login'],
+            'result' => TestCaseModel::RESULT_PASSED,
+        ])->assertRedirect();
+
+        $this->assertSame(TestCaseModel::RESULT_PASSED, $checked->fresh()->result);
+        $this->assertSame(TestCaseModel::RESULT_NOT_RUN, $unchecked->fresh()->result);
+    }
+
+    public function test_bulk_delete_with_select_all_removes_every_case_matching_the_filter(): void
+    {
+        $user = User::factory()->create();
+        $project = TestProject::factory()->create();
+
+        $matching = TestCaseModel::factory()->count(2)->create([
+            'test_project_id' => $project->id,
+            'module' => 'Login',
+        ]);
+
+        $keep = TestCaseModel::factory()->create([
+            'test_project_id' => $project->id,
+            'module' => 'Invoice',
+        ]);
+
+        $this->actingAs($user)->post(route('test-cases.bulk-delete'), [
+            'select_all' => 1,
+            'ids' => [],
+            'filter' => ['module' => 'Login'],
+        ])->assertRedirect();
+
+        foreach ($matching as $case) {
+            $this->assertDatabaseMissing('test_cases', ['id' => $case->id]);
+        }
+
+        $this->assertDatabaseHas('test_cases', ['id' => $keep->id]);
+    }
 }

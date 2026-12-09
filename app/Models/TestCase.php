@@ -116,13 +116,27 @@ class TestCase extends Model
             ->when($filters['result'] ?? null, fn (Builder $q, $result) => $q->where('result', $result))
             ->when($filters['module'] ?? null, fn (Builder $q, $module) => $q->where('module', $module))
             ->when($filters['q'] ?? null, function (Builder $q, $term) {
-                $q->where(function (Builder $inner) use ($term) {
-                    $like = '%'.$term.'%';
-                    $inner->where('test_id', 'ilike', $like)
-                        ->orWhere('script_test', 'ilike', $like)
-                        ->orWhere('function_name', 'ilike', $like)
-                        ->orWhere('tester_name', 'ilike', $like);
+                $operator = $q->getConnection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+                $like = '%'.$term.'%';
+
+                $q->where(function (Builder $inner) use ($operator, $like) {
+                    $inner->where('test_id', $operator, $like)
+                        ->orWhere('script_test', $operator, $like)
+                        ->orWhere('function_name', $operator, $like)
+                        ->orWhere('tester_name', $operator, $like);
                 });
             });
+    }
+
+    /**
+     * Urutan standar daftar test case: berdasarkan nomor urut (No).
+     * Test case tanpa nomor urut selalu berada di akhir.
+     */
+    public function scopeOrdered(Builder $query): Builder
+    {
+        return $query
+            ->orderByRaw('no IS NULL')
+            ->orderBy('no')
+            ->orderBy('id');
     }
 }
