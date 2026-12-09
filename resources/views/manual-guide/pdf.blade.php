@@ -178,6 +178,28 @@
             white-space: normal;
         }
 
+        table.checklist {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 4px;
+        }
+
+        table.checklist th {
+            background: #1e3a5f;
+            color: #ffffff;
+            font-size: 8px;
+            text-align: left;
+            padding: 4px;
+            border: 1px solid #1e3a5f;
+        }
+
+        table.checklist td {
+            border: 1px solid #cbd5e1;
+            font-size: 8.5px;
+            padding: 4px;
+            vertical-align: top;
+        }
+
         .shot {
             margin-top: 12px;
             text-align: center;
@@ -312,6 +334,32 @@
                 <div class="block">
                     <h2>{{ $useAi ? 'Langkah Penggunaan' : 'Langkah Pengujian' }}</h2>
                     <div class="body">{!! nl2br(e($stepsText)) !!}</div>
+                </div>
+            @endif
+
+            @if (! empty($step['case_steps']))
+                <div class="block">
+                    <h2>Checklist Eksekusi</h2>
+                    <table class="checklist">
+                        <thead>
+                            <tr>
+                                <th style="width:8%">#</th>
+                                <th style="width:52%">Langkah</th>
+                                <th style="width:28%">Hasil Diharapkan</th>
+                                <th style="width:12%">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($step['case_steps'] as $caseStep)
+                                <tr>
+                                    <td>{{ $caseStep['position'] }}</td>
+                                    <td>{{ $caseStep['step'] }}</td>
+                                    <td>{{ $caseStep['expected'] ?: '—' }}</td>
+                                    <td>{{ $caseStep['status_label'] }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
                 </div>
             @endif
 

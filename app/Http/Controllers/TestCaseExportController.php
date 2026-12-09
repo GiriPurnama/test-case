@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\TestCaseResultsExport;
+use App\Models\ModuleApproval;
 use App\Models\TestCase;
 use App\Models\TestProject;
 use App\Support\PeriodRange;
@@ -23,9 +24,7 @@ class TestCaseExportController extends Controller
         $period = $this->period($request);
         $date = $this->date($request);
         $range = PeriodRange::make($period, $date);
-        $filters = TestCaseFilters::fromRequest($request);
-        $filters['from'] = $range->start->toDateString();
-        $filters['to'] = $range->end->toDateString();
+        $filters = $this->filters($request, $range);
 
         $query = TestCase::query()->filter($filters);
 
@@ -37,6 +36,7 @@ class TestCaseExportController extends Controller
             'previewCount' => (clone $query)->count(),
             'previewPassed' => (clone $query)->where('result', TestCase::RESULT_PASSED)->count(),
             'previewFailed' => (clone $query)->where('result', TestCase::RESULT_FAILED)->count(),
+            'previewCases' => (clone $query)->ordered()->limit(25)->get(),
             'projects' => TestProject::orderBy('name')->get(),
             'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
         ]);
@@ -62,6 +62,7 @@ class TestCaseExportController extends Controller
             'meta' => $meta,
             'summary' => new UatReportSummary($cases),
             'signoff' => $signoff,
+            'approvals' => ModuleApproval::query()->with('project')->orderBy('module')->get(),
             'includeEvidence' => $request->boolean('include_evidence'),
         ])->setPaper('a4', 'landscape');
 
@@ -78,6 +79,13 @@ class TestCaseExportController extends Controller
         );
 
         $filename = 'laporan-uat-'.$range->slug.'.pdf';
+
+        if ($request->boolean('inline')) {
+            return response()->stream(fn () => print ($pdf->output()), 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'inline; filename="'.$filename.'"',
+            ]);
+        }
 
         return response()->streamDownload(
             fn () => print ($pdf->output()),
@@ -115,6 +123,27 @@ class TestCaseExportController extends Controller
     }
 
     /**
+     * Filter laporan. Rentang tanggal ditentukan oleh periode laporan,
+     * kecuali periode "Semua Periode" yang tidak membatasi tanggal.
+     *
+     * @return array<string, mixed>
+     */
+    private function filters(Request $request, PeriodRange $range): array
+    {
+        $filters = TestCaseFilters::fromRequest($request);
+
+        if ($range->hasRange()) {
+            $filters['from'] = $range->start->toDateString();
+            $filters['to'] = $range->end->toDateString();
+        } else {
+            $filters['from'] = null;
+            $filters['to'] = null;
+        }
+
+        return $filters;
+    }
+
+    /**
      * @return array{0: Collection<int, TestCase>, 1: PeriodRange, 2: array<string, string>, 3: ?TestProject}
      */
     private function report(Request $request): array
@@ -122,9 +151,7 @@ class TestCaseExportController extends Controller
         $period = $this->period($request);
         $date = $this->date($request);
         $range = PeriodRange::make($period, $date);
-        $filters = TestCaseFilters::fromRequest($request);
-        $filters['from'] = $range->start->toDateString();
-        $filters['to'] = $range->end->toDateString();
+        $filters = $this->filters($request, $range);
 
         $cases = TestCase::query()
             ->with(['project', 'evidences'])
@@ -155,9 +182,9 @@ class TestCaseExportController extends Controller
 
     private function period(Request $request): string
     {
-        $period = (string) $request->query('period', 'daily');
+        $period = (string) $request->query('period', 'all');
 
-        return array_key_exists($period, PeriodRange::PERIODS) ? $period : 'daily';
+        return array_key_exists($period, PeriodRange::PERIODS) ? $period : 'all';
     }
 
     private function date(Request $request): Carbon

@@ -242,7 +242,7 @@
         </tr>
         <tr>
             <td class="label">Rentang Tanggal</td>
-            <td class="value">{{ $range->start->format('d/m/Y') }} - {{ $range->end->format('d/m/Y') }}</td>
+            <td class="value">{{ $range->dateLabel() }}</td>
             <td class="label">Environment</td>
             <td class="value">{{ $meta['environment'] }}</td>
         </tr>
@@ -339,6 +339,34 @@
             @endforelse
         </tbody>
     </table>
+
+    @if (! empty($approvals) && $approvals->isNotEmpty())
+        <div class="section-title">Persetujuan Modul</div>
+        <table class="data">
+            <thead>
+                <tr>
+                    <th style="width:22%">Modul</th>
+                    <th style="width:20%">Proyek</th>
+                    <th style="width:22%">Penyetuju</th>
+                    <th style="width:14%">Jabatan</th>
+                    <th style="width:12%">Status</th>
+                    <th style="width:10%">Tanggal</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($approvals as $approval)
+                    <tr>
+                        <td>{{ $approval->module }}</td>
+                        <td>{{ $approval->project?->name ?? '-' }}</td>
+                        <td>{{ $approval->approver_name ?: '-' }}</td>
+                        <td>{{ $approval->approver_position ?: '-' }}</td>
+                        <td class="center">{{ $approval->statusLabel() }}</td>
+                        <td class="center">{{ $approval->approved_at?->format('d/m/Y') ?: '-' }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
 
     <div class="section-title">Detail Hasil Test Case</div>
     <table class="data">

@@ -29,6 +29,7 @@ document.addEventListener('DOMContentLoaded', function () {
     var bulkCount = document.getElementById('bulkCount');
     var bulkHint = document.getElementById('bulkHint');
     var bulkSubmit = document.getElementById('bulkSubmit');
+    var bulkCycle = document.getElementById('bulkCycle');
     var bulkCopy = document.getElementById('bulkCopy');
     var bulkDelete = document.getElementById('bulkDelete');
     var totalMatching = checkAll ? parseInt(checkAll.getAttribute('data-total'), 10) || 0 : 0;
@@ -61,6 +62,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (bulkCopy) {
             bulkCopy.disabled = total === 0;
+        }
+
+        if (bulkCycle) {
+            bulkCycle.disabled = total === 0;
         }
 
         if (bulkDelete) {

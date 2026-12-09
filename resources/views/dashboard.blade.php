@@ -260,6 +260,109 @@
         </div>
     </div>
 
+    <div class="grid-2 mt-3">
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <h2>Temuan UAT Terbuka</h2>
+                    <p>Severity temuan yang masih menunggu tindak lanjut.</p>
+                </div>
+                <a href="{{ route('findings.index') }}" class="btn btn-secondary btn-sm">Kelola Temuan</a>
+            </div>
+            <div class="card-body">
+                <div class="meta-grid">
+                    <div class="meta-item">
+                        <div class="label">Temuan Terbuka</div>
+                        <div class="value" style="font-size:22px;font-weight:800">{{ number_format($findingStats['open'], 0, ',', '.') }}</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Melewati Target</div>
+                        <div class="value" style="font-size:22px;font-weight:800;color:var(--red)">{{ number_format($findingStats['overdue'], 0, ',', '.') }}</div>
+                    </div>
+                    @foreach (\App\Models\UatFinding::SEVERITIES as $value => $label)
+                        <div class="meta-item">
+                            <div class="label">{{ $label }}</div>
+                            <div class="value">{{ number_format((int) ($findingStats['by_severity'][$value] ?? 0), 0, ',', '.') }}</div>
+                        </div>
+                    @endforeach
+                </div>
+
+                @if ($findingStats['oldest'])
+                    <div class="small muted mt-3">
+                        Temuan tertua: <strong>{{ $findingStats['oldest']->title }}</strong>
+                        ({{ $findingStats['oldest']->ageInDays() }} hari, {{ $findingStats['oldest']->severityLabel() }}).
+                    </div>
+                @endif
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <h2>Beban Kerja Tester</h2>
+                    <p>Jumlah test case yang ditugaskan ke setiap tester.</p>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead>
+                            <tr>
+                                <th>Tester</th>
+                                <th>Total</th>
+                                <th>Passed</th>
+                                <th>Failed</th>
+                                <th>Menunggu</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse ($testerWorkload as $row)
+                                <tr>
+                                    <td class="cell-title">{{ $row->tester?->name ?? 'Tester #'.$row->tester_id }}</td>
+                                    <td class="cell-muted">{{ (int) $row->total }}</td>
+                                    <td class="cell-muted" style="color:var(--green)">{{ (int) $row->passed }}</td>
+                                    <td class="cell-muted" style="color:var(--red)">{{ (int) $row->failed }}</td>
+                                    <td class="cell-muted">{{ (int) $row->pending }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="5" class="cell-muted">Belum ada test case yang ditugaskan.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if ($activeCycles->isNotEmpty())
+        <div class="card mt-3">
+            <div class="card-header">
+                <div>
+                    <h2>Progres Ronde UAT Aktif</h2>
+                    <p>Ronde pengujian yang sedang berjalan.</p>
+                </div>
+                <a href="{{ route('cycles.index') }}" class="btn btn-secondary btn-sm">Kelola Ronde</a>
+            </div>
+            <div class="card-body">
+                <div class="grid-2-even">
+                    @foreach ($activeCycles as $cycle)
+                        <div>
+                            <div class="flex-between" style="gap:10px">
+                                <strong>{{ $cycle->name }}</strong>
+                                <span class="small muted">{{ $cycle->progress['passed'] }}/{{ $cycle->progress['total'] }} selesai · {{ number_format($cycle->progress['percent'], 1) }}%</span>
+                            </div>
+                            <div class="bar-track mt-2">
+                                <div class="bar-fill" style="width: {{ $cycle->progress['percent'] }}%"></div>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        </div>
+    @endif
+
     <div class="card mt-3">
         <div class="card-header">
             <div>

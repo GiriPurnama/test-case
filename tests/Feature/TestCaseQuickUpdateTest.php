@@ -29,6 +29,25 @@ class TestCaseQuickUpdateTest extends TestCase
         $response->assertSee('name="actual_result"', false);
     }
 
+    public function test_detail_page_uses_main_column_and_scrollable_side_panel(): void
+    {
+        $user = User::factory()->create();
+        $case = TestCaseModel::factory()->create();
+
+        $response = $this->actingAs($user)->get(route('test-cases.show', $case));
+
+        $response->assertOk();
+        $response->assertSee('class="detail-layout"', false);
+        $response->assertSee('class="detail-main"', false);
+        $response->assertSee('class="detail-side"', false);
+        $response->assertSee('class="card side-panel"', false);
+        $response->assertSee('Hasil Eksekusi');
+        $response->assertSee('Penugasan Tester');
+        $response->assertSee('Tag, Requirement');
+        $response->assertSee('Riwayat Eksekusi');
+        $response->assertSee('Temuan');
+    }
+
     public function test_quick_update_changes_result_and_test_date(): void
     {
         $user = User::factory()->create();

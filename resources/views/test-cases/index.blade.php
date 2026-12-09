@@ -14,7 +14,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
                 Import
             </a>
-            <a href="{{ route('export.index', array_filter(['period' => 'daily', 'date' => now()->toDateString()] + $filters)) }}" class="btn btn-secondary">
+            <a href="{{ route('export.index', array_filter(['period' => 'all'] + \Illuminate\Support\Arr::except($filters, ['from', 'to']))) }}" class="btn btn-secondary">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
                 Export
             </a>
@@ -64,13 +64,48 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="field col-4">
+                    <div class="field col-3">
                         <label for="module">Modul</label>
                         <select id="module" name="module" class="select">
                             <option value="">Semua modul</option>
                             @foreach ($modules as $module)
                                 <option value="{{ $module }}" @selected($filters['module'] === $module)>{{ $module }}</option>
                             @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-3">
+                        <label for="tester_id">Tester</label>
+                        <select id="tester_id" name="tester_id" class="select">
+                            <option value="">Semua tester</option>
+                            @foreach ($testers as $tester)
+                                <option value="{{ $tester->id }}" @selected((int) $filters['tester_id'] === $tester->id)>{{ $tester->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-3">
+                        <label for="tag">Tag</label>
+                        <select id="tag" name="tag" class="select">
+                            <option value="">Semua tag</option>
+                            @foreach ($tags as $tag)
+                                <option value="{{ $tag->name }}" @selected($filters['tag'] === $tag->name)>{{ $tag->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-3">
+                        <label for="cycle_id">Ronde UAT</label>
+                        <select id="cycle_id" name="cycle_id" class="select">
+                            <option value="">Semua ronde</option>
+                            @foreach ($cycles as $cycle)
+                                <option value="{{ $cycle->id }}" @selected((int) $filters['cycle_id'] === $cycle->id)>{{ $cycle->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-3">
+                        <label for="finding">Temuan</label>
+                        <select id="finding" name="finding" class="select">
+                            <option value="">Semua test case</option>
+                            <option value="ada" @selected($filters['finding'] === 'ada')>Punya temuan terbuka</option>
+                            <option value="tidak" @selected($filters['finding'] === 'tidak')>Tanpa temuan terbuka</option>
                         </select>
                     </div>
                     <div class="field col-5">
@@ -89,6 +124,39 @@
         </div>
     </div>
 
+    <div class="card filter-card">
+        <div class="card-body">
+            <div class="flex-between" style="flex-wrap:wrap;gap:12px">
+                <div class="flex" style="gap:8px;flex-wrap:wrap">
+                    <span class="small muted">Filter tersimpan:</span>
+                    @forelse ($savedFilters as $savedFilter)
+                        <span class="badge badge-neutral">
+                            <a href="{{ route('test-cases.index', $savedFilter->queryParams()) }}" style="color:inherit;text-decoration:none">{{ $savedFilter->name }}</a>
+                            <form method="POST" action="{{ route('saved-filters.destroy', $savedFilter) }}" style="display:inline">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" title="Hapus filter tersimpan" style="border:0;background:none;cursor:pointer;color:inherit">×</button>
+                            </form>
+                        </span>
+                    @empty
+                        <span class="small muted">Belum ada filter tersimpan.</span>
+                    @endforelse
+                </div>
+
+                <form method="POST" action="{{ route('saved-filters.store') }}" class="flex" style="gap:6px">
+                    @csrf
+                    @foreach ($filters as $key => $value)
+                        @if (! in_array($key, ['from', 'to'], true) && $value !== null && $value !== '')
+                            <input type="hidden" name="{{ $key }}" value="{{ $value }}">
+                        @endif
+                    @endforeach
+                    <input type="text" name="name" class="input" placeholder="Simpan filter sebagai…" maxlength="100" style="width:220px">
+                    <button type="submit" class="btn btn-secondary btn-sm">Simpan Filter</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <form method="POST" action="{{ route('test-cases.bulk-update') }}" id="bulkForm">
         @csrf
         <input type="hidden" name="select_all" id="bulkSelectAll" value="0">
@@ -102,10 +170,20 @@
 
         <div class="card bulk-card">
             <div class="bulk-bar">
-                <div class="bulk-info">
-                    <strong id="bulkCount">0</strong> test case dipilih
-                    <div class="small muted" id="bulkHint">Centang test case, lalu ubah hasil/tester/tanggal sekaligus. Kotak centang di header tabel mencentang seluruh data sesuai filter (lintas halaman).</div>
+                <div class="bulk-head">
+                    <div class="bulk-info">
+                        <strong id="bulkCount">0</strong> test case dipilih
+                        <div class="small muted" id="bulkHint">Centang test case, lalu ubah hasil/tester/tanggal sekaligus. Kotak centang di header tabel mencentang seluruh data sesuai filter (lintas halaman).</div>
+                    </div>
+
+                    <div class="bulk-actions">
+                        <button type="submit" class="btn btn-primary" id="bulkSubmit" disabled>Terapkan ke Terpilih</button>
+                        <button type="submit" formaction="{{ route('test-cases.bulk-assign-cycle') }}" class="btn btn-secondary" id="bulkCycle" disabled>Masukkan Ronde</button>
+                        <button type="submit" formaction="{{ route('test-cases.bulk-copy') }}" class="btn btn-secondary" id="bulkCopy" disabled>Duplikasi</button>
+                        <button type="submit" formaction="{{ route('test-cases.bulk-delete') }}" class="btn btn-danger" id="bulkDelete" disabled data-confirm="Hapus semua test case yang dipilih? Tindakan ini tidak dapat dibatalkan.">Hapus Terpilih</button>
+                    </div>
                 </div>
+
                 <div class="bulk-fields">
                     <div class="field">
                         <label for="bulk_result">Hasil</label>
@@ -121,6 +199,24 @@
                         <input id="bulk_tester" type="text" name="tester_name" class="input" placeholder="Tidak diubah">
                     </div>
                     <div class="field">
+                        <label for="bulk_tester_id">Assign Tester</label>
+                        <select id="bulk_tester_id" name="tester_id" class="select">
+                            <option value="">Tidak diubah</option>
+                            @foreach ($testers as $tester)
+                                <option value="{{ $tester->id }}">{{ $tester->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="bulk_cycle_id">Ronde UAT</label>
+                        <select id="bulk_cycle_id" name="cycle_id" class="select">
+                            <option value="">Tidak diubah</option>
+                            @foreach ($cycles as $cycle)
+                                <option value="{{ $cycle->id }}">{{ $cycle->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field">
                         <label for="bulk_date">Tanggal Uji</label>
                         <input id="bulk_date" type="date" name="test_date" class="input">
                     </div>
@@ -128,11 +224,6 @@
                         <label for="bulk_copy_date">Tanggal Duplikasi</label>
                         <input id="bulk_copy_date" type="date" name="copy_date" value="{{ now()->toDateString() }}" class="input">
                     </div>
-                </div>
-                <div class="bulk-actions">
-                    <button type="submit" class="btn btn-primary" id="bulkSubmit" disabled>Terapkan ke Terpilih</button>
-                    <button type="submit" formaction="{{ route('test-cases.bulk-copy') }}" class="btn btn-secondary" id="bulkCopy" disabled>Duplikasi</button>
-                    <button type="submit" formaction="{{ route('test-cases.bulk-delete') }}" class="btn btn-danger" id="bulkDelete" disabled data-confirm="Hapus semua test case yang dipilih? Tindakan ini tidak dapat dibatalkan.">Hapus Terpilih</button>
                 </div>
             </div>
         </div>
@@ -163,6 +254,13 @@
                             <td>
                                 <div class="cell-title">{{ $case->function_name ?: $case->module }}</div>
                                 <div class="cell-sub">{{ $case->module }}@if ($case->feature_code) · {{ $case->feature_code }}@endif</div>
+                                @if ($case->tags->isNotEmpty())
+                                    <div class="cell-sub">
+                                        @foreach ($case->tags as $tag)
+                                            <span class="badge badge-neutral">{{ $tag->name }}</span>
+                                        @endforeach
+                                    </div>
+                                @endif
                             </td>
                             <td><x-type-badge :type="$case->type" /></td>
                             <td><x-result-badge :result="$case->result" /></td>

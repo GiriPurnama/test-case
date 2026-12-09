@@ -53,7 +53,7 @@ class ManualGuideController extends Controller
         ]);
 
         $cases = TestCase::query()
-            ->with(['project', 'evidences'])
+            ->with(['project', 'evidences', 'steps'])
             ->whereIn('id', $data['ids'])
             ->orderBy('module')
             ->orderBy('no')
@@ -147,7 +147,7 @@ class ManualGuideController extends Controller
     private function eligibleCases(array $filters): Collection
     {
         return TestCase::query()
-            ->with(['project', 'evidences'])
+            ->with(['project', 'evidences', 'steps'])
             ->filter($filters)
             ->orderBy('module')
             ->orderBy('no')
@@ -218,13 +218,20 @@ class ManualGuideController extends Controller
                 $steps[] = [
                     'number' => $number,
                     'case' => $case,
+                    'case_steps' => $case->steps->map(fn ($caseStep) => [
+                        'position' => $caseStep->position,
+                        'step' => $caseStep->step,
+                        'expected' => $caseStep->expected,
+                        'status' => $caseStep->status,
+                        'status_label' => $caseStep->statusLabel(),
+                    ])->all(),
                     'evidence' => $evidence,
                     'path' => $absolutePath,
                     'src' => str_replace('\\', '/', $absolutePath),
                     'width' => (int) round($width * $scale),
                     'height' => (int) round($height * $scale),
                     'image_index' => $index + 1,
-                    'image_count' => $imageCount,
+                    'image_count' => count($images),
                 ];
 
                 $module = $case->module ?: 'Tanpa Modul';

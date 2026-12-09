@@ -5,7 +5,10 @@ namespace Tests\Feature;
 use App\Models\TestCase as TestCaseModel;
 use App\Models\TestProject;
 use App\Models\User;
+use App\Support\PeriodRange;
+use App\Support\UatReportSummary;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
 
@@ -19,6 +22,70 @@ class TestCaseExportTest extends TestCase
             ->get(route('export.index', ['period' => 'weekly', 'date' => '2026-12-09']))
             ->assertOk()
             ->assertSee('Export Hasil Test Case');
+    }
+
+    public function test_export_without_period_contains_every_test_case(): void
+    {
+        $user = User::factory()->create();
+        $project = TestProject::factory()->create();
+
+        TestCaseModel::factory()->create([
+            'test_project_id' => $project->id,
+            'test_id' => 'ALL-01',
+            'test_date' => '2026-11-26',
+        ]);
+
+        TestCaseModel::factory()->create([
+            'test_project_id' => $project->id,
+            'test_id' => 'ALL-02',
+            'test_date' => '2026-12-09',
+        ]);
+
+        $response = $this->actingAs($user)->get(route('export.download', ['project_id' => $project->id]));
+
+        $response->assertOk();
+        $this->assertStringContainsString(
+            'hasil-test-case-semua-periode.xlsx',
+            (string) $response->headers->get('content-disposition')
+        );
+
+        $path = $response->baseResponse->getFile()->getPathname();
+        $sheet = IOFactory::load($path)->getSheet(0);
+
+        $testIds = [];
+
+        for ($row = 7; $row <= $sheet->getHighestDataRow(); $row++) {
+            $testIds[] = $sheet->getCell("E{$row}")->getValue();
+        }
+
+        $this->assertContains('ALL-01', $testIds);
+        $this->assertContains('ALL-02', $testIds);
+    }
+
+    public function test_export_page_previews_the_test_cases_to_be_exported(): void
+    {
+        $user = User::factory()->create();
+        $project = TestProject::factory()->create();
+
+        TestCaseModel::factory()->create([
+            'test_project_id' => $project->id,
+            'test_id' => 'PREVIEW-01',
+            'test_date' => '2026-11-26',
+        ]);
+
+        TestCaseModel::factory()->create([
+            'test_project_id' => $project->id,
+            'test_id' => 'PREVIEW-02',
+            'test_date' => '2026-12-09',
+        ]);
+
+        $response = $this->actingAs($user)->get(route('export.index', ['project_id' => $project->id]));
+
+        $response->assertOk();
+        $response->assertSee('Pratinjau Data');
+        $response->assertSee('PREVIEW-01');
+        $response->assertSee('PREVIEW-02');
+        $response->assertSee('Semua tanggal');
     }
 
     public function test_daily_export_contains_filtered_test_case(): void
@@ -105,6 +172,29 @@ class TestCaseExportTest extends TestCase
         $this->assertGreaterThan(1000, strlen($content));
     }
 
+    public function test_pdf_export_can_be_opened_inline_for_preview(): void
+    {
+        $user = User::factory()->create();
+
+        TestCaseModel::factory()->create([
+            'test_id' => 'INLINE-01',
+            'test_date' => '2026-12-09',
+        ]);
+
+        $response = $this->actingAs($user)->get(route('export.pdf', [
+            'inline' => 1,
+            'project_id' => null,
+        ]));
+
+        $response->assertOk();
+        $this->assertSame('application/pdf', $response->headers->get('content-type'));
+        $this->assertStringContainsString(
+            'inline',
+            (string) $response->headers->get('content-disposition')
+        );
+        $this->assertStringStartsWith('%PDF-', (string) $response->streamedContent());
+    }
+
     public function test_pdf_export_with_signoff_and_evidence_sections(): void
     {
         $user = User::factory()->create(['name' => 'Admin Laporan']);
@@ -144,7 +234,7 @@ class TestCaseExportTest extends TestCase
 
         $html = view('exports.pdf', [
             'cases' => TestCaseModel::where('test_id', 'SIGN-01')->get(),
-            'range' => \App\Support\PeriodRange::make('daily', \Illuminate\Support\Carbon::parse('2026-12-09')),
+            'range' => PeriodRange::make('daily', Carbon::parse('2026-12-09')),
             'meta' => [
                 'application' => 'Aplikasi Signoff',
                 'work_order' => 'WO-SIGN',
@@ -153,7 +243,7 @@ class TestCaseExportTest extends TestCase
                 'exported_at' => '09/12/2026 17:00',
                 'exported_by' => $user->name,
             ],
-            'summary' => new \App\Support\UatReportSummary(TestCaseModel::where('test_id', 'SIGN-01')->get()),
+            'summary' => new UatReportSummary(TestCaseModel::where('test_id', 'SIGN-01')->get()),
             'signoff' => [
                 ['role' => 'Disusun oleh', 'name' => 'Admin Laporan', 'position' => 'QA Lead'],
                 ['role' => 'Diuji oleh', 'name' => 'Tester Satu', 'position' => 'QA Engineer'],

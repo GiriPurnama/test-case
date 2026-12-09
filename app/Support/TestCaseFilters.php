@@ -9,16 +9,16 @@ use Illuminate\Support\Carbon;
 class TestCaseFilters
 {
     /**
-     * @return array{from: ?string, to: ?string, project_id: ?int, type: ?string, result: ?string, module: ?string, q: ?string}
+     * @return array{from: ?string, to: ?string, project_id: ?int, type: ?string, result: ?string, module: ?string, q: ?string, tester_id: ?int, tag: ?string, cycle_id: ?int, requirement_id: ?int, finding: ?string}
      */
     public static function fromRequest(Request $request, bool $defaultRange = false): array
     {
-        return self::fromArray($request->query(), $defaultRange);
+        return self::fromArray($request->input(), $defaultRange);
     }
 
     /**
      * @param  array<string, mixed>  $values
-     * @return array{from: ?string, to: ?string, project_id: ?int, type: ?string, result: ?string, module: ?string, q: ?string}
+     * @return array{from: ?string, to: ?string, project_id: ?int, type: ?string, result: ?string, module: ?string, q: ?string, tester_id: ?int, tag: ?string, cycle_id: ?int, requirement_id: ?int, finding: ?string}
      */
     public static function fromArray(array $values, bool $defaultRange = false): array
     {
@@ -32,6 +32,7 @@ class TestCaseFilters
 
         $type = $values['type'] ?? null;
         $result = $values['result'] ?? null;
+        $finding = $values['finding'] ?? null;
 
         return [
             'from' => $from,
@@ -41,7 +42,21 @@ class TestCaseFilters
             'result' => in_array($result, TestCase::RESULTS, true) ? $result : null,
             'module' => self::filled($values['module'] ?? null) ? (string) $values['module'] : null,
             'q' => self::filled($values['q'] ?? null) ? trim((string) $values['q']) : null,
+            'tester_id' => self::filled($values['tester_id'] ?? null) ? (int) $values['tester_id'] : null,
+            'tag' => self::filled($values['tag'] ?? null) ? (string) $values['tag'] : null,
+            'cycle_id' => self::filled($values['cycle_id'] ?? null) ? (int) $values['cycle_id'] : null,
+            'requirement_id' => self::filled($values['requirement_id'] ?? null) ? (int) $values['requirement_id'] : null,
+            'finding' => in_array($finding, ['ada', 'tidak'], true) ? $finding : null,
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    public static function only(array $filters, array $keys): array
+    {
+        return array_intersect_key($filters, array_flip($keys));
     }
 
     private static function filled(mixed $value): bool

@@ -1,0 +1,22 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\TestCase;
+
+class TestCaseWebhook
+{
+    /**
+     * Kirim notifikasi ke webhook eksternal (jika dikonfigurasi).
+     */
+    public function notify(TestCase $testCase, string $event): void
+    {
+        $url = (string) config('uat.webhook_url');
+
+        if ($url === '') {
+            return;
+        }
+
+        SendTestCaseWebhook::dispatch($testCase, $event, $url);
+    }
+}

@@ -1,0 +1,107 @@
+@extends('layouts.app')
+
+@section('title', $finding->exists ? 'Edit Temuan' : 'Catat Temuan')
+@section('subtitle', 'Kelola temuan hasil pengujian UAT')
+
+@section('content')
+    <div class="page-head">
+        <div>
+            <h2>{{ $finding->exists ? 'Edit Temuan' : 'Catat Temuan' }}</h2>
+            <p>Isi detail temuan, PIC, dan target penyelesaian.</p>
+        </div>
+        <div class="page-actions">
+            <a href="{{ route('findings.index') }}" class="btn btn-secondary">Kembali</a>
+        </div>
+    </div>
+
+    <form method="POST" action="{{ $finding->exists ? route('findings.update', $finding) : route('findings.store') }}">
+        @csrf
+        @if ($finding->exists)
+            @method('PUT')
+        @endif
+
+        <div class="card">
+            <div class="card-body">
+                <div class="form-grid">
+                    <div class="field col-12">
+                        <label for="title">Judul Temuan <span class="required">*</span></label>
+                        <input id="title" type="text" name="title" value="{{ old('title', $finding->title) }}" class="input @error('title') is-invalid @enderror" required maxlength="200" placeholder="Contoh: Halaman login gagal saat password salah">
+                        @error('title')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-12">
+                        <label for="description">Deskripsi</label>
+                        <textarea id="description" name="description" rows="5" class="textarea @error('description') is-invalid @enderror" placeholder="Jelaskan kronologi, langkah reproduksi, dan hasil aktual">{{ old('description', $finding->description) }}</textarea>
+                        @error('description')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-6">
+                        <label for="test_case_id">Test Case</label>
+                        <select id="test_case_id" name="test_case_id" class="select @error('test_case_id') is-invalid @enderror">
+                            <option value="">Tidak terkait</option>
+                            @foreach ($testCases as $testCase)
+                                <option value="{{ $testCase->id }}" @selected((int) old('test_case_id', $testCaseId) === $testCase->id)>
+                                    {{ $testCase->no ? 'No '.$testCase->no.' · ' : '' }}{{ $testCase->test_id ?: 'TC-'.$testCase->id }}
+                                </option>
+                            @endforeach
+                        </select>
+                        @error('test_case_id')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-6">
+                        <label for="test_project_id">Dokumen / Proyek UAT</label>
+                        <select id="test_project_id" name="test_project_id" class="select @error('test_project_id') is-invalid @enderror">
+                            <option value="">Semua proyek</option>
+                            @foreach ($projects as $project)
+                                <option value="{{ $project->id }}" @selected((int) old('test_project_id', $finding->test_project_id) === $project->id)>{{ $project->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('test_project_id')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
+                        <label for="severity">Severity <span class="required">*</span></label>
+                        <select id="severity" name="severity" class="select @error('severity') is-invalid @enderror" required>
+                            @foreach (\App\Models\UatFinding::SEVERITIES as $value => $label)
+                                <option value="{{ $value }}" @selected(old('severity', $finding->severity) === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                        @error('severity')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
+                        <label for="status">Status <span class="required">*</span></label>
+                        <select id="status" name="status" class="select @error('status') is-invalid @enderror" required>
+                            @foreach (\App\Models\UatFinding::STATUSES as $value => $label)
+                                <option value="{{ $value }}" @selected(old('status', $finding->status) === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                        @error('status')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
+                        <label for="assignee_id">PIC / Penanggung Jawab</label>
+                        <select id="assignee_id" name="assignee_id" class="select @error('assignee_id') is-invalid @enderror">
+                            <option value="">Belum ditentukan</option>
+                            @foreach ($users as $user)
+                                <option value="{{ $user->id }}" @selected((int) old('assignee_id', $finding->assignee_id) === $user->id)>{{ $user->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('assignee_id')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
+                        <label for="due_date">Target Penyelesaian</label>
+                        <input id="due_date" type="date" name="due_date" value="{{ old('due_date', $finding->due_date?->format('Y-m-d')) }}" class="input @error('due_date') is-invalid @enderror">
+                        @error('due_date')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <a href="{{ route('findings.index') }}" class="btn btn-secondary">Batal</a>
+                <button type="submit" class="btn btn-primary">{{ $finding->exists ? 'Simpan Perubahan' : 'Simpan Temuan' }}</button>
+            </div>
+        </div>
+    </form>
+@endsection

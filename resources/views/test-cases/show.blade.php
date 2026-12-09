@@ -15,6 +15,10 @@
         </div>
         <div class="page-actions">
             <a href="{{ route('test-cases.index') }}" class="btn btn-secondary">Kembali</a>
+            <a href="{{ route('test-cases.print', $testCase) }}" target="_blank" class="btn btn-secondary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
+                Kartu Cetak
+            </a>
             <a href="{{ route('test-cases.copy', $testCase) }}" class="btn btn-secondary">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                 Copy
@@ -31,128 +35,348 @@
         </div>
     </div>
 
-    <div class="detail-grid">
-        <div class="card">
-            <div class="card-header">
-                <h2>Detail Skenario</h2>
-                <span class="small muted">{{ $testCase->project?->name ?? 'Tanpa proyek' }}</span>
+    <div class="detail-layout">
+        <div class="detail-main">
+            <div class="card">
+                <div class="card-header">
+                    <h2>Detail Skenario</h2>
+                    <span class="small muted">{{ $testCase->project?->name ?? 'Tanpa proyek' }}</span>
+                </div>
+                <div class="card-body">
+                    <div class="meta-grid">
+                        <div class="meta-item">
+                            <div class="label">Modul</div>
+                            <div class="value">{{ $testCase->module ?: '—' }}</div>
+                        </div>
+                        <div class="meta-item">
+                            <div class="label">Kode Fitur</div>
+                            <div class="value">{{ $testCase->feature_code ?: '—' }}</div>
+                        </div>
+                        <div class="meta-item">
+                            <div class="label">Fungsi / Sub-Modul</div>
+                            <div class="value">{{ $testCase->function_name ?: '—' }}</div>
+                        </div>
+                        <div class="meta-item">
+                            <div class="label">Ref. BRD / UAT</div>
+                            <div class="value">{{ $testCase->reference ?: '—' }}</div>
+                        </div>
+                    </div>
+
+                    <div class="detail-section">
+                        <h3>Script Test (Skenario Uji)</h3>
+                        <div class="prose-block">{{ $testCase->script_test ?: '—' }}</div>
+                    </div>
+
+                    <div class="detail-section">
+                        <h3>Procedure Test (Langkah Pengujian)</h3>
+                        <div class="prose-block">{{ $testCase->procedure_test ?: '—' }}</div>
+                    </div>
+
+                    <div class="detail-section">
+                        <h3>Expected Result (Hasil yang Diharapkan)</h3>
+                        <div class="prose-block">{{ $testCase->expected_result ?: '—' }}</div>
+                    </div>
+                </div>
             </div>
-            <div class="card-body">
-                <div class="meta-grid">
-                    <div class="meta-item">
-                        <div class="label">Modul</div>
-                        <div class="value">{{ $testCase->module ?: '—' }}</div>
-                    </div>
-                    <div class="meta-item">
-                        <div class="label">Kode Fitur</div>
-                        <div class="value">{{ $testCase->feature_code ?: '—' }}</div>
-                    </div>
-                    <div class="meta-item">
-                        <div class="label">Fungsi / Sub-Modul</div>
-                        <div class="value">{{ $testCase->function_name ?: '—' }}</div>
-                    </div>
-                    <div class="meta-item">
-                        <div class="label">Ref. BRD / UAT</div>
-                        <div class="value">{{ $testCase->reference ?: '—' }}</div>
+
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h2>Hasil Eksekusi</h2>
+                        <p>Ubah status, tanggal uji &amp; catatan langsung di sini.</p>
                     </div>
                 </div>
+                <div class="card-body">
+                    <form method="POST" action="{{ route('test-cases.quick-update', $testCase) }}" id="quick_form">
+                        @csrf
+                        @method('PATCH')
 
-                <div class="detail-section">
-                    <h3>Script Test (Skenario Uji)</h3>
-                    <div class="prose-block">{{ $testCase->script_test ?: '—' }}</div>
+                        <div class="form-grid">
+                            <div class="field col-4">
+                                <label for="quick_result">Test Result</label>
+                                <select id="quick_result" name="result" class="select @error('result') is-invalid @enderror" required>
+                                    @foreach (\App\Models\TestCase::RESULTS as $result)
+                                        <option value="{{ $result }}" @selected(old('result', $testCase->result) === $result)>{{ $result }}</option>
+                                    @endforeach
+                                </select>
+                                @error('result')<div class="error-text">{{ $message }}</div>@enderror
+                            </div>
+
+                            <div class="field col-4">
+                                <label for="quick_test_date">Tanggal Uji</label>
+                                <input id="quick_test_date" type="date" name="test_date" value="{{ old('test_date', $testCase->test_date?->format('Y-m-d')) }}" class="input @error('test_date') is-invalid @enderror">
+                                <div class="hint">Kosongkan jika belum diuji.</div>
+                                @error('test_date')<div class="error-text">{{ $message }}</div>@enderror
+                            </div>
+
+                            <div class="field col-4">
+                                <label for="quick_tester">Nama Tester</label>
+                                <input id="quick_tester" type="text" name="tester_name" value="{{ old('tester_name', $testCase->tester_name) }}" class="input" maxlength="100" placeholder="Nama penguji">
+                                @error('tester_name')<div class="error-text">{{ $message }}</div>@enderror
+                            </div>
+
+                            <div class="field col-12">
+                                <label for="quick_actual_result">Test Explain (Catatan / Aktual Hasil)</label>
+                                <textarea id="quick_actual_result" name="actual_result" rows="3" class="textarea @error('actual_result') is-invalid @enderror" placeholder="Tuliskan catatan hasil pengujian…">{{ old('actual_result', $testCase->actual_result) }}</textarea>
+                                @error('actual_result')<div class="error-text">{{ $message }}</div>@enderror
+                            </div>
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary">Simpan Hasil</button>
+                        </div>
+                    </form>
+
+                    <div class="divider"></div>
+
+                    <div class="meta-grid">
+                        <div class="meta-item">
+                            <div class="label">Evidence / Lampiran (Link)</div>
+                            <div class="value">
+                                @if ($testCase->evidence)
+                                    @if (filter_var($testCase->evidence, FILTER_VALIDATE_URL))
+                                        <a href="{{ $testCase->evidence }}" target="_blank" rel="noopener">Buka lampiran</a>
+                                    @else
+                                        {{ $testCase->evidence }}
+                                    @endif
+                                @else
+                                    —
+                                @endif
+                                <div class="small muted mt-2">{{ $testCase->evidences->count() }} file evidence terunggah</div>
+                            </div>
+                        </div>
+                        <div class="meta-item">
+                            <div class="label">Dibuat oleh</div>
+                            <div class="value">{{ $testCase->creator?->name ?? '—' }}</div>
+                            <div class="small muted">{{ $testCase->created_at?->format('d/m/Y H:i') }}</div>
+                        </div>
+                        <div class="meta-item">
+                            <div class="label">Terakhir diperbarui</div>
+                            <div class="value">{{ $testCase->updated_at?->format('d/m/Y H:i') }}</div>
+                        </div>
+                    </div>
                 </div>
+            </div>
 
-                <div class="detail-section">
-                    <h3>Procedure Test (Langkah Pengujian)</h3>
-                    <div class="prose-block">{{ $testCase->procedure_test ?: '—' }}</div>
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h2>Langkah Eksekusi</h2>
+                        <p>{{ $testCase->steps->count() }} langkah checklist.</p>
+                    </div>
+                    <a href="{{ route('test-case-steps.index', $testCase) }}" class="btn btn-secondary btn-sm">Kelola Langkah</a>
                 </div>
-
-                <div class="detail-section">
-                    <h3>Expected Result (Hasil yang Diharapkan)</h3>
-                    <div class="prose-block">{{ $testCase->expected_result ?: '—' }}</div>
+                <div class="card-body">
+                    @forelse ($testCase->steps as $step)
+                        <div class="flex-between" style="padding:8px 0;border-bottom:1px solid #f1f5f9;gap:10px">
+                            <div style="flex:1">
+                                <div class="cell-title">{{ $step->position }}. {{ $step->step }}</div>
+                                @if ($step->expected)
+                                    <div class="cell-sub">Harapan: {{ $step->expected }}</div>
+                                @endif
+                            </div>
+                            <span class="badge {{ $step->status === 'passed' ? 'badge-passed' : ($step->status === 'failed' ? 'badge-failed' : ($step->status === 'blocked' ? 'badge-blocked' : 'badge-neutral')) }}">{{ $step->statusLabel() }}</span>
+                        </div>
+                    @empty
+                        <div class="small muted">Belum ada langkah eksekusi terstruktur. Tambahkan agar pengujian dapat dijalankan sebagai checklist.</div>
+                    @endforelse
                 </div>
             </div>
         </div>
 
-        <div class="card">
-            <div class="card-header">
-                <h2>Hasil Eksekusi</h2>
-                <span class="small muted">Ubah status, tanggal uji & catatan langsung di sini.</span>
-            </div>
-            <div class="card-body">
-                <form method="POST" action="{{ route('test-cases.quick-update', $testCase) }}">
-                    @csrf
-                    @method('PATCH')
+        <aside class="detail-side">
+            <details class="card side-panel" open>
+                <summary>
+                    <span>Penugasan Tester</span>
+                    <span class="side-panel-meta">{{ $testCase->tester_name ?: 'Belum ditugaskan' }}</span>
+                </summary>
+                <div class="card-body">
+                    <form method="POST" action="{{ route('test-cases.assign', $testCase) }}">
+                        @csrf
+                        @method('PATCH')
 
-                    <div class="form-grid">
-                        <div class="field col-6">
-                            <label for="quick_result">Test Result</label>
-                            <select id="quick_result" name="result" class="select @error('result') is-invalid @enderror" required>
-                                @foreach (\App\Models\TestCase::RESULTS as $result)
-                                    <option value="{{ $result }}" @selected(old('result', $testCase->result) === $result)>{{ $result }}</option>
+                        <div class="field">
+                            <label for="assignee">Tester</label>
+                            <select id="assignee" name="tester_id" class="select @error('tester_id') is-invalid @enderror">
+                                <option value="">Belum ditugaskan</option>
+                                @foreach ($testers as $tester)
+                                    <option value="{{ $tester->id }}" @selected((int) old('tester_id', $testCase->tester_id) === $tester->id)>{{ $tester->name }}</option>
                                 @endforeach
                             </select>
-                            @error('result')<div class="error-text">{{ $message }}</div>@enderror
+                            @error('tester_id')<div class="error-text">{{ $message }}</div>@enderror
                         </div>
 
-                        <div class="field col-6">
-                            <label for="quick_test_date">Tanggal Uji</label>
-                            <input id="quick_test_date" type="date" name="test_date" value="{{ old('test_date', $testCase->test_date?->format('Y-m-d')) }}" class="input @error('test_date') is-invalid @enderror">
-                            <div class="hint">Kosongkan jika belum diuji.</div>
-                            @error('test_date')<div class="error-text">{{ $message }}</div>@enderror
+                        <div class="small muted mt-2">
+                            {{ $testCase->assigned_at ? 'Ditugaskan '.$testCase->assigned_at->format('d/m/Y H:i') : 'Belum pernah ditugaskan.' }}
                         </div>
 
-                        <div class="field col-12">
-                            <label for="quick_actual_result">Test Explain (Catatan / Aktual Hasil)</label>
-                            <textarea id="quick_actual_result" name="actual_result" rows="3" class="textarea @error('actual_result') is-invalid @enderror" placeholder="Tuliskan catatan hasil pengujian…">{{ old('actual_result', $testCase->actual_result) }}</textarea>
-                            @error('actual_result')<div class="error-text">{{ $message }}</div>@enderror
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-primary btn-sm">Simpan Penugasan</button>
                         </div>
-                    </div>
+                    </form>
+                </div>
+            </details>
 
-                    <div class="form-actions">
-                        <button type="submit" class="btn btn-primary">Simpan Hasil</button>
-                    </div>
-                </form>
-
-                <div class="divider"></div>
-
-                <div class="meta-grid" style="grid-template-columns:1fr">
-                    <div class="meta-item">
-                        <div class="label">Nama Tester</div>
-                        <div class="value">{{ $testCase->tester_name ?: '—' }}</div>
-                    </div>
-                    <div class="meta-item">
-                        <div class="label">Evidence / Lampiran (Link)</div>
-                        <div class="value">
-                            @if ($testCase->evidence)
-                                @if (filter_var($testCase->evidence, FILTER_VALIDATE_URL))
-                                    <a href="{{ $testCase->evidence }}" target="_blank" rel="noopener">Buka lampiran</a>
-                                @else
-                                    {{ $testCase->evidence }}
-                                @endif
-                            @else
-                                —
+            <details class="card side-panel" open>
+                <summary>
+                    <span>Tag, Requirement &amp; Ronde</span>
+                    <span class="side-panel-meta">{{ $testCase->tags->count() + $testCase->requirements->count() + $testCase->cycles->count() }} item</span>
+                </summary>
+                <div class="card-body">
+                    <div class="meta-grid" style="grid-template-columns:1fr">
+                        <div class="meta-item">
+                            <div class="label">Tag</div>
+                            <div class="value">
+                                @forelse ($testCase->tags as $tag)
+                                    <span class="badge badge-neutral" style="margin:2px 4px 2px 0">{{ $tag->name }}</span>
+                                @empty
+                                    <span class="cell-muted">—</span>
+                                @endforelse
+                            </div>
+                            <form method="POST" action="{{ route('test-cases.tags.store', $testCase) }}" class="flex mt-2" style="gap:6px">
+                                @csrf
+                                <input type="text" name="name" class="input" placeholder="Tambah tag…" maxlength="50" style="flex:1">
+                                <button type="submit" class="btn btn-secondary btn-sm">Tambah</button>
+                            </form>
+                            @if ($testCase->tags->isNotEmpty())
+                                <div class="flex mt-2" style="gap:6px;flex-wrap:wrap">
+                                    @foreach ($testCase->tags as $tag)
+                                        <form method="POST" action="{{ route('test-cases.tags.destroy', [$testCase, $tag]) }}">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-secondary btn-sm">{{ $tag->name }} ×</button>
+                                        </form>
+                                    @endforeach
+                                </div>
                             @endif
-                            <div class="small muted mt-2">{{ $testCase->evidences->count() }} file evidence terunggah</div>
+                        </div>
+
+                        <div class="meta-item">
+                            <div class="label">Requirement</div>
+                            <div class="value">
+                                @forelse ($testCase->requirements as $requirement)
+                                    <div class="flex-between" style="gap:8px">
+                                        <span class="mono">{{ $requirement->code }} · {{ $requirement->title }}</span>
+                                        <form method="POST" action="{{ route('test-cases.requirements.destroy', [$testCase, $requirement]) }}">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn btn-secondary btn-sm">Lepas</button>
+                                        </form>
+                                    </div>
+                                @empty
+                                    <span class="cell-muted">Belum tertaut ke requirement.</span>
+                                @endforelse
+                            </div>
+                            <form method="POST" action="{{ route('test-cases.requirements.store', $testCase) }}" class="flex mt-2" style="gap:6px">
+                                @csrf
+                                <select name="requirement_id" class="select" style="flex:1" required>
+                                    <option value="">Pilih requirement…</option>
+                                    @foreach ($availableRequirements as $requirement)
+                                        <option value="{{ $requirement->id }}">{{ $requirement->code }} · {{ $requirement->title }}</option>
+                                    @endforeach
+                                </select>
+                                <button type="submit" class="btn btn-secondary btn-sm">Tautkan</button>
+                            </form>
+                        </div>
+
+                        <div class="meta-item">
+                            <div class="label">Ronde UAT</div>
+                            <div class="value">
+                                @forelse ($testCase->cycles as $cycle)
+                                    <div class="flex-between" style="gap:8px">
+                                        <span>{{ $cycle->name }}</span>
+                                        <span class="badge {{ $cycle->status === 'aktif' ? 'badge-passed' : 'badge-neutral' }}">{{ $cycle->statusLabel() }}</span>
+                                    </div>
+                                @empty
+                                    <span class="cell-muted">Belum masuk ronde UAT.</span>
+                                @endforelse
+                            </div>
                         </div>
                     </div>
                 </div>
+            </details>
 
-                <div class="divider"></div>
+            <details class="card side-panel">
+                <summary>
+                    <span>Riwayat Eksekusi</span>
+                    <span class="side-panel-meta">{{ $testCase->runs->count() }} run</span>
+                </summary>
+                <div class="card-body">
+                    <form method="POST" action="{{ route('test-cases.runs.store', $testCase) }}">
+                        @csrf
 
-                <div class="meta-grid" style="grid-template-columns:1fr">
-                    <div class="meta-item">
-                        <div class="label">Dibuat oleh</div>
-                        <div class="value">{{ $testCase->creator?->name ?? '—' }}</div>
-                        <div class="small muted">{{ $testCase->created_at?->format('d/m/Y H:i') }}</div>
-                    </div>
-                    <div class="meta-item">
-                        <div class="label">Terakhir diperbarui</div>
-                        <div class="value">{{ $testCase->updated_at?->format('d/m/Y H:i') }}</div>
-                    </div>
+                        <div class="field">
+                            <label for="run_result">Hasil Uji Ulang</label>
+                            <select id="run_result" name="result" class="select" required>
+                                @foreach (\App\Models\TestCase::RESULTS as $result)
+                                    <option value="{{ $result }}">{{ $result }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="field mt-3">
+                            <label for="run_date">Tanggal Uji</label>
+                            <input id="run_date" type="date" name="test_date" value="{{ now()->toDateString() }}" class="input">
+                        </div>
+
+                        <div class="field mt-3">
+                            <label for="run_notes">Catatan</label>
+                            <input id="run_notes" type="text" name="notes" class="input" maxlength="2000" placeholder="Catatan hasil uji ulang">
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-secondary btn-sm">Catat Uji Ulang</button>
+                        </div>
+                    </form>
+
+                    <div class="divider"></div>
+
+                    @forelse ($testCase->runs as $run)
+                        <div class="flex-between" style="padding:8px 0;border-bottom:1px solid #f1f5f9;gap:10px">
+                            <div style="flex:1">
+                                <div class="cell-title">Attempt #{{ $run->attempt }} · {{ $run->resultLabel() }}</div>
+                                <div class="cell-sub">
+                                    {{ $run->test_date?->format('d/m/Y') ?? 'Tanpa tanggal' }}
+                                    · {{ $run->tester_name ?: 'Tanpa tester' }}
+                                    @if ($run->notes) · {{ $run->notes }} @endif
+                                </div>
+                            </div>
+                            <span class="badge {{ $run->result === 'Passed' ? 'badge-passed' : ($run->result === 'Failed' ? 'badge-failed' : 'badge-neutral') }}">{{ $run->resultLabel() }}</span>
+                        </div>
+                    @empty
+                        <div class="small muted">Belum ada riwayat uji ulang.</div>
+                    @endforelse
                 </div>
-            </div>
-        </div>
+            </details>
+
+            <details class="card side-panel">
+                <summary>
+                    <span>Temuan</span>
+                    <span class="side-panel-meta">{{ $testCase->findings->count() }} temuan</span>
+                </summary>
+                <div class="card-body">
+                    <div class="flex" style="gap:8px;margin-bottom:12px">
+                        <a href="{{ route('findings.create', ['test_case_id' => $testCase->id]) }}" class="btn btn-secondary btn-sm">Catat Temuan</a>
+                    </div>
+
+                    @forelse ($testCase->findings as $finding)
+                        <div class="flex-between" style="padding:8px 0;border-bottom:1px solid #f1f5f9;gap:10px">
+                            <div style="flex:1">
+                                <div class="cell-title">{{ $finding->title }}</div>
+                                <div class="cell-sub">
+                                    {{ $finding->severityLabel() }}
+                                    · {{ $finding->assignee?->name ?? 'Tanpa PIC' }}
+                                    @if ($finding->due_date) · target {{ $finding->due_date->format('d/m/Y') }} @endif
+                                </div>
+                            </div>
+                            <span class="badge {{ $finding->status === 'ditutup' || $finding->status === 'selesai' ? 'badge-passed' : 'badge-neutral' }}">{{ $finding->statusLabel() }}</span>
+                        </div>
+                    @empty
+                        <div class="small muted">Belum ada temuan pada test case ini.</div>
+                    @endforelse
+                </div>
+            </details>
+        </aside>
     </div>
 
     <div class="card mt-3">

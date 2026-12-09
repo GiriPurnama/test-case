@@ -7,6 +7,7 @@ use Illuminate\Support\Carbon;
 class PeriodRange
 {
     public const PERIODS = [
+        'all' => 'Semua Periode',
         'daily' => 'Harian',
         'weekly' => 'Mingguan',
         'monthly' => 'Bulanan',
@@ -19,16 +20,20 @@ class PeriodRange
 
     public function __construct(
         public string $period,
-        public Carbon $start,
-        public Carbon $end,
+        public ?Carbon $start,
+        public ?Carbon $end,
         public string $label,
         public string $slug,
     ) {}
 
     public static function make(string $period, Carbon $date): self
     {
-        $period = array_key_exists($period, self::PERIODS) ? $period : 'daily';
+        $period = array_key_exists($period, self::PERIODS) ? $period : 'all';
         $date = $date->copy()->startOfDay();
+
+        if ($period === 'all') {
+            return new self('all', null, null, 'Semua Periode', 'semua-periode');
+        }
 
         [$start, $end, $label, $slug] = match ($period) {
             'weekly' => [
@@ -52,6 +57,23 @@ class PeriodRange
         };
 
         return new self($period, $start, $end, $label, $slug);
+    }
+
+    public function hasRange(): bool
+    {
+        return $this->start !== null && $this->end !== null;
+    }
+
+    /**
+     * Rentang tanggal dalam format laporan, aman untuk periode tanpa rentang.
+     */
+    public function dateLabel(): string
+    {
+        if (! $this->hasRange()) {
+            return 'Semua tanggal';
+        }
+
+        return $this->start->format('d/m/Y').' – '.$this->end->format('d/m/Y');
     }
 
     public static function formatDate(Carbon $date): string

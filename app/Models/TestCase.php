@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class TestCase extends Model
@@ -47,6 +48,8 @@ class TestCase extends Model
         'result',
         'actual_result',
         'tester_name',
+        'tester_id',
+        'assigned_at',
         'test_date',
         'evidence',
         'evidence_path',
@@ -59,6 +62,7 @@ class TestCase extends Model
     {
         return [
             'test_date' => 'date',
+            'assigned_at' => 'datetime',
         ];
     }
 
@@ -72,9 +76,44 @@ class TestCase extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    public function tester(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'tester_id');
+    }
+
     public function audits(): HasMany
     {
         return $this->hasMany(TestCaseAudit::class);
+    }
+
+    public function runs(): HasMany
+    {
+        return $this->hasMany(TestCaseRun::class)->orderByDesc('attempt')->orderByDesc('id');
+    }
+
+    public function findings(): HasMany
+    {
+        return $this->hasMany(UatFinding::class);
+    }
+
+    public function steps(): HasMany
+    {
+        return $this->hasMany(TestCaseStep::class)->orderBy('position')->orderBy('id');
+    }
+
+    public function requirements(): BelongsToMany
+    {
+        return $this->belongsToMany(Requirement::class, 'requirement_test_case');
+    }
+
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class, 'test_case_tag');
+    }
+
+    public function cycles(): BelongsToMany
+    {
+        return $this->belongsToMany(UatCycle::class, 'cycle_test_case');
     }
 
     public function evidences(): HasMany
@@ -115,6 +154,27 @@ class TestCase extends Model
             ->when($filters['type'] ?? null, fn (Builder $q, $type) => $q->where('type', $type))
             ->when($filters['result'] ?? null, fn (Builder $q, $result) => $q->where('result', $result))
             ->when($filters['module'] ?? null, fn (Builder $q, $module) => $q->where('module', $module))
+            ->when($filters['tester_id'] ?? null, fn (Builder $q, $id) => $q->where('tester_id', $id))
+            ->when($filters['cycle_id'] ?? null, fn (Builder $q, $id) => $q->whereHas(
+                'cycles',
+                fn (Builder $inner) => $inner->where('uat_cycles.id', $id)
+            ))
+            ->when($filters['requirement_id'] ?? null, fn (Builder $q, $id) => $q->whereHas(
+                'requirements',
+                fn (Builder $inner) => $inner->where('requirements.id', $id)
+            ))
+            ->when($filters['tag'] ?? null, fn (Builder $q, $tag) => $q->whereHas(
+                'tags',
+                fn (Builder $inner) => $inner->where('tags.name', $tag)
+            ))
+            ->when(($filters['finding'] ?? null) === 'ada', fn (Builder $q) => $q->whereHas(
+                'findings',
+                fn (Builder $inner) => $inner->whereIn('status', UatFinding::OPEN_STATUSES)
+            ))
+            ->when(($filters['finding'] ?? null) === 'tidak', fn (Builder $q) => $q->whereDoesntHave(
+                'findings',
+                fn (Builder $inner) => $inner->whereIn('status', UatFinding::OPEN_STATUSES)
+            ))
             ->when($filters['q'] ?? null, function (Builder $q, $term) {
                 $operator = $q->getConnection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
                 $like = '%'.$term.'%';

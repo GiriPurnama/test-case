@@ -4,6 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\TestCase;
 use App\Models\TestCaseAudit;
+use App\Models\UatCycle;
+use App\Models\User;
+use App\Services\TestCaseRunRecorder;
 use App\Support\TestCaseAuditLogger;
 use App\Support\TestCaseFilters;
 use Illuminate\Database\Eloquent\Builder;
@@ -25,6 +28,7 @@ class TestCaseBulkController extends Controller
             'ids.*' => ['integer', 'exists:test_cases,id'],
             'result' => ['nullable', Rule::in(TestCase::RESULTS)],
             'tester_name' => ['nullable', 'string', 'max:100'],
+            'tester_id' => ['nullable', 'integer', 'exists:users,id'],
             'test_date' => ['nullable', 'date'],
         ]);
 
@@ -33,6 +37,13 @@ class TestCaseBulkController extends Controller
             'tester_name' => $data['tester_name'] ?? null,
             'test_date' => $data['test_date'] ?? null,
         ], fn ($value) => $value !== null && $value !== '');
+
+        if (! empty($data['tester_id'])) {
+            $tester = User::find($data['tester_id']);
+            $updates['tester_id'] = $tester?->id;
+            $updates['tester_name'] = $tester?->name;
+            $updates['assigned_at'] = now();
+        }
 
         if ($updates === []) {
             return back()->withInput()->withErrors([
@@ -57,6 +68,8 @@ class TestCaseBulkController extends Controller
                 if ($changes === []) {
                     continue;
                 }
+
+                app(TestCaseRunRecorder::class)->recordIfChanged($testCase, $updates, $request->user());
 
                 $testCase->update($updates + ['updated_by' => $request->user()->id]);
                 TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_BULK_UPDATED, $changes);
@@ -146,6 +159,35 @@ class TestCaseBulkController extends Controller
         });
 
         return back()->with('status', "{$copied} test case berhasil diduplikasi ke tanggal ".Carbon::parse($targetDate)->format('d/m/Y').'.');
+    }
+
+    /**
+     * Tambahkan test case terpilih ke sebuah ronde UAT.
+     */
+    public function assignCycle(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'select_all' => ['nullable', 'boolean'],
+            'ids' => ['nullable', 'array', 'max:500'],
+            'ids.*' => ['integer', 'exists:test_cases,id'],
+            'cycle_id' => ['required', 'integer', 'exists:uat_cycles,id'],
+        ], [
+            'cycle_id.required' => 'Pilih ronde UAT terlebih dahulu.',
+            'cycle_id.exists' => 'Ronde UAT yang dipilih tidak ditemukan.',
+        ]);
+
+        $testCases = $this->selectedTestCases($request);
+
+        if ($testCases->isEmpty()) {
+            return back()->withInput()->withErrors([
+                'ids' => 'Pilih minimal satu test case terlebih dahulu.',
+            ]);
+        }
+
+        $cycle = UatCycle::findOrFail($data['cycle_id']);
+        $cycle->testCases()->syncWithoutDetaching($testCases->pluck('id')->all());
+
+        return back()->with('status', "{$testCases->count()} test case ditambahkan ke ronde {$cycle->name}.");
     }
 
     /**

@@ -47,10 +47,5 @@
         </button>
     </form>
 
-    <div class="auth-note">
-        <strong>Akun demo:</strong><br>
-        Administrator — <span class="code-inline">admin@testcase.test</span> / <span class="code-inline">password</span><br>
-        Tester — <span class="code-inline">tester@testcase.test</span> / <span class="code-inline">password</span><br>
-        Registrasi user baru hanya dapat dilakukan setelah Anda login.
-    </div>
+   
 @endsection

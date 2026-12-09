@@ -83,4 +83,16 @@ class TestCaseIndexTest extends TestCase
         $response->assertSee('name="filter[module]" value="Login"', false);
         $response->assertSee('name="filter[q]" value="pencarian"', false);
     }
+
+    public function test_bulk_toolbar_is_laid_out_in_header_and_fields_rows(): void
+    {
+        $user = User::factory()->create();
+
+        $response = $this->actingAs($user)->get(route('test-cases.index'));
+
+        $response->assertOk();
+        $response->assertSee('class="bulk-head"', false);
+        $response->assertSee('class="bulk-fields"', false);
+        $response->assertSee('class="bulk-actions"', false);
+    }
 }

@@ -45,6 +45,8 @@
                                     Tanggal ini menentukan minggu laporan (Senin–Minggu).
                                 @elseif ($period === 'monthly')
                                     Tanggal ini menentukan bulan laporan.
+                                @elseif ($period === 'all')
+                                    Tidak dipakai pada periode Semua Periode — seluruh tanggal diekspor.
                                 @else
                                     Tanggal laporan harian.
                                 @endif
@@ -135,7 +137,11 @@
                     <div class="form-actions">
                         <button type="submit" formaction="{{ route('export.index') }}" class="btn btn-secondary">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-                            Pratinjau
+                            Pratinjau Data
+                        </button>
+                        <button type="submit" formaction="{{ route('export.pdf') }}?inline=1" target="_blank" class="btn btn-secondary">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>
+                            Pratinjau PDF
                         </button>
                         <button type="submit" class="btn btn-primary">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
@@ -162,7 +168,7 @@
                     </div>
                     <div class="meta-item mt-3">
                         <div class="label">Rentang Tanggal</div>
-                        <div class="value">{{ $range->start->format('d/m/Y') }} – {{ $range->end->format('d/m/Y') }}</div>
+                        <div class="value">{{ $range->dateLabel() }}</div>
                     </div>
 
                     <div class="divider"></div>
@@ -195,11 +201,67 @@
                 </div>
                 <div class="card-body">
                     <div class="steps">
+                        <div class="step"><strong>Semua Periode</strong> — seluruh test case tanpa batas tanggal.</div>
                         <div class="step"><strong>Harian</strong> — hanya test case pada tanggal acuan.</div>
                         <div class="step"><strong>Mingguan</strong> — Senin sampai Minggu pada minggu tanggal acuan.</div>
                         <div class="step"><strong>Bulanan</strong> — tanggal 1 sampai akhir bulan pada bulan tanggal acuan.</div>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-header">
+            <div>
+                <h2>Pratinjau Data</h2>
+                <p>
+                    Menampilkan {{ number_format($previewCases->count(), 0, ',', '.') }} dari
+                    {{ number_format($previewCount, 0, ',', '.') }} test case yang akan diekspor.
+                </p>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th style="width:52px">No</th>
+                            <th>Test ID</th>
+                            <th>Modul / Fungsi</th>
+                            <th>Jenis</th>
+                            <th>Hasil</th>
+                            <th>Tester</th>
+                            <th>Tanggal Uji</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($previewCases as $case)
+                            <tr>
+                                <td class="cell-muted">{{ $case->no ?? '—' }}</td>
+                                <td class="mono nowrap">{{ $case->test_id ?: '—' }}</td>
+                                <td>
+                                    <div class="cell-title">{{ $case->function_name ?: $case->module }}</div>
+                                    <div class="cell-sub">{{ $case->module }}</div>
+                                </td>
+                                <td><x-type-badge :type="$case->type" /></td>
+                                <td><x-result-badge :result="$case->result" /></td>
+                                <td class="cell-muted">{{ $case->tester_name ?: '—' }}</td>
+                                <td class="cell-muted nowrap">{{ $case->test_date?->format('d/m/Y') ?? '—' }}</td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="7">
+                                    <div class="empty">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+                                        <h3>Tidak ada data untuk diekspor</h3>
+                                        <p>Ubah periode atau filter di atas, lalu tekan Pratinjau kembali.</p>
+                                    </div>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>

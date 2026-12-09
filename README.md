@@ -31,6 +31,21 @@ Aplikasi manajemen test case UAT harian berbasis **Laravel 12** dan **PostgreSQL
 25. **2FA & riwayat login** — autentikasi dua faktor berbasis TOTP (Google Authenticator/Authy) dapat diaktifkan sendiri dari halaman profil; administrator dapat memantau seluruh percobaan login berhasil/gagal beserta IP dan user agent.
 26. **Pengaturan laporan per proyek** — warna sampul, logo, dan nama/jabatan penanda tangan (Disusun/Diuji/Disetujui) disimpan per proyek dan otomatis dipakai pada PDF laporan serta manual guide (nilai masih dapat ditimpa saat export).
 27. **Pratinjau import (dry-run)** — sebelum menyimpan, import menampilkan klasifikasi tiap baris: **Baru**, **Diperbarui** (mode upsert berdasarkan Test ID), atau **Tidak berubah**, beserta jumlah baris yang dilewati.
+28. **Riwayat eksekusi (test run)** — setiap perubahan status/tanggal/catatan dicatat sebagai *run* bernomor (attempt). Halaman detail menampilkan panel **Riwayat Eksekusi** beserta form **Catat Uji Ulang**, sehingga jejak retest tidak hilang.
+29. **Langkah eksekusi terstruktur** — tiap test case dapat memiliki checklist langkah (urutan, langkah, hasil yang diharapkan, status, catatan) yang dikelola di halaman **Langkah Eksekusi**. Checklist ikut ditampilkan pada manual guide PDF.
+30. **Modul Temuan (defect)** — temuan hasil pengujian dicatat terpisah dengan severity, PIC, target penyelesaian, dan status (Terbuka/Proses/Selesai/Ditutup), tertaut ke test case. Dashboard menampilkan jumlah temuan terbuka, yang melewati target, dan temua tertua.
+31. **Traceability requirement** — requirement (kode, judul, sumber) dapat ditautkan ke test case. Halaman **Requirement** menampilkan matriks coverage: berapa requirement yang sudah punya test case dan mana yang belum teruji.
+32. **Ronde UAT (test cycle)** — test case dikelompokkan per ronde pengujian (aktif/draft/ditutup) dengan progres, jumlah passed/failed, dan tombol memasukkan test case terpilih ke ronde.
+33. **Penugasan tester** — test case dapat ditugaskan ke pengguna aktif (bukan teks bebas). Tester menerima email penugasan, dan dashboard menampilkan beban kerja per tester.
+34. **Filter tersimpan & tag** — kombinasi filter dapat disimpan sebagai nama (per pengguna) dan ditautkan langsung; test case dapat diberi tag (mis. `regression`) dan difilter berdasarkan tag.
+35. **Persetujuan modul** — status persetujuan tiap modul (Menunggu/Disetujui/Ditolak) beserta nama & jabatan penyetuju, dan tampil sebagai tabel tersendiri pada laporan PDF.
+36. **Dashboard lanjutan** — widget temuan terbuka (severity & umur), beban kerja per tester, progres ronde aktif, serta cache statistik (default 5 menit) agar halaman tetap cepat.
+37. **Kartu test case siap cetak** — halaman cetak per test case berisi skenario, checklist langkah, kolom tanda tangan tester/reviewer/approver.
+38. **Periode export "Semua Periode"** — laporan Excel/PDF dapat mencakup seluruh data tanpa batas tanggal; tombol **Pratinjau Data** menampilkan tabel data yang akan diekspor dan **Pratinjau PDF** membuka PDF di tab baru.
+39. **Laporan terjadwal** — command `uat:weekly-report` menyusun laporan Excel mingguan, menyimpannya di `storage/app/reports`, dan mengirimkannya ke administrator (dijadwalkan tiap Senin pagi).
+40. **REST API** — endpoint `/api/test-cases` (list, detail, create, update hasil) dilindungi token `UAT_API_TOKEN` pada header `X-Api-Token`.
+41. **Webhook** — bila `UAT_WEBHOOK_URL` diisi, setiap perubahan test case mengirim payload JSON ke URL tersebut (dikirim lewat queue).
+42. **E2E test (Playwright)** — spesifikasi end-to-end untuk login, urutan daftar, select all, quick update detail, dan pembuatan temuan (`npm run test:e2e`).
 
 ## Stack
 
@@ -94,6 +109,27 @@ BACKUP_RETENTION_DAYS=14
 BACKUP_PG_DUMP=pg_dump
 ```
 
+Integrasi eksternal (REST API & webhook):
+
+```env
+# Token untuk /api/test-cases (header X-Api-Token). Kosongkan untuk menonaktifkan API.
+UAT_API_TOKEN=
+# URL webhook tujuan notifikasi perubahan test case
+UAT_WEBHOOK_URL=
+# Cache statistik dashboard (menit)
+UAT_DASHBOARD_CACHE_MINUTES=5
+```
+
+## REST API
+
+```bash
+curl -H "X-Api-Token: token-anda" http://127.0.0.1:8000/api/test-cases
+curl -H "X-Api-Token: token-anda" -X PATCH \
+     -H "Content-Type: application/json" \
+     -d '{"result":"Passed","test_date":"2026-12-09"}' \
+     http://127.0.0.1:8000/api/test-cases/1
+```
+
 ## Akun Demo
 
 | Role | Email | Password |
@@ -122,8 +158,16 @@ BACKUP_PG_DUMP=pg_dump
 - `users` — akun pengguna, role (`admin`/`tester`), status aktif, flag `must_change_password`, dan secret 2FA terenkripsi.
 - `login_histories` — percobaan login (email, status, alasan, IP, user agent, waktu).
 - `test_projects` — dokumen/proyek UAT: aplikasi, work order, referensi BRD, environment, serta warna sampul, logo, dan data penanda tangan laporan.
-- `test_cases` — seluruh field test case: modul, kode fitur, fungsi, Test ID, referensi, jenis test, script, procedure, expected result, result, actual result, tester, tanggal uji, evidence.
+- `test_cases` — seluruh field test case: modul, kode fitur, fungsi, Test ID, referensi, jenis test, script, procedure, expected result, result, actual result, tester (relasi user), tanggal uji, evidence.
 - `test_case_evidence` — file evidence per test case (path, nama asli, mime, ukuran, pengunggah, urutan & caption manual guide). File tunggal dari versi sebelumnya dimigrasikan otomatis ke tabel ini.
+- `test_case_runs` — riwayat eksekusi per test case (attempt, hasil, tanggal, tester, catatan aktual).
+- `test_case_steps` — checklist langkah eksekusi per test case (urutan, langkah, expected, status, catatan).
+- `uat_findings` — temuan hasil pengujian (judul, severity, status, PIC, target, tertaut ke test case).
+- `requirements` + `requirement_test_case` — requirement dan keterlacakannya terhadap test case.
+- `uat_cycles` + `cycle_test_case` — ronde UAT dan test case di dalamnya.
+- `tags` + `test_case_tag` — label test case.
+- `saved_filters` — filter tersimpan per pengguna.
+- `module_approvals` — status persetujuan per modul/proyek.
 
 ## Pengujian
 
@@ -176,3 +220,13 @@ docker compose up --build
 Aplikasi tersedia di `http://localhost:8080`. Compose menjalankan tiga layanan: `app` (PHP-FPM), `web` (nginx), dan `db` (PostgreSQL 16). Isi `APP_KEY` dan variabel `DB_*` pada `.env` sebelum menjalankan; migrasi dijalankan otomatis oleh entrypoint (matikan dengan `RUN_MIGRATIONS=false`).
 
 Workflow `.github/workflows/ci.yml` menjalankan `composer validate`, instalasi dependensi, dan `php artisan test` (SQLite in-memory) pada setiap push/pull request.
+
+## E2E Test (Playwright)
+
+```bash
+npm install
+npm run test:e2e:install   # unduh browser Chromium
+npm run test:e2e
+```
+
+Playwright menjalankan server `php artisan serve` secara otomatis. Akun login default mengikuti seeder (`admin@testcase.test` / `password`) dan dapat dioverride lewat `E2E_EMAIL`, `E2E_PASSWORD`, atau `E2E_BASE_URL` (untuk memakai server yang sudah berjalan).

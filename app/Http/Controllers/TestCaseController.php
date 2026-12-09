@@ -2,9 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Requirement;
+use App\Models\SavedFilter;
+use App\Models\Tag;
 use App\Models\TestCase;
 use App\Models\TestCaseAudit;
 use App\Models\TestProject;
+use App\Models\UatCycle;
+use App\Models\User;
+use App\Services\TestCaseRunRecorder;
+use App\Services\TestCaseWebhook;
 use App\Support\TestCaseAuditLogger;
 use App\Support\TestCaseFilters;
 use Illuminate\Http\RedirectResponse;
@@ -22,6 +29,7 @@ class TestCaseController extends Controller
 
         $testCases = TestCase::query()
             ->with('project')
+            ->with('tags')
             ->filter($filters)
             ->ordered()
             ->paginate(15)
@@ -32,6 +40,13 @@ class TestCaseController extends Controller
             'filters' => $filters,
             'projects' => TestProject::orderBy('name')->get(),
             'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+            'testers' => User::query()->where('is_active', true)->orderBy('name')->get(),
+            'tags' => Tag::query()->orderBy('name')->get(),
+            'cycles' => UatCycle::query()->orderByDesc('id')->get(),
+            'savedFilters' => SavedFilter::query()
+                ->where('user_id', $request->user()->id)
+                ->orderBy('name')
+                ->get(),
         ]);
     }
 
@@ -89,11 +104,22 @@ class TestCaseController extends Controller
         $testCase->load([
             'project',
             'creator',
+            'tester',
             'evidences.uploader',
+            'runs.tester',
+            'findings.assignee',
+            'steps',
+            'requirements',
+            'tags',
+            'cycles',
             'audits' => fn ($query) => $query->with('user')->latest()->limit(20),
         ]);
 
-        return view('test-cases.show', compact('testCase'));
+        return view('test-cases.show', [
+            'testCase' => $testCase,
+            'testers' => User::query()->where('is_active', true)->orderBy('name')->get(),
+            'availableRequirements' => Requirement::query()->orderBy('code')->get(),
+        ]);
     }
 
     public function edit(TestCase $testCase): View
@@ -104,17 +130,35 @@ class TestCaseController extends Controller
         ]);
     }
 
+    /**
+     * Kartu test case siap cetak untuk eksekusi manual.
+     */
+    public function printable(TestCase $testCase): View
+    {
+        $testCase->load(['project', 'steps', 'requirements', 'tags']);
+
+        return view('test-cases.print', ['testCase' => $testCase]);
+    }
+
     public function update(Request $request, TestCase $testCase): RedirectResponse
     {
         $data = $this->validated($request);
         $changes = TestCaseAuditLogger::diff($testCase, $data);
         $data['updated_by'] = $request->user()->id;
 
+        app(TestCaseRunRecorder::class)->recordIfChanged(
+            $testCase,
+            array_intersect_key($data, array_flip(['result', 'test_date', 'actual_result', 'tester_name'])),
+            $request->user()
+        );
+
         $testCase->update($data);
 
         if ($changes !== []) {
             TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, $changes);
         }
+
+        app(TestCaseWebhook::class)->notify($testCase->fresh(), 'test_case.updated');
 
         return redirect()->route('test-cases.show', $testCase)
             ->with('status', 'Test case berhasil diperbarui.');
@@ -129,12 +173,14 @@ class TestCaseController extends Controller
             'result' => ['required', Rule::in(TestCase::RESULTS)],
             'test_date' => ['nullable', 'date'],
             'actual_result' => ['nullable', 'string'],
+            'tester_name' => ['nullable', 'string', 'max:100'],
         ]);
 
         $updates = [
             'result' => $data['result'],
             'test_date' => $data['test_date'] ?? null,
             'actual_result' => $data['actual_result'] ?? null,
+            'tester_name' => $data['tester_name'] ?? null,
         ];
 
         $changes = TestCaseAuditLogger::diff($testCase, $updates);
@@ -144,8 +190,12 @@ class TestCaseController extends Controller
                 ->with('status', 'Tidak ada perubahan pada hasil eksekusi.');
         }
 
+        app(TestCaseRunRecorder::class)->recordIfChanged($testCase, $updates, $request->user());
+
         $testCase->update($updates + ['updated_by' => $request->user()->id]);
         TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, $changes);
+
+        app(TestCaseWebhook::class)->notify($testCase->fresh(), 'test_case.updated');
 
         return redirect()->route('test-cases.show', $testCase)
             ->with('status', 'Hasil eksekusi berhasil diperbarui.');
