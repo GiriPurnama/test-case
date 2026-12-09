@@ -120,6 +120,37 @@ class TestCaseController extends Controller
             ->with('status', 'Test case berhasil diperbarui.');
     }
 
+    /**
+     * Perbarui hasil eksekusi (status, tanggal uji & catatan) langsung dari halaman detail.
+     */
+    public function quickUpdate(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $data = $request->validate([
+            'result' => ['required', Rule::in(TestCase::RESULTS)],
+            'test_date' => ['nullable', 'date'],
+            'actual_result' => ['nullable', 'string'],
+        ]);
+
+        $updates = [
+            'result' => $data['result'],
+            'test_date' => $data['test_date'] ?? null,
+            'actual_result' => $data['actual_result'] ?? null,
+        ];
+
+        $changes = TestCaseAuditLogger::diff($testCase, $updates);
+
+        if ($changes === []) {
+            return redirect()->route('test-cases.show', $testCase)
+                ->with('status', 'Tidak ada perubahan pada hasil eksekusi.');
+        }
+
+        $testCase->update($updates + ['updated_by' => $request->user()->id]);
+        TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, $changes);
+
+        return redirect()->route('test-cases.show', $testCase)
+            ->with('status', 'Hasil eksekusi berhasil diperbarui.');
+    }
+
     public function destroy(TestCase $testCase): RedirectResponse
     {
         foreach ($testCase->evidences as $evidence) {

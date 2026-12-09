@@ -71,28 +71,52 @@
                     <h3>Expected Result (Hasil yang Diharapkan)</h3>
                     <div class="prose-block">{{ $testCase->expected_result ?: '—' }}</div>
                 </div>
-
-                <div class="detail-section">
-                    <h3>Test Explain (Catatan / Aktual Hasil)</h3>
-                    <div class="prose-block">{{ $testCase->actual_result ?: 'Belum ada catatan hasil.' }}</div>
-                </div>
             </div>
         </div>
 
         <div class="card">
             <div class="card-header">
                 <h2>Hasil Eksekusi</h2>
+                <span class="small muted">Ubah status, tanggal uji & catatan langsung di sini.</span>
             </div>
             <div class="card-body">
+                <form method="POST" action="{{ route('test-cases.quick-update', $testCase) }}">
+                    @csrf
+                    @method('PATCH')
+
+                    <div class="form-grid">
+                        <div class="field col-6">
+                            <label for="quick_result">Test Result</label>
+                            <select id="quick_result" name="result" class="select @error('result') is-invalid @enderror" required>
+                                @foreach (\App\Models\TestCase::RESULTS as $result)
+                                    <option value="{{ $result }}" @selected(old('result', $testCase->result) === $result)>{{ $result }}</option>
+                                @endforeach
+                            </select>
+                            @error('result')<div class="error-text">{{ $message }}</div>@enderror
+                        </div>
+
+                        <div class="field col-6">
+                            <label for="quick_test_date">Tanggal Uji</label>
+                            <input id="quick_test_date" type="date" name="test_date" value="{{ old('test_date', $testCase->test_date?->format('Y-m-d')) }}" class="input @error('test_date') is-invalid @enderror">
+                            <div class="hint">Kosongkan jika belum diuji.</div>
+                            @error('test_date')<div class="error-text">{{ $message }}</div>@enderror
+                        </div>
+
+                        <div class="field col-12">
+                            <label for="quick_actual_result">Test Explain (Catatan / Aktual Hasil)</label>
+                            <textarea id="quick_actual_result" name="actual_result" rows="3" class="textarea @error('actual_result') is-invalid @enderror" placeholder="Tuliskan catatan hasil pengujian…">{{ old('actual_result', $testCase->actual_result) }}</textarea>
+                            @error('actual_result')<div class="error-text">{{ $message }}</div>@enderror
+                        </div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary">Simpan Hasil</button>
+                    </div>
+                </form>
+
+                <div class="divider"></div>
+
                 <div class="meta-grid" style="grid-template-columns:1fr">
-                    <div class="meta-item">
-                        <div class="label">Test Result</div>
-                        <div class="value" style="margin-top:6px"><x-result-badge :result="$testCase->result" /></div>
-                    </div>
-                    <div class="meta-item">
-                        <div class="label">Tanggal Uji</div>
-                        <div class="value">{{ $testCase->test_date?->format('d/m/Y') ?? 'Belum diuji' }}</div>
-                    </div>
                     <div class="meta-item">
                         <div class="label">Nama Tester</div>
                         <div class="value">{{ $testCase->tester_name ?: '—' }}</div>

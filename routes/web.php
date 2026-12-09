@@ -50,6 +50,7 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::post('/test-cases/bulk-delete', [TestCaseBulkController::class, 'destroy'])->name('test-cases.bulk-delete');
     Route::post('/test-cases/bulk-copy', [TestCaseBulkController::class, 'copy'])->name('test-cases.bulk-copy');
     Route::get('/test-cases/{test_case}/copy', [TestCaseController::class, 'copy'])->name('test-cases.copy');
+    Route::patch('/test-cases/{test_case}/quick-update', [TestCaseController::class, 'quickUpdate'])->name('test-cases.quick-update');
     Route::post('/test-cases/{test_case}/evidence', [TestCaseEvidenceController::class, 'store'])->name('test-cases.evidence.store');
     Route::get('/test-cases/{test_case}/evidence/zip', [TestCaseEvidenceController::class, 'downloadAll'])->name('test-cases.evidence.zip');
     Route::get('/test-cases/{test_case}/guide-steps', [TestCaseEvidenceController::class, 'steps'])->name('test-cases.guide-steps.edit');
