@@ -225,8 +225,11 @@
     </style>
 </head>
 <body>
-    <div class="header">
-        <h1>LAPORAN HASIL UAT</h1>
+    <div class="header" style="border-bottom-color:{{ $meta['cover_color'] ?? '#1e3a5f' }}">
+        @if (! empty($meta['logo_src']))
+            <img src="{{ $meta['logo_src'] }}" alt="Logo" style="float:right;max-height:42px;max-width:120px">
+        @endif
+        <h1 style="color:{{ $meta['cover_color'] ?? '#1e3a5f' }}">LAPORAN HASIL UAT</h1>
         <p class="subtitle">{{ $meta['application'] }}</p>
     </div>
 

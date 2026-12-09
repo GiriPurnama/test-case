@@ -23,6 +23,14 @@ Aplikasi manajemen test case UAT harian berbasis **Laravel 12** dan **PostgreSQL
 17. **Email rekap harian** — setiap hari pukul 17.00 WIB sistem mengirim rekap (total, passed, failed, blocked, belum diuji, pass rate, dan daftar test case Failed) ke seluruh administrator aktif.
 18. **Pratinjau evidence inline** — setiap file gambar dan PDF evidence dapat dilihat langsung di halaman detail test case tanpa mengunduh.
 19. **Manual guide otomatis** — kumpulkan screenshot dari test case yang hasilnya OK (default filter *Passed*), lalu susun menjadi manual guide dalam format **PDF** atau **PowerPoint (.pptx)**. Panduan berisi halaman sampul, daftar isi per modul, langkah pengujian, hasil yang diharapkan, catatan, dan screenshot; setiap gambar menjadi satu langkah.
+20. **Narasi AI MiniMax M3 (opsional)** — manual guide dapat memakai narasi langkah standar atau dibuat ulang oleh model **MiniMax-M3**. Cukup isi `MINIMAX_API_KEY` di `.env`; tanpa key, opsi AI otomatis ditandai belum siap.
+21. **Editor langkah manual guide** — atur urutan screenshot dan tulis caption/judul langkah. Urutan dan caption dipakai pada slide PPTX serta daftar langkah PDF.
+22. **Unduh semua evidence (ZIP)** — satu klik di halaman detail test case untuk mengunduh seluruh file evidence dalam arsip ZIP, dengan nama file yang aman terhadap duplikasi.
+23. **Backup terjadwal** — command `uat:backup` membuat ZIP berisi dump PostgreSQL dan seluruh file evidence, dijadwalkan setiap hari pukul 02.30, dengan retensi otomatis (default 14 hari).
+24. **Docker & CI** — `Dockerfile` multi-stage, `docker-compose.yml` (app + nginx + PostgreSQL), serta workflow GitHub Actions yang menjalankan seluruh test pada setiap push/pull request.
+25. **2FA & riwayat login** — autentikasi dua faktor berbasis TOTP (Google Authenticator/Authy) dapat diaktifkan sendiri dari halaman profil; administrator dapat memantau seluruh percobaan login berhasil/gagal beserta IP dan user agent.
+26. **Pengaturan laporan per proyek** — warna sampul, logo, dan nama/jabatan penanda tangan (Disusun/Diuji/Disetujui) disimpan per proyek dan otomatis dipakai pada PDF laporan serta manual guide (nilai masih dapat ditimpa saat export).
+27. **Pratinjau import (dry-run)** — sebelum menyimpan, import menampilkan klasifikasi tiap baris: **Baru**, **Diperbarui** (mode upsert berdasarkan Test ID), atau **Tidak berubah**, beserta jumlah baris yang dilewati.
 
 ## Stack
 
@@ -31,6 +39,7 @@ Aplikasi manajemen test case UAT harian berbasis **Laravel 12** dan **PostgreSQL
 - `maatwebsite/excel` (PhpSpreadsheet) untuk import & export Excel
 - `barryvdh/laravel-dompdf` untuk export laporan PDF
 - `phpoffice/phppresentation` untuk membuat manual guide PowerPoint (.pptx)
+- `pragmarx/google2fa` untuk autentikasi dua faktor (TOTP)
 - Blade + CSS kustom (tanpa build tool / CDN)
 
 ## Instalasi
@@ -67,6 +76,24 @@ php artisan serve
 
 Buka `http://127.0.0.1:8000`.
 
+### Konfigurasi opsional
+
+Narasi AI manual guide (MiniMax-M3):
+
+```env
+MINIMAX_API_KEY=isi-key-anda
+MINIMAX_BASE_URL=https://api.minimax.io/v1
+MINIMAX_MODEL=MiniMax-M3
+```
+
+Backup database + evidence:
+
+```env
+# BACKUP_PATH=/path/alternatif/backup
+BACKUP_RETENTION_DAYS=14
+BACKUP_PG_DUMP=pg_dump
+```
+
 ## Akun Demo
 
 | Role | Email | Password |
@@ -85,14 +112,18 @@ Buka `http://127.0.0.1:8000`.
 7. Kelola dokumen UAT di menu **Proyek UAT** dan akun tim di **Manajemen User** (khusus administrator) atau **Registrasi User**.
 8. Buka **Export Hasil** untuk mengunduh laporan harian, mingguan, atau bulanan dalam format Excel atau PDF; centang lembar pengesahan/daftar evidence bila diperlukan.
 9. Pantau tren hasil harian pada grafik di dashboard.
-10. Buka **Manual Guide**, pilih test case ber-screenshot (default hasil *Passed*), tentukan judul dan format **PDF/PPTX**, lalu unduh panduan siap pakai.
+10. Buka **Manual Guide**, pilih test case ber-screenshot (default hasil *Passed*), tentukan judul, format **PDF/PPTX**, dan pilihan narasi **Standar/AI MiniMax**, lalu unduh panduan siap pakai. Atur urutan dan caption screenshot lewat tombol **Atur Langkah Guide** pada detail test case.
+11. Gunakan **Pratinjau Dulu** saat import untuk memeriksa baris baru/diperbarui sebelum menyimpan.
+12. Aktifkan **2FA** dari **Profil Saya**; administrator dapat melihat **Riwayat Login** (berhasil/gagal, IP, user agent) di menu admin.
+13. Atur warna sampul, logo, dan penanda tangan per proyek di **Proyek UAT**; nilai tersebut menjadi default laporan PDF dan manual guide.
 
 ## Struktur Data
 
-- `users` — akun pengguna, role (`admin`/`tester`), status aktif, dan flag `must_change_password`.
-- `test_projects` — dokumen/proyek UAT: aplikasi, work order, referensi BRD, environment.
+- `users` — akun pengguna, role (`admin`/`tester`), status aktif, flag `must_change_password`, dan secret 2FA terenkripsi.
+- `login_histories` — percobaan login (email, status, alasan, IP, user agent, waktu).
+- `test_projects` — dokumen/proyek UAT: aplikasi, work order, referensi BRD, environment, serta warna sampul, logo, dan data penanda tangan laporan.
 - `test_cases` — seluruh field test case: modul, kode fitur, fungsi, Test ID, referensi, jenis test, script, procedure, expected result, result, actual result, tester, tanggal uji, evidence.
-- `test_case_evidence` — file evidence per test case (path, nama asli, mime, ukuran, pengunggah). File tunggal dari versi sebelumnya dimigrasikan otomatis ke tabel ini.
+- `test_case_evidence` — file evidence per test case (path, nama asli, mime, ukuran, pengunggah, urutan & caption manual guide). File tunggal dari versi sebelumnya dimigrasikan otomatis ke tabel ini.
 
 ## Pengujian
 
@@ -104,7 +135,7 @@ Automated test (PHPUnit, database SQLite in-memory):
 php artisan test
 ```
 
-Mencakup login & hak akses registrasi, manajemen user, import CSV/Excel (termasuk mode upsert), export harian, copy test case, bulk update/duplikasi/hapus + audit, upload multi-evidence (pratinjau/unduh/hapus per file), profil mandiri, PDF dengan pengesahan/evidence, email rekap harian, manual guide PDF/PPTX dari screenshot, dan perhitungan periode harian/mingguan/bulanan.
+Mencakup login & hak akses registrasi, manajemen user, import CSV/Excel (termasuk mode upsert dan pratinjau dry-run), export harian, copy test case, bulk update/duplikasi/hapus + audit, upload multi-evidence (pratinjau/unduh/hapus per file, ZIP), profil mandiri, 2FA & riwayat login, pengaturan laporan per proyek, backup, PDF dengan pengesahan/evidence, email rekap harian, manual guide PDF/PPTX (termasuk narasi AI dengan HTTP fake dan editor langkah), dan perhitungan periode harian/mingguan/bulanan.
 
 ## Penjadwalan Email Rekap
 
@@ -121,3 +152,27 @@ php artisan uat:daily-recap 2026-12-09
 ```
 
 Konfigurasi SMTP melalui variabel `MAIL_*` di `.env` (default `MAIL_MAILER=log`, sehingga email tercatat di `storage/logs/laravel.log`).
+
+## Backup
+
+Backup dijadwalkan setiap hari pukul 02.30 melalui `routes/console.php` (butuh cron scheduler yang sama seperti email rekap). Arsip ZIP berisi `database.sql` (via `pg_dump`) dan folder `evidence/`, disimpan di `BACKUP_PATH` (default `storage/app/backups`) dan dipangkas otomatis setelah `BACKUP_RETENTION_DAYS` hari.
+
+```bash
+php artisan uat:backup
+php artisan uat:backup --skip-database   # hanya file evidence
+php artisan uat:backup --skip-files      # hanya dump database
+```
+
+## 2FA
+
+Buka **Profil Saya → Autentikasi Dua Faktor**, klik **Aktifkan 2FA**, masukkan kode rahasia ke aplikasi authenticator, lalu verifikasi kode 6 digit. Saat login, sistem meminta kode tersebut sebelum memberi akses. Nonaktifkan 2FA dengan mengonfirmasi password.
+
+## Docker & CI
+
+```bash
+docker compose up --build
+```
+
+Aplikasi tersedia di `http://localhost:8080`. Compose menjalankan tiga layanan: `app` (PHP-FPM), `web` (nginx), dan `db` (PostgreSQL 16). Isi `APP_KEY` dan variabel `DB_*` pada `.env` sebelum menjalankan; migrasi dijalankan otomatis oleh entrypoint (matikan dengan `RUN_MIGRATIONS=false`).
+
+Workflow `.github/workflows/ci.yml` menjalankan `composer validate`, instalasi dependensi, dan `php artisan test` (SQLite in-memory) pada setiap push/pull request.

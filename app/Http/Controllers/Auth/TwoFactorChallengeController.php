@@ -1,0 +1,75 @@
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Http\Controllers\Controller;
+use App\Models\LoginHistory;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+use PragmaRX\Google2FA\Google2FA;
+
+class TwoFactorChallengeController extends Controller
+{
+    public function create(Request $request): View|RedirectResponse
+    {
+        if (! $request->session()->has('login.2fa.user_id')) {
+            return redirect()->route('login');
+        }
+
+        return view('auth.two-factor');
+    }
+
+    public function store(Request $request, Google2FA $google2fa): RedirectResponse
+    {
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:10'],
+        ], [
+            'code.required' => 'Masukkan kode autentikasi.',
+        ]);
+
+        $userId = $request->session()->get('login.2fa.user_id');
+        $user = $userId ? User::find($userId) : null;
+
+        if (! $user || ! $user->is_active || ! $user->hasTwoFactorEnabled()) {
+            $request->session()->forget(['login.2fa.user_id', 'login.2fa.remember']);
+
+            return redirect()->route('login')->withErrors(['email' => 'Sesi login kedaluwarsa. Silakan login ulang.']);
+        }
+
+        if (! $google2fa->verifyKey($user->two_factor_secret, preg_replace('/\s+/', '', $data['code']), 1)) {
+            LoginHistory::create([
+                'user_id' => $user->id,
+                'email' => $user->email,
+                'ip_address' => $request->ip(),
+                'user_agent' => (string) $request->userAgent(),
+                'successful' => false,
+                'reason' => 'two_factor_failed',
+            ]);
+
+            throw ValidationException::withMessages([
+                'code' => 'Kode autentikasi tidak valid. Periksa aplikasi authenticator Anda.',
+            ]);
+        }
+
+        $remember = (bool) $request->session()->pull('login.2fa.remember', false);
+        $request->session()->forget('login.2fa.user_id');
+        $request->session()->regenerate();
+
+        Auth::login($user, $remember);
+
+        LoginHistory::create([
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'ip_address' => $request->ip(),
+            'user_agent' => (string) $request->userAgent(),
+            'successful' => true,
+            'reason' => 'two_factor_passed',
+        ]);
+
+        return redirect()->intended(route('dashboard'));
+    }
+}

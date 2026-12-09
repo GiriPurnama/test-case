@@ -5,13 +5,14 @@ namespace App\Http\Controllers;
 use App\Exports\TestCaseTemplateExport;
 use App\Imports\TestCaseSpreadsheetParser;
 use App\Models\TestCase;
-use App\Models\TestCaseAudit;
 use App\Models\TestProject;
 use App\Support\TestCaseAuditLogger;
+use App\Support\TestCaseImporter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Maatwebsite\Excel\Facades\Excel;
@@ -26,17 +27,9 @@ class TestCaseImportController extends Controller
         ]);
     }
 
-    public function store(Request $request, TestCaseSpreadsheetParser $parser): RedirectResponse
+    public function store(Request $request, TestCaseSpreadsheetParser $parser, TestCaseImporter $importer): RedirectResponse
     {
-        $data = $request->validate([
-            'file' => ['required', 'file', 'extensions:xlsx,xls,csv', 'max:5120'],
-            'test_project_id' => ['required', 'integer', 'exists:test_projects,id'],
-            'test_date' => ['nullable', 'date'],
-            'mode' => ['nullable', Rule::in(['create', 'update'])],
-        ], [
-            'file.extensions' => 'File harus berformat Excel (.xlsx/.xls) atau CSV.',
-            'file.max' => 'Ukuran file maksimal 5 MB.',
-        ]);
+        $data = $this->validateUpload($request);
 
         try {
             $parsed = $parser->parse($request->file('file')->getRealPath());
@@ -52,67 +45,154 @@ class TestCaseImportController extends Controller
 
         $defaultDate = $data['test_date'] ?? Carbon::today()->toDateString();
         $mode = $data['mode'] ?? 'create';
-        $nextNo = (int) TestCase::max('no') + 1;
-        $created = 0;
-        $updated = 0;
 
-        DB::transaction(function () use ($parsed, $data, $defaultDate, $mode, $request, &$nextNo, &$created, &$updated) {
-            foreach ($parsed['rows'] as $row) {
-                $row['test_project_id'] = $data['test_project_id'];
-                $row['updated_by'] = $request->user()->id;
+        $result = $importer->import(
+            $parsed['rows'],
+            (int) $data['test_project_id'],
+            $defaultDate,
+            $mode,
+            $request->user()->id,
+        );
 
-                $existing = $mode === 'update' && ! empty($row['test_id'])
-                    ? TestCase::query()
-                        ->where('test_project_id', $data['test_project_id'])
-                        ->where('test_id', $row['test_id'])
-                        ->first()
-                    : null;
+        return redirect()->route('test-cases.index')
+            ->with('status', $this->summary($result, $mode, $parsed['skipped']));
+    }
 
-                if ($existing) {
-                    // Hanya perbarui kolom yang terisi di file agar data lain tidak hilang.
-                    $changes = array_filter(
-                        $row,
-                        fn ($value) => $value !== null && $value !== '',
-                    );
+    public function preview(Request $request, TestCaseSpreadsheetParser $parser): View|RedirectResponse
+    {
+        $data = $this->validateUpload($request);
 
-                    // Nomor urut yang sudah ada dipertahankan agar urutan laporan tidak berubah.
-                    unset($changes['no']);
-
-                    $diff = TestCaseAuditLogger::diff($existing, $changes);
-                    $existing->update($changes);
-
-                    if ($diff !== []) {
-                        TestCaseAuditLogger::log($existing, TestCaseAudit::ACTION_UPDATED, $diff);
-                    }
-
-                    $updated++;
-
-                    continue;
-                }
-
-                $row['no'] = $row['no'] ?? $nextNo++;
-                $row['test_date'] = $row['test_date'] ?? $defaultDate;
-                $row['created_by'] = $request->user()->id;
-
-                $testCase = TestCase::create($row);
-                TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_CREATED);
-                $created++;
-            }
-        });
-
-        $message = $mode === 'update'
-            ? "{$updated} test case diperbarui dan {$created} test case baru ditambahkan."
-            : "{$created} test case berhasil diimpor.";
-
-        if ($parsed['skipped'] > 0) {
-            $message .= " {$parsed['skipped']} baris dilewati karena tidak memiliki Test ID/Script Test.";
+        try {
+            $parsed = $parser->parse($request->file('file')->getRealPath());
+        } catch (\Throwable $e) {
+            return back()->withInput()->withErrors(['file' => $e->getMessage()]);
         }
 
-        return redirect()->route('test-cases.index')->with('status', $message);
+        if (count($parsed['rows']) === 0) {
+            return back()->withInput()->withErrors([
+                'file' => 'Tidak ada baris test case yang bisa diimpor. Periksa kembali format file Anda.',
+            ]);
+        }
+
+        $mode = $data['mode'] ?? 'create';
+        $defaultDate = $data['test_date'] ?? Carbon::today()->toDateString();
+
+        $token = Str::uuid().'.'.strtolower($request->file('file')->getClientOriginalExtension());
+        $request->file('file')->storeAs('imports', $token, 'local');
+
+        $counts = ['new' => 0, 'update' => 0, 'unchanged' => 0];
+        $rows = [];
+
+        foreach ($parsed['rows'] as $row) {
+            $existing = $mode === 'update' && ! empty($row['test_id'])
+                ? TestCase::query()
+                    ->where('test_project_id', $data['test_project_id'])
+                    ->where('test_id', $row['test_id'])
+                    ->first()
+                : null;
+
+            $status = 'new';
+
+            if ($existing) {
+                $changes = array_filter($row, fn ($value) => $value !== null && $value !== '');
+                unset($changes['no']);
+                $status = TestCaseAuditLogger::diff($existing, $changes) === [] ? 'unchanged' : 'update';
+            }
+
+            $counts[$status]++;
+            $rows[] = ['data' => $row, 'status' => $status, 'existing' => $existing];
+        }
+
+        return view('test-cases.import-preview', [
+            'token' => $token,
+            'rows' => $rows,
+            'counts' => $counts,
+            'skipped' => $parsed['skipped'],
+            'mode' => $mode,
+            'defaultDate' => $defaultDate,
+            'project' => TestProject::find($data['test_project_id']),
+            'originalName' => $request->file('file')->getClientOriginalName(),
+        ]);
+    }
+
+    public function confirm(Request $request, TestCaseSpreadsheetParser $parser, TestCaseImporter $importer): RedirectResponse
+    {
+        $data = $request->validate([
+            'token' => ['required', 'string', 'regex:/^[A-Za-z0-9\-]+\.(xlsx|xls|csv)$/'],
+            'test_project_id' => ['required', 'integer', 'exists:test_projects,id'],
+            'test_date' => ['nullable', 'date'],
+            'mode' => ['nullable', Rule::in(['create', 'update'])],
+        ], [
+            'token.regex' => 'Token file import tidak valid.',
+        ]);
+
+        $path = 'imports/'.$data['token'];
+
+        if (! Storage::disk('local')->exists($path)) {
+            return redirect()->route('test-cases.import')
+                ->withErrors(['file' => 'File pratinjau tidak ditemukan atau sudah kedaluwarsa. Silakan unggah ulang.']);
+        }
+
+        try {
+            $parsed = $parser->parse(Storage::disk('local')->path($path));
+        } catch (\Throwable $e) {
+            Storage::disk('local')->delete($path);
+
+            return redirect()->route('test-cases.import')
+                ->withErrors(['file' => $e->getMessage()]);
+        }
+
+        $defaultDate = $data['test_date'] ?? Carbon::today()->toDateString();
+        $mode = $data['mode'] ?? 'create';
+
+        $result = $importer->import(
+            $parsed['rows'],
+            (int) $data['test_project_id'],
+            $defaultDate,
+            (string) $mode,
+            $request->user()->id,
+        );
+
+        Storage::disk('local')->delete($path);
+
+        return redirect()->route('test-cases.index')
+            ->with('status', $this->summary($result, $mode, $parsed['skipped']));
     }
 
     public function template()
     {
         return Excel::download(new TestCaseTemplateExport, 'template-import-test-case.xlsx');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateUpload(Request $request): array
+    {
+        return $request->validate([
+            'file' => ['required', 'file', 'extensions:xlsx,xls,csv', 'max:5120'],
+            'test_project_id' => ['required', 'integer', 'exists:test_projects,id'],
+            'test_date' => ['nullable', 'date'],
+            'mode' => ['nullable', Rule::in(['create', 'update'])],
+        ], [
+            'file.extensions' => 'File harus berformat Excel (.xlsx/.xls) atau CSV.',
+            'file.max' => 'Ukuran file maksimal 5 MB.',
+        ]);
+    }
+
+    /**
+     * @param  array{created: int, updated: int}  $result
+     */
+    private function summary(array $result, string $mode, int $skipped): string
+    {
+        $message = $mode === 'update'
+            ? "{$result['updated']} test case diperbarui dan {$result['created']} test case baru ditambahkan."
+            : "{$result['created']} test case berhasil diimpor.";
+
+        if ($skipped > 0) {
+            $message .= " {$skipped} baris dilewati karena tidak memiliki Test ID/Script Test.";
+        }
+
+        return $message;
     }
 }

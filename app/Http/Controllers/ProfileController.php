@@ -6,12 +6,25 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use PragmaRX\Google2FA\Google2FA;
 
 class ProfileController extends Controller
 {
     public function edit(Request $request): View
     {
-        return view('profile.edit', ['user' => $request->user()]);
+        $user = $request->user();
+        $secret = $request->session()->get('two_factor.setup_secret');
+        $qrUrl = null;
+
+        if ($secret && ! $user->hasTwoFactorEnabled()) {
+            $qrUrl = app(Google2FA::class)->getQRCodeUrl(config('app.name'), $user->email, $secret);
+        }
+
+        return view('profile.edit', [
+            'user' => $user,
+            'twoFactorSecret' => $secret,
+            'twoFactorQrUrl' => $qrUrl,
+        ]);
     }
 
     public function update(Request $request): RedirectResponse

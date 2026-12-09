@@ -12,6 +12,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -52,8 +53,8 @@ class TestCaseExportController extends Controller
 
     public function downloadPdf(Request $request)
     {
-        [$cases, $range, $meta] = $this->report($request);
-        $signoff = $this->signoff($request);
+        [$cases, $range, $meta, $project] = $this->report($request);
+        $signoff = $this->signoff($request, $project);
 
         $pdf = Pdf::loadView('exports.pdf', [
             'cases' => $cases,
@@ -88,7 +89,7 @@ class TestCaseExportController extends Controller
     /**
      * @return array<int, array{role: string, name: string, position: string}>|null
      */
-    private function signoff(Request $request): ?array
+    private function signoff(Request $request, ?TestProject $project): ?array
     {
         if (! $request->boolean('include_signoff')) {
             return null;
@@ -97,24 +98,24 @@ class TestCaseExportController extends Controller
         return [
             [
                 'role' => 'Disusun oleh',
-                'name' => (string) ($request->input('signoff_prepared_by') ?: $request->user()->name),
-                'position' => (string) $request->input('signoff_prepared_position', ''),
+                'name' => (string) ($request->input('signoff_prepared_by') ?: $project?->signoffPerson('prepared', 'name') ?: $request->user()->name),
+                'position' => (string) ($request->input('signoff_prepared_position') ?: $project?->signoffPerson('prepared', 'position') ?: ''),
             ],
             [
                 'role' => 'Diuji oleh',
-                'name' => (string) $request->input('signoff_tested_by', ''),
-                'position' => (string) $request->input('signoff_tested_position', ''),
+                'name' => (string) ($request->input('signoff_tested_by') ?: $project?->signoffPerson('tested', 'name') ?: ''),
+                'position' => (string) ($request->input('signoff_tested_position') ?: $project?->signoffPerson('tested', 'position') ?: ''),
             ],
             [
                 'role' => 'Disetujui oleh',
-                'name' => (string) $request->input('signoff_approved_by', ''),
-                'position' => (string) $request->input('signoff_approved_position', ''),
+                'name' => (string) ($request->input('signoff_approved_by') ?: $project?->signoffPerson('approved', 'name') ?: ''),
+                'position' => (string) ($request->input('signoff_approved_position') ?: $project?->signoffPerson('approved', 'position') ?: ''),
             ],
         ];
     }
 
     /**
-     * @return array{0: Collection<int, TestCase>, 1: PeriodRange, 2: array<string, string>}
+     * @return array{0: Collection<int, TestCase>, 1: PeriodRange, 2: array<string, string>, 3: ?TestProject}
      */
     private function report(Request $request): array
     {
@@ -143,9 +144,13 @@ class TestCaseExportController extends Controller
             'period_label' => $range->label,
             'exported_at' => Carbon::now()->format('d/m/Y H:i'),
             'exported_by' => $request->user()->name,
+            'cover_color' => $project?->coverColor() ?? '#1E3A5F',
+            'logo_src' => $project?->logo_path
+                ? str_replace('\\', '/', Storage::disk('local')->path($project->logo_path))
+                : null,
         ];
 
-        return [$cases, $range, $meta];
+        return [$cases, $range, $meta, $project];
     }
 
     private function period(Request $request): string

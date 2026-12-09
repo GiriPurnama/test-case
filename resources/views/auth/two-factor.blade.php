@@ -1,0 +1,32 @@
+@extends('layouts.guest')
+
+@section('title', 'Verifikasi Dua Faktor')
+
+@section('content')
+    <h1>Verifikasi dua faktor</h1>
+    <p class="sub">Masukkan kode 6 digit dari aplikasi authenticator Anda untuk melanjutkan.</p>
+
+    @if ($errors->any())
+        <div class="alert alert-error">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+            <div>{{ $errors->first() }}</div>
+        </div>
+    @endif
+
+    <form method="POST" action="{{ route('two-factor.verify') }}" class="auth-form">
+        @csrf
+
+        <div class="field">
+            <label for="code">Kode Autentikasi</label>
+            <input id="code" type="text" name="code" class="input @error('code') is-invalid @enderror" inputmode="numeric" maxlength="6" placeholder="123456" required autofocus autocomplete="one-time-code" value="{{ old('code') }}">
+            @error('code')<div class="error-text">{{ $message }}</div>@enderror
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" style="padding:11px">Verifikasi &amp; Masuk</button>
+    </form>
+
+    <div class="auth-note">
+        Kehilangan akses ke authenticator? Hubungi administrator untuk menonaktifkan 2FA.
+        <br><a href="{{ route('login') }}">Kembali ke halaman login</a>
+    </div>
+@endsection

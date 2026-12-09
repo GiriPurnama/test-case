@@ -137,6 +137,12 @@
                 <h2>File Evidence</h2>
                 <p>{{ $testCase->evidences->count() }} file terunggah. Maksimal 10 file per unggahan, 5 MB per file.</p>
             </div>
+            @if ($testCase->evidences->isNotEmpty())
+                <div class="flex" style="gap:8px">
+                    <a href="{{ route('test-cases.evidence.zip', $testCase) }}" class="btn btn-secondary btn-sm">Unduh ZIP</a>
+                    <a href="{{ route('test-cases.guide-steps.edit', $testCase) }}" class="btn btn-secondary btn-sm">Atur Langkah Guide</a>
+                </div>
+            @endif
         </div>
         <div class="card-body">
             <form method="POST" action="{{ route('test-cases.evidence.store', $testCase) }}" enctype="multipart/form-data" class="evidence-upload">

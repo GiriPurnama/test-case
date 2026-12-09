@@ -210,7 +210,10 @@
 </head>
 <body>
     <div class="cover">
-        <div class="cover-band">
+        <div class="cover-band" style="background:{{ $meta['cover_color'] ?? '#1e3a5f' }}">
+            @if (! empty($meta['logo_src']))
+                <img src="{{ $meta['logo_src'] }}" alt="Logo" style="float:right;max-height:46px;max-width:140px">
+            @endif
             <div class="cover-kicker">MANUAL GUIDE</div>
             <h1>{{ $meta['title'] }}</h1>
             <div class="subtitle">{{ $meta['subtitle'] }}</div>
@@ -282,8 +285,8 @@
     @foreach ($steps as $step)
         @php
             $case = $step['case'];
-            $title = trim((string) ($case->function_name ?: $case->script_test));
-            $stepsText = trim((string) ($case->procedure_test ?: $case->script_test));
+            $title = $step['evidence']->guide_caption ?: trim((string) ($case->function_name ?: $case->script_test));
+            $stepsText = trim((string) ($aiSteps[$case->id] ?? ($case->procedure_test ?: $case->script_test)));
         @endphp
 
         <div class="step">
@@ -307,7 +310,7 @@
 
             @if ($stepsText !== '')
                 <div class="block">
-                    <h2>Langkah Pengujian</h2>
+                    <h2>{{ $useAi ? 'Langkah Penggunaan' : 'Langkah Pengujian' }}</h2>
                     <div class="body">{!! nl2br(e($stepsText)) !!}</div>
                 </div>
             @endif

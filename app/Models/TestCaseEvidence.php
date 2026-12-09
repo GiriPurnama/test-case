@@ -15,6 +15,8 @@ class TestCaseEvidence extends Model
         'original_name',
         'mime_type',
         'size',
+        'guide_order',
+        'guide_caption',
         'uploaded_by',
     ];
 
@@ -22,6 +24,7 @@ class TestCaseEvidence extends Model
     {
         return [
             'size' => 'integer',
+            'guide_order' => 'integer',
         ];
     }
 

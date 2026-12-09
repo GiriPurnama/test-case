@@ -16,8 +16,30 @@ class TestProject extends Model
         'work_order',
         'brd_reference',
         'environment',
+        'cover_color',
+        'logo_path',
+        'signoff',
         'description',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'signoff' => 'array',
+        ];
+    }
+
+    public function coverColor(): string
+    {
+        return $this->cover_color ?: '#1E3A5F';
+    }
+
+    public function signoffPerson(string $role, string $field): ?string
+    {
+        $value = $this->signoff[$role][$field] ?? null;
+
+        return filled($value) ? (string) $value : null;
+    }
 
     public function testCases(): HasMany
     {

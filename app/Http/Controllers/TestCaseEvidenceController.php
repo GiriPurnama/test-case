@@ -9,6 +9,9 @@ use App\Support\TestCaseAuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\View\View;
+use ZipArchive;
 
 class TestCaseEvidenceController extends Controller
 {
@@ -25,15 +28,18 @@ class TestCaseEvidenceController extends Controller
         ]);
 
         $uploaded = [];
+        $nextOrder = (int) $testCase->evidences()->max('guide_order');
 
         foreach ($data['files'] as $file) {
             $path = $file->store('evidence/'.$testCase->id, 'local');
+            $nextOrder++;
 
             $testCase->evidences()->create([
                 'path' => $path,
                 'original_name' => $file->getClientOriginalName(),
                 'mime_type' => $file->getMimeType(),
                 'size' => $file->getSize(),
+                'guide_order' => $nextOrder,
                 'uploaded_by' => $request->user()->id,
             ]);
 
@@ -88,6 +94,83 @@ class TestCaseEvidenceController extends Controller
             'Content-Type' => $evidence->mime_type ?: $disk->mimeType($evidence->path) ?: 'application/octet-stream',
             'Content-Disposition' => 'inline; filename="'.addslashes($evidence->original_name).'"',
         ]);
+    }
+
+    public function steps(TestCase $testCase): View
+    {
+        $testCase->load('evidences');
+
+        return view('test-cases.guide-steps', ['testCase' => $testCase]);
+    }
+
+    public function updateSteps(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $data = $request->validate([
+            'steps' => ['required', 'array'],
+            'steps.*.caption' => ['nullable', 'string', 'max:200'],
+            'steps.*.order' => ['nullable', 'integer', 'min:1', 'max:999'],
+        ]);
+
+        $owned = $testCase->evidences()->pluck('id')->all();
+
+        foreach ($data['steps'] as $id => $values) {
+            if (! in_array((int) $id, $owned, true)) {
+                continue;
+            }
+
+            TestCaseEvidence::whereKey($id)->update([
+                'guide_caption' => $values['caption'] ?? null,
+                'guide_order' => $values['order'] ?? 0,
+            ]);
+        }
+
+        $order = 1;
+        foreach ($testCase->evidences()->get() as $evidence) {
+            $evidence->update(['guide_order' => $order++]);
+        }
+
+        return back()->with('status', 'Urutan dan caption langkah manual guide berhasil disimpan.');
+    }
+
+    public function downloadAll(TestCase $testCase)
+    {
+        $testCase->load('evidences');
+
+        abort_if($testCase->evidences->isEmpty(), 404);
+
+        $path = tempnam(sys_get_temp_dir(), 'evidence-').'.zip';
+        $zip = new ZipArchive;
+
+        if ($zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            abort(500, 'Gagal membuat arsip ZIP.');
+        }
+
+        $used = [];
+
+        foreach ($testCase->evidences as $index => $evidence) {
+            $absolute = Storage::disk('local')->path($evidence->path);
+
+            if (! is_file($absolute)) {
+                continue;
+            }
+
+            $name = $evidence->original_name ?: basename($evidence->path);
+
+            if (isset($used[$name])) {
+                $name = ($index + 1).'-'.$name;
+            }
+
+            $used[$name] = true;
+            $zip->addFile($absolute, $name);
+        }
+
+        $zip->close();
+
+        $filename = 'evidence-'.(Str::slug($testCase->test_id ?: 'test-case-'.$testCase->id)).'.zip';
+
+        return response()->download($path, $filename, [
+            'Content-Type' => 'application/zip',
+        ])->deleteFileAfterSend(true);
     }
 
     private function ensureBelongsTo(TestCase $testCase, TestCaseEvidence $evidence): void

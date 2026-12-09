@@ -6,6 +6,7 @@ use App\Exports\ManualGuidePptx;
 use App\Models\TestCase;
 use App\Models\TestCaseEvidence;
 use App\Models\TestProject;
+use App\Services\MiniMaxClient;
 use App\Support\TestCaseFilters;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -18,7 +19,7 @@ use Illuminate\View\View;
 
 class ManualGuideController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, MiniMaxClient $minimax): View
     {
         $filters = TestCaseFilters::fromRequest($request);
 
@@ -32,15 +33,17 @@ class ManualGuideController extends Controller
             'result' => (string) $request->query('result', TestCase::RESULT_PASSED),
             'projects' => TestProject::orderBy('name')->get(),
             'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+            'aiReady' => $minimax->isConfigured(),
         ]);
     }
 
-    public function download(Request $request, ManualGuidePptx $pptx)
+    public function download(Request $request, ManualGuidePptx $pptx, MiniMaxClient $minimax)
     {
         $data = $request->validate([
             'ids' => ['required', 'array', 'min:1', 'max:300'],
             'ids.*' => ['integer', 'exists:test_cases,id'],
             'format' => ['required', Rule::in(['pdf', 'pptx'])],
+            'narration' => ['nullable', Rule::in(['standard', 'ai'])],
             'title' => ['nullable', 'string', 'max:150'],
             'subtitle' => ['nullable', 'string', 'max:200'],
             'project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
@@ -72,12 +75,33 @@ class ManualGuideController extends Controller
             ]);
         }
 
+        $useAi = ($data['narration'] ?? 'standard') === 'ai';
+        $aiSteps = [];
+
+        if ($useAi) {
+            if (! $minimax->isConfigured()) {
+                return back()->withInput()->withErrors([
+                    'ai' => 'Narasi AI memerlukan MINIMAX_API_KEY pada .env. Isi key terlebih dahulu atau pilih narasi standar.',
+                ]);
+            }
+
+            foreach ($cases as $case) {
+                try {
+                    $aiSteps[$case->id] = $minimax->manualSteps($case);
+                } catch (\Throwable $exception) {
+                    return back()->withInput()->withErrors([
+                        'ai' => 'Gagal membuat narasi AI untuk '.$case->test_id.': '.$exception->getMessage(),
+                    ]);
+                }
+            }
+        }
+
         $meta = $this->meta($request, $cases, $data);
 
         if ($data['format'] === 'pptx') {
             $path = tempnam(sys_get_temp_dir(), 'manual-guide-').'.pptx';
 
-            $pptx->save($cases, $meta, $path);
+            $pptx->save($cases, $meta, $path, $aiSteps);
 
             return response()
                 ->download($path, Str::slug($meta['title']).'.pptx', [
@@ -93,6 +117,8 @@ class ManualGuideController extends Controller
             'steps' => $steps,
             'toc' => $toc,
             'meta' => $meta,
+            'aiSteps' => $aiSteps,
+            'useAi' => $useAi,
         ])->setPaper('a4', 'portrait');
 
         $pdf->render();
@@ -158,6 +184,13 @@ class ManualGuideController extends Controller
             'period_label' => $period,
             'generated_at' => Carbon::now()->format('d/m/Y H:i'),
             'generated_by' => $request->user()->name,
+            'cover_color' => $project?->coverColor() ?? '#1E3A5F',
+            'logo_src' => $project?->logo_path
+                ? str_replace('\\', '/', Storage::disk('local')->path($project->logo_path))
+                : null,
+            'logo_path' => $project?->logo_path
+                ? Storage::disk('local')->path($project->logo_path)
+                : null,
         ];
     }
 

@@ -79,7 +79,9 @@ class TestCase extends Model
 
     public function evidences(): HasMany
     {
-        return $this->hasMany(TestCaseEvidence::class)->latest();
+        return $this->hasMany(TestCaseEvidence::class)
+            ->orderBy('guide_order')
+            ->orderBy('id');
     }
 
     /**

@@ -170,13 +170,34 @@
                             <label>Format Unduhan</label>
                             <div class="period-pills">
                                 <label class="period-pill active">
-                                    <input type="radio" name="format" value="pdf" checked>
+                                    <input type="radio" name="format" value="pdf" @checked(request('format', 'pdf') === 'pdf')>
                                     PDF (siap cetak)
                                 </label>
                                 <label class="period-pill">
-                                    <input type="radio" name="format" value="pptx">
+                                    <input type="radio" name="format" value="pptx" @checked(request('format') === 'pptx')>
                                     PowerPoint (.pptx)
                                 </label>
+                            </div>
+                        </div>
+
+                        <div class="field col-12">
+                            <label>Narasi Langkah</label>
+                            <div class="period-pills">
+                                <label class="period-pill active">
+                                    <input type="radio" name="narration" value="standard" @checked(request('narration', 'standard') === 'standard')>
+                                    Standar (dari test case)
+                                </label>
+                                <label class="period-pill">
+                                    <input type="radio" name="narration" value="ai" @checked(request('narration') === 'ai') @disabled(! $aiReady)>
+                                    AI — MiniMax M3
+                                </label>
+                            </div>
+                            <div class="hint">
+                                @if ($aiReady)
+                                    AI menulis ulang langkah pengujian menjadi panduan penggunaan yang lebih ramah, berdasarkan data test case dan jumlah screenshot.
+                                @else
+                                    Isi <span class="code-inline">MINIMAX_API_KEY</span> pada <span class="code-inline">.env</span> untuk mengaktifkan narasi AI.
+                                @endif
                             </div>
                         </div>
                     </div>

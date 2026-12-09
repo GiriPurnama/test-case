@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\TestProject;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -60,6 +61,10 @@ class TestProjectController extends Controller
             ]);
         }
 
+        if ($project->logo_path) {
+            Storage::disk('local')->delete($project->logo_path);
+        }
+
         $project->delete();
 
         return redirect()->route('projects.index')->with('status', "Proyek {$project->name} berhasil dihapus.");
@@ -70,13 +75,55 @@ class TestProjectController extends Controller
      */
     private function validated(Request $request, ?TestProject $project = null): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'name' => ['required', 'string', 'max:150', Rule::unique('test_projects', 'name')->ignore($project?->id)],
             'application_name' => ['nullable', 'string', 'max:150'],
             'work_order' => ['nullable', 'string', 'max:100'],
             'brd_reference' => ['nullable', 'string', 'max:150'],
             'environment' => ['nullable', 'string', 'max:100'],
             'description' => ['nullable', 'string'],
+            'cover_color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'logo_file' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+            'signoff_prepared_name' => ['nullable', 'string', 'max:100'],
+            'signoff_prepared_position' => ['nullable', 'string', 'max:100'],
+            'signoff_tested_name' => ['nullable', 'string', 'max:100'],
+            'signoff_tested_position' => ['nullable', 'string', 'max:100'],
+            'signoff_approved_name' => ['nullable', 'string', 'max:100'],
+            'signoff_approved_position' => ['nullable', 'string', 'max:100'],
+        ], [
+            'cover_color.regex' => 'Warna sampul harus berupa kode hex, contoh #1E3A5F.',
+            'logo_file.image' => 'Logo harus berupa gambar.',
+            'logo_file.max' => 'Ukuran logo maksimal 2 MB.',
         ]);
+
+        $data['cover_color'] = ($data['cover_color'] ?? null) ?: '#1E3A5F';
+
+        $signoff = [];
+        foreach (['prepared', 'tested', 'approved'] as $role) {
+            $name = $data['signoff_'.$role.'_name'] ?? null;
+            $position = $data['signoff_'.$role.'_position'] ?? null;
+
+            if (filled($name) || filled($position)) {
+                $signoff[$role] = ['name' => $name, 'position' => $position];
+            }
+
+            unset($data['signoff_'.$role.'_name'], $data['signoff_'.$role.'_position']);
+        }
+
+        $data['signoff'] = $signoff === [] ? null : $signoff;
+
+        if ($request->hasFile('logo_file')) {
+            $path = $request->file('logo_file')->store('project-logos', 'local');
+
+            if ($project?->logo_path) {
+                Storage::disk('local')->delete($project->logo_path);
+            }
+
+            $data['logo_path'] = $path;
+        }
+
+        unset($data['logo_file']);
+
+        return $data;
     }
 }

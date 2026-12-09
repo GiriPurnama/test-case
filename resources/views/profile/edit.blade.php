@@ -87,4 +87,70 @@
             </div>
         </div>
     </div>
+
+    <div class="card mt-3">
+        <div class="card-header">
+            <div>
+                <h2>Autentikasi Dua Faktor (2FA)</h2>
+                <p>Lindungi akun dengan kode 6 digit dari aplikasi authenticator.</p>
+            </div>
+            @if ($user->hasTwoFactorEnabled())
+                <span class="badge badge-passed">Aktif</span>
+            @else
+                <span class="badge badge-neutral">Belum aktif</span>
+            @endif
+        </div>
+        <div class="card-body">
+            @if ($user->hasTwoFactorEnabled())
+                <p class="small muted">Setiap login akan meminta kode dari aplikasi authenticator Anda. Nonaktifkan hanya jika perangkat authenticator hilang.</p>
+
+                <form method="POST" action="{{ route('two-factor.disable') }}" class="evidence-upload" style="margin-top:12px">
+                    @csrf
+                    @method('DELETE')
+
+                    <div class="field" style="max-width:320px">
+                        <label for="two_factor_password">Konfirmasi Password</label>
+                        <input id="two_factor_password" type="password" name="password" class="input @error('password') is-invalid @enderror" required autocomplete="current-password">
+                        @error('password')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <button type="submit" class="btn btn-danger">Nonaktifkan 2FA</button>
+                </form>
+            @elseif ($twoFactorSecret)
+                <p class="small muted">Masukkan kode rahasia berikut ke aplikasi authenticator (Google Authenticator, Microsoft Authenticator, Authy, dan sejenisnya), lalu masukkan kode 6 digit untuk mengaktifkan.</p>
+
+                <div class="meta-grid mt-3" style="grid-template-columns:1fr 1fr">
+                    <div class="meta-item">
+                        <div class="label">Kode Rahasia</div>
+                        <div class="value mono" style="font-size:15px;letter-spacing:1px">{{ $twoFactorSecret }}</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">URI Authenticator</div>
+                        <div class="value" style="word-break:break-all;font-size:11px">
+                            <a href="{{ $twoFactorQrUrl }}" target="_blank" rel="noopener">Buka tautan otpauth</a>
+                        </div>
+                    </div>
+                </div>
+
+                <form method="POST" action="{{ route('two-factor.confirm') }}" class="evidence-upload" style="margin-top:16px">
+                    @csrf
+
+                    <div class="field" style="max-width:260px">
+                        <label for="two_factor_code">Kode 6 Digit</label>
+                        <input id="two_factor_code" type="text" name="code" class="input @error('code') is-invalid @enderror" inputmode="numeric" maxlength="6" placeholder="123456" required autocomplete="one-time-code">
+                        @error('code')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <button type="submit" class="btn btn-primary">Verifikasi &amp; Aktifkan</button>
+                </form>
+            @else
+                <p class="small muted">Aktifkan 2FA untuk menambah lapisan keamanan saat login. Anda memerlukan aplikasi authenticator di ponsel.</p>
+
+                <form method="POST" action="{{ route('two-factor.setup') }}" style="margin-top:12px">
+                    @csrf
+                    <button type="submit" class="btn btn-primary">Aktifkan 2FA</button>
+                </form>
+            @endif
+        </div>
+    </div>
 @endsection

@@ -27,6 +27,8 @@ class User extends Authenticatable
         'role',
         'is_active',
         'must_change_password',
+        'two_factor_secret',
+        'two_factor_confirmed_at',
     ];
 
     /**
@@ -47,6 +49,8 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_active' => 'boolean',
             'must_change_password' => 'boolean',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_confirmed_at' => 'datetime',
         ];
     }
 
@@ -55,8 +59,18 @@ class User extends Authenticatable
         return $this->role === self::ROLE_ADMIN;
     }
 
+    public function hasTwoFactorEnabled(): bool
+    {
+        return $this->two_factor_confirmed_at !== null && filled($this->two_factor_secret);
+    }
+
     public function testCases(): HasMany
     {
         return $this->hasMany(TestCase::class, 'created_by');
+    }
+
+    public function loginHistories(): HasMany
+    {
+        return $this->hasMany(LoginHistory::class);
     }
 }

@@ -43,7 +43,7 @@ class ManualGuidePptx
      * @param  Collection<int, TestCase>  $cases
      * @param  array<string, string>  $meta
      */
-    public function save(Collection $cases, array $meta, string $path): void
+    public function save(Collection $cases, array $meta, string $path, array $aiSteps = []): void
     {
         $this->presentation = new PhpPresentation;
         $this->presentation->removeSlideByIndex(0);
@@ -66,7 +66,7 @@ class ManualGuidePptx
                 $images = $case->evidences->filter(fn (TestCaseEvidence $evidence) => $evidence->isImage())->values();
 
                 foreach ($images as $index => $image) {
-                    $this->stepSlide($case, $image, $index + 1, $images->count(), $meta);
+                    $this->stepSlide($case, $image, $index + 1, $images->count(), $meta, $aiSteps[$case->id] ?? null);
                 }
             }
         }
@@ -80,8 +80,10 @@ class ManualGuidePptx
     private function coverSlide(array $meta): void
     {
         $slide = $this->newSlide();
+        $coverColor = ltrim((string) ($meta['cover_color'] ?? '#1E3A5F'), '#');
 
-        $this->rectangle($slide, 0, 0, self::WIDTH, self::HEIGHT, self::BLUE);
+        $this->rectangle($slide, 0, 0, self::WIDTH, self::HEIGHT, $coverColor);
+        $this->logo($slide, $meta['logo_path'] ?? null);
 
         $this->text($slide, 'MANUAL GUIDE', 96, 150, 1090, 40, 14, self::BLUE_LIGHT, true);
         $this->text($slide, $meta['title'], 96, 196, 1090, 150, 34, 'FFFFFF', true);
@@ -156,10 +158,10 @@ class ManualGuidePptx
         $this->text($slide, $caseCount.' test case pada modul ini', 96, 380, 1090, 40, 14, self::BLUE_LIGHT);
     }
 
-    private function stepSlide(TestCase $case, TestCaseEvidence $image, int $imageIndex, int $imageCount, array $meta): void
+    private function stepSlide(TestCase $case, TestCaseEvidence $image, int $imageIndex, int $imageCount, array $meta, ?string $aiStepsText = null): void
     {
         $slide = $this->newSlide();
-        $this->header($slide, $this->caseTitle($case), ($case->module ?: 'Tanpa Modul').' · '.$case->test_id);
+        $this->header($slide, $image->guide_caption ?: $this->caseTitle($case), ($case->module ?: 'Tanpa Modul').' · '.$case->test_id);
 
         $leftX = self::MARGIN;
         $leftY = self::HEADER + 26;
@@ -171,9 +173,9 @@ class ManualGuidePptx
 
         $y = $leftY;
 
-        $steps = trim((string) ($case->procedure_test ?: $case->script_test));
+        $steps = trim((string) ($aiStepsText ?: ($case->procedure_test ?: $case->script_test)));
         if ($steps !== '') {
-            $y = $this->textBlock($slide, 'LANGKAH PENGUJIAN', $steps, $leftX, $y, $leftWidth, $maxY);
+            $y = $this->textBlock($slide, $aiStepsText ? 'LANGKAH PENGGUNAAN' : 'LANGKAH PENGUJIAN', $steps, $leftX, $y, $leftWidth, $maxY);
         }
 
         if (trim((string) $case->expected_result) !== '') {
@@ -268,6 +270,26 @@ class ManualGuidePptx
             ->setStartColor($this->color($color));
 
         $shape->getBorder()->setLineWidth(0)->setColor($this->color($color));
+    }
+
+    private function logo(Slide $slide, ?string $path): void
+    {
+        if (! $path || ! is_file($path)) {
+            return;
+        }
+
+        [$width, $height] = @getimagesize($path) ?: [1, 1];
+        $boxWidth = 170;
+        $boxHeight = 60;
+        $scale = min($boxWidth / max(1, $width), $boxHeight / max(1, $height));
+
+        $slide->createDrawingShape()
+            ->setName('Logo')
+            ->setPath($path)
+            ->setOffsetX(self::WIDTH - 96 - (int) floor($width * $scale))
+            ->setOffsetY(64)
+            ->setWidth((int) floor($width * $scale))
+            ->setHeight((int) floor($height * $scale));
     }
 
     private function image(Slide $slide, TestCaseEvidence $evidence, int $x, int $y, int $boxWidth, int $boxHeight): void

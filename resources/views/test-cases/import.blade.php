@@ -77,6 +77,7 @@
 
                     <div class="form-actions">
                         <a href="{{ route('test-cases.index') }}" class="btn btn-secondary">Batal</a>
+                        <button type="submit" formaction="{{ route('test-cases.import.preview') }}" class="btn btn-secondary">Pratinjau Dulu</button>
                         <button type="submit" class="btn btn-primary">Import Sekarang</button>
                     </div>
                 </form>

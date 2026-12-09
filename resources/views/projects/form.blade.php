@@ -19,7 +19,7 @@
         </div>
     </div>
 
-    <form method="POST" action="{{ $action }}">
+    <form method="POST" action="{{ $action }}" enctype="multipart/form-data">
         @csrf
         @if ($isEdit)
             @method('PUT')
@@ -62,6 +62,40 @@
                         <label for="description">Deskripsi</label>
                         <textarea id="description" name="description" class="textarea" rows="4" placeholder="Catatan ruang lingkup pengujian…">{{ old('description', $project->description) }}</textarea>
                         @error('description')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+                </div>
+
+                <div class="form-section">
+                    <div class="form-section-title"><span class="dot"></span> Pengaturan Laporan</div>
+                    <div class="form-grid">
+                        <div class="field col-4">
+                            <label for="cover_color">Warna Sampul</label>
+                            <input id="cover_color" type="color" name="cover_color" value="{{ old('cover_color', $project->cover_color ?: '#1E3A5F') }}" class="input" style="height:42px;padding:4px">
+                            <div class="hint">Dipakai pada sampul PDF laporan dan manual guide.</div>
+                            @error('cover_color')<div class="error-text">{{ $message }}</div>@enderror
+                        </div>
+
+                        <div class="field col-8">
+                            <label for="logo_file">Logo Perusahaan / Aplikasi</label>
+                            <input id="logo_file" type="file" name="logo_file" class="input @error('logo_file') is-invalid @enderror" accept=".png,.jpg,.jpeg,.webp">
+                            <div class="hint">PNG/JPG/WebP, maksimal 2 MB. Tampil pada sampul manual guide.</div>
+                            @if ($project->logo_path)
+                                <div class="small muted mt-2">Logo saat ini: {{ basename($project->logo_path) }} — unggah file baru untuk mengganti.</div>
+                            @endif
+                            @error('logo_file')<div class="error-text">{{ $message }}</div>@enderror
+                        </div>
+                    </div>
+
+                    <div class="small muted mt-3">Nama dan jabatan ini menjadi nilai awal lembar pengesahan PDF laporan (masih dapat diubah saat export).</div>
+
+                    <div class="form-grid mt-2">
+                        @foreach (['prepared' => 'Disusun oleh', 'tested' => 'Diuji oleh', 'approved' => 'Disetujui oleh'] as $role => $label)
+                            <div class="field col-4">
+                                <label for="signoff_{{ $role }}_name">{{ $label }} — Nama</label>
+                                <input id="signoff_{{ $role }}_name" type="text" name="signoff_{{ $role }}_name" value="{{ old('signoff_'.$role.'_name', $project->signoffPerson($role, 'name')) }}" class="input" placeholder="Nama lengkap">
+                                <input type="text" name="signoff_{{ $role }}_position" value="{{ old('signoff_'.$role.'_position', $project->signoffPerson($role, 'position')) }}" class="input" style="margin-top:6px" placeholder="Jabatan">
+                            </div>
+                        @endforeach
                     </div>
                 </div>
 
