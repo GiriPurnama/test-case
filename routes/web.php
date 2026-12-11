@@ -23,7 +23,11 @@ use App\Http\Controllers\TestCaseTagController;
 use App\Http\Controllers\TestProjectController;
 use App\Http\Controllers\TwoFactorController;
 use App\Http\Controllers\UatCycleController;
+use App\Http\Controllers\UatFindingAttachmentController;
+use App\Http\Controllers\UatFindingBulkController;
+use App\Http\Controllers\UatFindingCommentController;
 use App\Http\Controllers\UatFindingController;
+use App\Http\Controllers\UatFindingImportController;
 use App\Http\Controllers\UserManagementController;
 use Illuminate\Support\Facades\Route;
 
@@ -38,6 +42,8 @@ Route::middleware('guest')->group(function () {
 Route::post('/logout', [LoginController::class, 'destroy'])
     ->middleware('auth')
     ->name('logout');
+
+Route::get('/guide/{token}', [ManualGuideController::class, 'shared'])->name('manual-guide.shared');
 
 Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::redirect('/', '/dashboard');
@@ -87,8 +93,24 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::get('/export/pdf', [TestCaseExportController::class, 'downloadPdf'])->name('export.pdf');
 
     Route::get('/findings', [UatFindingController::class, 'index'])->name('findings.index');
+    Route::get('/findings/board', [UatFindingController::class, 'board'])->name('findings.board');
+    Route::get('/findings/import', [UatFindingImportController::class, 'create'])->name('findings.import');
+    Route::post('/findings/import/preview', [UatFindingImportController::class, 'preview'])->name('findings.import.preview');
+    Route::post('/findings/import/confirm', [UatFindingImportController::class, 'confirm'])->name('findings.import.confirm');
+    Route::get('/findings/export/excel', [UatFindingController::class, 'exportExcel'])->name('findings.export.excel');
+    Route::get('/findings/export/pdf', [UatFindingController::class, 'exportPdf'])->name('findings.export.pdf');
+    Route::post('/findings/bulk-update', [UatFindingBulkController::class, 'update'])->name('findings.bulk-update');
+    Route::post('/findings/bulk-delete', [UatFindingBulkController::class, 'destroy'])->name('findings.bulk-delete');
     Route::get('/findings/create', [UatFindingController::class, 'create'])->name('findings.create');
     Route::post('/findings', [UatFindingController::class, 'store'])->name('findings.store');
+    Route::patch('/findings/{finding}/status', [UatFindingController::class, 'updateStatus'])->name('findings.status');
+    Route::post('/findings/{finding}/comments', [UatFindingCommentController::class, 'store'])->name('findings.comments.store');
+    Route::delete('/findings/{finding}/comments/{comment}', [UatFindingCommentController::class, 'destroy'])->name('findings.comments.destroy');
+    Route::post('/findings/{finding}/tracker', [UatFindingController::class, 'pushTracker'])->name('findings.tracker');
+    Route::post('/findings/{finding}/attachments', [UatFindingAttachmentController::class, 'store'])->name('findings.attachments.store');
+    Route::get('/findings/{finding}/attachments/{attachment}/download', [UatFindingAttachmentController::class, 'download'])->name('findings.attachments.download');
+    Route::get('/findings/{finding}/attachments/{attachment}/preview', [UatFindingAttachmentController::class, 'preview'])->name('findings.attachments.preview');
+    Route::delete('/findings/{finding}/attachments/{attachment}', [UatFindingAttachmentController::class, 'destroy'])->name('findings.attachments.destroy');
     Route::get('/findings/{finding}', [UatFindingController::class, 'show'])->name('findings.show');
     Route::get('/findings/{finding}/edit', [UatFindingController::class, 'edit'])->name('findings.edit');
     Route::put('/findings/{finding}', [UatFindingController::class, 'update'])->name('findings.update');
@@ -115,6 +137,15 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::delete('/saved-filters/{saved_filter}', [SavedFilterController::class, 'destroy'])->name('saved-filters.destroy');
 
     Route::get('/manual-guide', [ManualGuideController::class, 'index'])->name('manual-guide.index');
+    Route::get('/manual-guide/history', [ManualGuideController::class, 'history'])->name('manual-guide.history');
+    Route::get('/manual-guide/history/compare', [ManualGuideController::class, 'compare'])->name('manual-guide.history.compare');
+    Route::post('/manual-guide/history/{export}/reexport', [ManualGuideController::class, 'reexport'])->name('manual-guide.history.reexport');
+    Route::post('/manual-guide/history/{export}/approve', [ManualGuideController::class, 'approveHistory'])->name('manual-guide.history.approve');
+    Route::put('/manual-guide/history/{export}', [ManualGuideController::class, 'updateHistory'])->name('manual-guide.history.update');
+    Route::post('/manual-guide/history/{export}/share', [ManualGuideController::class, 'shareHistory'])->name('manual-guide.history.share');
+    Route::delete('/manual-guide/history/{export}/share', [ManualGuideController::class, 'unshareHistory'])->name('manual-guide.history.unshare');
+    Route::get('/manual-guide/history/{export}/download', [ManualGuideController::class, 'downloadHistory'])->name('manual-guide.history.download');
+    Route::delete('/manual-guide/history/{export}', [ManualGuideController::class, 'destroyHistory'])->name('manual-guide.history.destroy');
     Route::get('/manual-guide/download', [ManualGuideController::class, 'download'])->name('manual-guide.download');
 
     Route::resource('projects', TestProjectController::class)->except(['show']);

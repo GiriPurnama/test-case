@@ -88,6 +88,42 @@
 
                     <div class="small muted mt-3">Nama dan jabatan ini menjadi nilai awal lembar pengesahan PDF laporan (masih dapat diubah saat export).</div>
 
+                    <div class="form-section-title" style="margin-top:20px"><span class="dot"></span> Template Manual Guide</div>
+                    <div class="small muted mt-2">Nilai ini menjadi default saat membuat manual guide untuk proyek ini.</div>
+
+                    <div class="form-grid mt-2">
+                        <div class="field col-6">
+                            <label for="guide_title">Judul Default</label>
+                            <input id="guide_title" type="text" name="guide_title" value="{{ old('guide_title', $project->guide_title) }}" class="input" placeholder="Manual Guide - Nama Aplikasi">
+                        </div>
+                        <div class="field col-6">
+                            <label for="guide_subtitle">Subjudul Default</label>
+                            <input id="guide_subtitle" type="text" name="guide_subtitle" value="{{ old('guide_subtitle', $project->guide_subtitle) }}" class="input" placeholder="Panduan langkah demi langkah berdasarkan hasil UAT">
+                        </div>
+                        <div class="field col-4">
+                            <label for="guide_format">Format Default</label>
+                            <select id="guide_format" name="guide_format" class="select">
+                                <option value="pdf" @selected(old('guide_format', $project->guideOption('format', 'pdf')) === 'pdf')>PDF</option>
+                                <option value="pptx" @selected(old('guide_format', $project->guideOption('format', 'pdf')) === 'pptx')>PowerPoint (.pptx)</option>
+                            </select>
+                        </div>
+                        <div class="field col-4">
+                            <label for="guide_narration">Narasi Default</label>
+                            <select id="guide_narration" name="guide_narration" class="select">
+                                <option value="standard" @selected(old('guide_narration', $project->guideOption('narration', 'standard')) === 'standard')>Standar</option>
+                                <option value="ai" @selected(old('guide_narration', $project->guideOption('narration', 'standard')) === 'ai')>AI MiniMax</option>
+                            </select>
+                        </div>
+                        <div class="field col-12">
+                            <label>Bagian yang Disertakan</label>
+                            <div class="flex" style="gap:16px;flex-wrap:wrap">
+                                <label class="checkbox"><input type="checkbox" name="guide_include_checklist" value="1" @checked(old('guide_include_checklist', $project->guideOption('include_checklist', true)))> Checklist eksekusi</label>
+                                <label class="checkbox"><input type="checkbox" name="guide_include_notes" value="1" @checked(old('guide_include_notes', $project->guideOption('include_notes', true)))> Catatan pengujian</label>
+                                <label class="checkbox"><input type="checkbox" name="guide_include_findings" value="1" @checked(old('guide_include_findings', $project->guideOption('include_findings', true)))> Ringkasan temuan</label>
+                            </div>
+                        </div>
+                    </div>
+
                     <div class="form-grid mt-2">
                         @foreach (['prepared' => 'Disusun oleh', 'tested' => 'Diuji oleh', 'approved' => 'Disetujui oleh'] as $role => $label)
                             <div class="field col-4">
@@ -96,6 +132,50 @@
                                 <input type="text" name="signoff_{{ $role }}_position" value="{{ old('signoff_'.$role.'_position', $project->signoffPerson($role, 'position')) }}" class="input" style="margin-top:6px" placeholder="Jabatan">
                             </div>
                         @endforeach
+                    </div>
+                </div>
+
+                <div class="form-section">
+                    <div class="form-section-title"><span class="dot"></span> Integrasi Issue Tracker</div>
+                    <div class="small muted mt-2">Dipakai saat temuan proyek ini dikirim ke tracker eksternal.</div>
+
+                    <div class="form-grid mt-2">
+                        <div class="field col-4">
+                            <label for="tracker_project_key">Project Key</label>
+                            <input id="tracker_project_key" type="text" name="tracker_project_key" value="{{ old('tracker_project_key', $project->tracker_project_key) }}" class="input" placeholder="UAT">
+                        </div>
+                        <div class="field col-4">
+                            <label for="tracker_issue_type">Tipe Issue</label>
+                            <input id="tracker_issue_type" type="text" name="tracker_issue_type" value="{{ old('tracker_issue_type', $project->tracker_issue_type) }}" class="input" placeholder="Bug">
+                        </div>
+                        <div class="field col-4">
+                            <label>Mapping Priority</label>
+                            <div class="small muted">Isi prioritas tracker untuk tiap severity.</div>
+                        </div>
+                        @foreach (\App\Models\UatFinding::SEVERITIES as $value => $label)
+                            <div class="field col-3">
+                                <label for="tracker_priority_{{ $value }}">{{ $label }}</label>
+                                <input id="tracker_priority_{{ $value }}" type="text" name="tracker_priority_{{ $value }}" value="{{ old('tracker_priority_'.$value, $project->trackerPriority($value)) }}" class="input" placeholder="High">
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+
+                <div class="form-section">
+                    <div class="form-section-title"><span class="dot"></span> Anggota Proyek</div>
+                    <div class="small muted mt-2">Kosongkan untuk membuka proyek ke semua pengguna. Bila diisi, hanya anggota dan administrator yang dapat melihat temuan dan manual guide proyek ini.</div>
+
+                    <div class="form-grid mt-2">
+                        @forelse ($users as $user)
+                            <div class="field col-4">
+                                <label class="checkbox">
+                                    <input type="checkbox" name="members[]" value="{{ $user->id }}" @checked(in_array($user->id, old('members', $project->members->pluck('id')->all())))>
+                                    {{ $user->name }}
+                                </label>
+                            </div>
+                        @empty
+                            <div class="field col-12"><div class="small muted">Belum ada pengguna aktif.</div></div>
+                        @endforelse
                     </div>
                 </div>
 

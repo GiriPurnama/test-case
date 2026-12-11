@@ -41,6 +41,28 @@
             <p style="font-size:13px;color:#475569;margin:18px 0 0;">Rentang tanggal: <strong>{{ $period }}</strong></p>
             <p style="font-size:13px;color:#475569;margin:6px 0 0;">Laporan Excel terlampir pada email ini.</p>
 
+            <h2 style="font-size:14px;color:#1e3a5f;margin:22px 0 8px;border-bottom:1px solid #e2e8f0;padding-bottom:6px;">Temuan Terbuka</h2>
+
+            @if ($openFindings->isEmpty())
+                <p style="font-size:13px;color:#64748b;margin:0;">Tidak ada temuan terbuka saat laporan dibuat.</p>
+            @else
+                <p style="font-size:13px;color:#475569;margin:0 0 10px;">{{ $openFindings->count() }} temuan masih terbuka/diproses.</p>
+                <ul style="margin:0;padding-left:18px;font-size:12px;color:#334155;">
+                    @foreach ($openFindings->take(10) as $finding)
+                        <li style="margin-bottom:6px;">
+                            <strong>{{ $finding->title }}</strong>
+                            ({{ $finding->severityLabel() }}, {{ $finding->statusLabel() }})
+                            @if ($finding->due_date)
+                                · target {{ $finding->due_date->format('d/m/Y') }}
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+                @if ($openFindings->count() > 10)
+                    <p style="font-size:11px;color:#64748b;margin:6px 0 0;">+{{ $openFindings->count() - 10 }} temuan lainnya.</p>
+                @endif
+            @endif
+
             <p style="font-size:11px;color:#94a3b8;margin:22px 0 0;">
                 Email ini dikirim otomatis oleh aplikasi TestFlow UAT.
             </p>

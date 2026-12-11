@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Exports\TestCaseResultsExport;
 use App\Mail\WeeklyUatReport;
 use App\Models\TestCase;
+use App\Models\UatFinding;
 use App\Models\User;
 use App\Support\PeriodRange;
 use App\Support\UatReportSummary;
@@ -94,8 +95,14 @@ class SendWeeklyUatReport extends Command
 
             $attachment = Storage::disk('local')->path($path);
 
+            $openFindings = UatFinding::query()
+                ->open()
+                ->with(['testCase', 'assignee'])
+                ->orderBy('due_date')
+                ->get();
+
             Mail::to($admins->pluck('email')->all())
-                ->queue(new WeeklyUatReport($range->label, $cases, $attachment, $filename, $dates));
+                ->queue(new WeeklyUatReport($range->label, $cases, $attachment, $filename, $dates, $openFindings));
 
             $this->info("Laporan dijadwalkan ke {$admins->count()} administrator.");
         }

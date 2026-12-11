@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\TestProject;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -14,6 +15,7 @@ class TestProjectController extends Controller
     public function index(Request $request): View
     {
         $projects = TestProject::query()
+            ->visibleTo($request->user())
             ->withCount('testCases')
             ->when($request->filled('q'), function ($query) use ($request) {
                 $term = '%'.trim((string) $request->query('q')).'%';
@@ -31,24 +33,32 @@ class TestProjectController extends Controller
 
     public function create(): View
     {
-        return view('projects.form', ['project' => new TestProject]);
+        return view('projects.form', [
+            'project' => new TestProject,
+            'users' => User::query()->where('is_active', true)->orderBy('name')->get(),
+        ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         $project = TestProject::create($this->validated($request));
+        $project->members()->sync($request->input('members', []));
 
         return redirect()->route('projects.index')->with('status', "Proyek {$project->name} berhasil dibuat.");
     }
 
     public function edit(TestProject $project): View
     {
-        return view('projects.form', ['project' => $project]);
+        return view('projects.form', [
+            'project' => $project,
+            'users' => User::query()->where('is_active', true)->orderBy('name')->get(),
+        ]);
     }
 
     public function update(Request $request, TestProject $project): RedirectResponse
     {
         $project->update($this->validated($request, $project));
+        $project->members()->sync($request->input('members', []));
 
         return redirect()->route('projects.index')->with('status', "Proyek {$project->name} berhasil diperbarui.");
     }
@@ -90,6 +100,18 @@ class TestProjectController extends Controller
             'signoff_tested_position' => ['nullable', 'string', 'max:100'],
             'signoff_approved_name' => ['nullable', 'string', 'max:100'],
             'signoff_approved_position' => ['nullable', 'string', 'max:100'],
+            'guide_title' => ['nullable', 'string', 'max:150'],
+            'guide_subtitle' => ['nullable', 'string', 'max:200'],
+            'guide_format' => ['nullable', Rule::in(['pdf', 'pptx'])],
+            'guide_narration' => ['nullable', Rule::in(['standard', 'ai'])],
+            'tracker_project_key' => ['nullable', 'string', 'max:100'],
+            'tracker_issue_type' => ['nullable', 'string', 'max:100'],
+            'tracker_priority_rendah' => ['nullable', 'string', 'max:50'],
+            'tracker_priority_sedang' => ['nullable', 'string', 'max:50'],
+            'tracker_priority_tinggi' => ['nullable', 'string', 'max:50'],
+            'tracker_priority_kritis' => ['nullable', 'string', 'max:50'],
+            'members' => ['nullable', 'array'],
+            'members.*' => ['integer', 'exists:users,id'],
         ], [
             'cover_color.regex' => 'Warna sampul harus berupa kode hex, contoh #1E3A5F.',
             'logo_file.image' => 'Logo harus berupa gambar.',
@@ -111,6 +133,34 @@ class TestProjectController extends Controller
         }
 
         $data['signoff'] = $signoff === [] ? null : $signoff;
+
+        if ($request->hasAny(['guide_title', 'guide_subtitle', 'guide_format', 'guide_narration', 'guide_include_checklist', 'guide_include_notes', 'guide_include_findings'])) {
+            $data['guide_options'] = [
+                'format' => $data['guide_format'] ?? 'pdf',
+                'narration' => $data['guide_narration'] ?? 'standard',
+                'include_checklist' => $request->boolean('guide_include_checklist'),
+                'include_notes' => $request->boolean('guide_include_notes'),
+                'include_findings' => $request->boolean('guide_include_findings'),
+            ];
+        }
+
+        unset($data['guide_format'], $data['guide_narration']);
+
+        $severityMap = [];
+        foreach (['rendah', 'sedang', 'tinggi', 'kritis'] as $severity) {
+            $priority = $data['tracker_priority_'.$severity] ?? null;
+            unset($data['tracker_priority_'.$severity]);
+
+            if (filled($priority)) {
+                $severityMap[$severity] = $priority;
+            }
+        }
+
+        if ($request->hasAny(['tracker_project_key', 'tracker_issue_type', 'tracker_priority_rendah', 'tracker_priority_sedang', 'tracker_priority_tinggi', 'tracker_priority_kritis'])) {
+            $data['tracker_severity_map'] = $severityMap === [] ? null : $severityMap;
+        }
+        $memberIds = $data['members'] ?? [];
+        unset($data['members']);
 
         if ($request->hasFile('logo_file')) {
             $path = $request->file('logo_file')->store('project-logos', 'local');

@@ -355,21 +355,98 @@
                     <span class="side-panel-meta">{{ $testCase->findings->count() }} temuan</span>
                 </summary>
                 <div class="card-body">
-                    <div class="flex" style="gap:8px;margin-bottom:12px">
-                        <a href="{{ route('findings.create', ['test_case_id' => $testCase->id]) }}" class="btn btn-secondary btn-sm">Catat Temuan</a>
-                    </div>
+                    <details style="margin-bottom:12px">
+                        <summary class="btn btn-secondary btn-sm" style="display:inline-block;cursor:pointer">+ Catat Temuan</summary>
+
+                        <form method="POST" action="{{ route('findings.store') }}" style="margin-top:12px">
+                            @csrf
+                            <input type="hidden" name="test_case_id" value="{{ $testCase->id }}">
+                            <input type="hidden" name="test_project_id" value="{{ $testCase->test_project_id }}">
+                            <input type="hidden" name="return" value="case">
+
+                            <div class="field">
+                                <label for="finding_title">Judul Temuan <span class="required">*</span></label>
+                                <input id="finding_title" type="text" name="title" class="input" required maxlength="200" placeholder="Contoh: Tombol simpan tidak merespons">
+                            </div>
+
+                            <div class="field mt-2">
+                                <label for="finding_description">Deskripsi</label>
+                                <textarea id="finding_description" name="description" rows="3" class="textarea" maxlength="5000" placeholder="Langkah reproduksi dan hasil aktual…"></textarea>
+                            </div>
+
+                            <div class="field mt-2">
+                                <label for="finding_severity">Severity <span class="required">*</span></label>
+                                <select id="finding_severity" name="severity" class="select" required>
+                                    @foreach (\App\Models\UatFinding::SEVERITIES as $value => $label)
+                                        <option value="{{ $value }}" @selected($value === 'sedang')>{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="field mt-2">
+                                <label for="finding_status">Status <span class="required">*</span></label>
+                                <select id="finding_status" name="status" class="select" required>
+                                    @foreach (\App\Models\UatFinding::STATUSES as $value => $label)
+                                        <option value="{{ $value }}" @selected($value === 'terbuka')>{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="field mt-2">
+                                <label for="finding_assignee">PIC</label>
+                                <select id="finding_assignee" name="assignee_id" class="select">
+                                    <option value="">Belum ditentukan</option>
+                                    @foreach ($testers as $tester)
+                                        <option value="{{ $tester->id }}">{{ $tester->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div class="field mt-2">
+                                <label for="finding_due_date">Target Selesai</label>
+                                <input id="finding_due_date" type="date" name="due_date" class="input">
+                            </div>
+
+                            <div class="form-actions">
+                                <button type="submit" class="btn btn-primary btn-sm">Simpan Temuan</button>
+                            </div>
+                        </form>
+                    </details>
 
                     @forelse ($testCase->findings as $finding)
-                        <div class="flex-between" style="padding:8px 0;border-bottom:1px solid #f1f5f9;gap:10px">
-                            <div style="flex:1">
-                                <div class="cell-title">{{ $finding->title }}</div>
-                                <div class="cell-sub">
-                                    {{ $finding->severityLabel() }}
-                                    · {{ $finding->assignee?->name ?? 'Tanpa PIC' }}
-                                    @if ($finding->due_date) · target {{ $finding->due_date->format('d/m/Y') }} @endif
+                        <div style="padding:8px 0;border-bottom:1px solid #f1f5f9">
+                            <div class="flex-between" style="gap:10px">
+                                <div style="flex:1">
+                                    <div class="cell-title">
+                                        <a href="{{ route('findings.show', $finding) }}">{{ $finding->title }}</a>
+                                    </div>
+                                    <div class="cell-sub">
+                                        {{ $finding->severityLabel() }}
+                                        · {{ $finding->assignee?->name ?? 'Tanpa PIC' }}
+                                        @if ($finding->due_date) · target {{ $finding->due_date->format('d/m/Y') }} @endif
+                                    </div>
                                 </div>
+                                <span class="badge {{ $finding->status === 'ditutup' || $finding->status === 'selesai' ? 'badge-passed' : 'badge-neutral' }}">{{ $finding->statusLabel() }}</span>
                             </div>
-                            <span class="badge {{ $finding->status === 'ditutup' || $finding->status === 'selesai' ? 'badge-passed' : 'badge-neutral' }}">{{ $finding->statusLabel() }}</span>
+
+                            <form method="POST" action="{{ route('findings.update', $finding) }}" class="flex mt-2" style="gap:6px">
+                                @csrf
+                                @method('PUT')
+                                <input type="hidden" name="test_case_id" value="{{ $testCase->id }}">
+                                <input type="hidden" name="test_project_id" value="{{ $testCase->test_project_id }}">
+                                <input type="hidden" name="title" value="{{ $finding->title }}">
+                                <input type="hidden" name="description" value="{{ $finding->description }}">
+                                <input type="hidden" name="severity" value="{{ $finding->severity }}">
+                                <input type="hidden" name="assignee_id" value="{{ $finding->assignee_id }}">
+                                <input type="hidden" name="due_date" value="{{ $finding->due_date?->format('Y-m-d') }}">
+                                <input type="hidden" name="return" value="case">
+                                <select name="status" class="select" style="flex:1" aria-label="Ubah status temuan {{ $finding->title }}">
+                                    @foreach (\App\Models\UatFinding::STATUSES as $value => $label)
+                                        <option value="{{ $value }}" @selected($finding->status === $value)>{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                                <button type="submit" class="btn btn-secondary btn-sm">Simpan</button>
+                            </form>
                         </div>
                     @empty
                         <div class="small muted">Belum ada temuan pada test case ini.</div>

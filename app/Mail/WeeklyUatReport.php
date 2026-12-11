@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Models\TestCase;
+use App\Models\UatFinding;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Attachment;
@@ -17,6 +18,7 @@ class WeeklyUatReport extends Mailable
 
     /**
      * @param  Collection<int, TestCase>  $cases
+     * @param  Collection<int, UatFinding>  $findings
      */
     public function __construct(
         public string $periodLabel,
@@ -24,6 +26,7 @@ class WeeklyUatReport extends Mailable
         public string $attachmentPath,
         public string $attachmentName,
         public Collection $dates,
+        public Collection $findings,
     ) {}
 
     public function envelope(): Envelope
@@ -51,6 +54,7 @@ class WeeklyUatReport extends Mailable
                 'period' => $this->dates->isEmpty()
                     ? '-'
                     : $this->dates->first()->format('d/m/Y').' - '.$this->dates->last()->format('d/m/Y'),
+                'openFindings' => $this->findings,
             ],
         );
     }

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class UatFinding extends Model
 {
@@ -34,6 +35,9 @@ class UatFinding extends Model
         'assignee_id',
         'due_date',
         'closed_at',
+        'issue_key',
+        'issue_url',
+        'issue_pushed_at',
         'created_by',
         'updated_by',
     ];
@@ -43,6 +47,7 @@ class UatFinding extends Model
         return [
             'due_date' => 'date',
             'closed_at' => 'datetime',
+            'issue_pushed_at' => 'datetime',
         ];
     }
 
@@ -59,6 +64,26 @@ class UatFinding extends Model
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assignee_id');
+    }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(UatFindingAttachment::class)->latest();
+    }
+
+    public function comments(): HasMany
+    {
+        return $this->hasMany(UatFindingComment::class)->oldest();
+    }
+
+    public function audits(): HasMany
+    {
+        return $this->hasMany(UatFindingAudit::class)->latest();
+    }
+
+    public function isSyncedToTracker(): bool
+    {
+        return $this->issue_key !== null || $this->issue_url !== null;
     }
 
     public function isOpen(): bool

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ManualGuideExport;
 use App\Models\TestCase;
 use App\Models\TestProject;
 use App\Models\UatCycle;
@@ -85,6 +86,9 @@ class DashboardController extends Controller
             'projects' => TestProject::orderBy('name')->get(),
             'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
             'findingStats' => $this->findingStats(),
+            'findingModuleStats' => $this->findingModuleStats(),
+            'findingAging' => $this->findingAging(),
+            'guideReadiness' => $this->guideReadiness($filters),
             'testerWorkload' => $this->testerWorkload(),
             'activeCycles' => $this->activeCycles(),
         ]);
@@ -138,6 +142,72 @@ class DashboardController extends Controller
                 ->groupBy('severity')
                 ->pluck('total', 'severity'),
             'oldest' => (clone $open)->orderBy('created_at')->first(),
+        ];
+    }
+
+    /**
+     * Temuan terbuka per modul.
+     */
+    private function findingModuleStats(): Collection
+    {
+        return UatFinding::query()
+            ->open()
+            ->join('test_cases', 'test_cases.id', '=', 'uat_findings.test_case_id')
+            ->select('test_cases.module', DB::raw('count(*) as total'))
+            ->groupBy('test_cases.module')
+            ->orderByDesc('total')
+            ->get();
+    }
+
+    /**
+     * Umur temuan terbuka dalam beberapa kelompok hari.
+     *
+     * @return array<string, int>
+     */
+    private function findingAging(): array
+    {
+        $aging = ['0-7 hari' => 0, '8-30 hari' => 0, '>30 hari' => 0];
+
+        UatFinding::query()->open()->get(['created_at'])->each(function (UatFinding $finding) use (&$aging) {
+            $age = $finding->ageInDays();
+
+            if ($age <= 7) {
+                $aging['0-7 hari']++;
+            } elseif ($age <= 30) {
+                $aging['8-30 hari']++;
+            } else {
+                $aging['>30 hari']++;
+            }
+        });
+
+        return $aging;
+    }
+
+    /**
+     * Kesiapan test case Passed untuk dijadikan manual guide.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, int|float>
+     */
+    private function guideReadiness(array $filters): array
+    {
+        $passedCases = TestCase::query()
+            ->filter($filters)
+            ->where('result', TestCase::RESULT_PASSED)
+            ->with(['evidences', 'findings'])
+            ->get();
+
+        $passed = $passedCases->count();
+        $withImages = $passedCases->filter(fn (TestCase $case) => $case->evidences->contains(fn ($evidence) => $evidence->isImage()))->count();
+        $withOpenFindings = $passedCases->filter(fn (TestCase $case) => $case->findings->contains(fn ($finding) => $finding->isOpen()))->count();
+
+        return [
+            'passed' => $passed,
+            'with_images' => $withImages,
+            'with_open_findings' => $withOpenFindings,
+            'percent' => $passed > 0 ? round($withImages / $passed * 100, 1) : 0.0,
+            'exports' => ManualGuideExport::query()->count(),
+            'final_exports' => ManualGuideExport::query()->where('status', 'final')->count(),
         ];
     }
 

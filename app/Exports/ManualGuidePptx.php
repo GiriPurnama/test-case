@@ -42,9 +42,12 @@ class ManualGuidePptx
     /**
      * @param  Collection<int, TestCase>  $cases
      * @param  array<string, string>  $meta
+     * @param  array<int, array<string, mixed>>  $findingSummary
      */
-    public function save(Collection $cases, array $meta, string $path, array $aiSteps = []): void
+    public function save(Collection $cases, array $meta, string $path, array $aiSteps = [], array $findingSummary = [], array $options = []): void
     {
+        $options = $options + ['include_findings' => true, 'include_notes' => true];
+
         $this->presentation = new PhpPresentation;
         $this->presentation->removeSlideByIndex(0);
         $this->presentation->getLayout()
@@ -59,6 +62,10 @@ class ManualGuidePptx
         $this->coverSlide($meta);
         $this->tocSlide($cases, $meta);
 
+        if ($options['include_findings'] && $findingSummary !== []) {
+            $this->findingSlide($findingSummary, $meta);
+        }
+
         foreach ($cases->groupBy(fn (TestCase $case) => $case->module ?: 'Tanpa Modul') as $module => $moduleCases) {
             $this->moduleSlide((string) $module, $moduleCases->count());
 
@@ -66,7 +73,7 @@ class ManualGuidePptx
                 $images = $case->evidences->filter(fn (TestCaseEvidence $evidence) => $evidence->isImage())->values();
 
                 foreach ($images as $index => $image) {
-                    $this->stepSlide($case, $image, $index + 1, $images->count(), $meta, $aiSteps[$case->id] ?? null);
+                    $this->stepSlide($case, $image, $index + 1, $images->count(), $meta, $aiSteps[$case->id] ?? null, $options);
                 }
             }
         }
@@ -110,6 +117,10 @@ class ManualGuidePptx
             10,
             'A9C1DB',
         );
+
+        if (! empty($meta['share_url'])) {
+            $this->text($slide, 'Versi digital: '.$meta['share_url'], 96, 560, 1090, 30, 9, 'A9C1DB');
+        }
     }
 
     /**
@@ -148,6 +159,68 @@ class ManualGuidePptx
         }
     }
 
+    /**
+     * Ringkasan temuan terbuka per modul supaya pembaca manual guide tahu
+     * bagian mana yang masih memiliki catatan perbaikan.
+     *
+     * @param  array<int, array<string, mixed>>  $summary
+     * @param  array<string, string>  $meta
+     */
+    private function findingSlide(array $summary, array $meta): void
+    {
+        $slide = $this->newSlide();
+        $this->header($slide, 'Ringkasan Temuan', $meta['title']);
+
+        $y = self::HEADER + 26;
+        $shown = 0;
+
+        foreach ($summary as $entry) {
+            if ($y > self::HEIGHT - 80 || $shown >= 7) {
+                break;
+            }
+
+            $this->rectangle($slide, self::MARGIN, $y, self::WIDTH - (self::MARGIN * 2), 54, 'F1F5F9');
+
+            $this->text($slide, (string) $entry['module'], self::MARGIN + 14, $y + 8, 640, 24, 12, self::BLUE, true);
+            $this->text(
+                $slide,
+                $entry['total'].' temuan · '.$entry['open'].' terbuka · '.$entry['selesai'].' selesai',
+                self::WIDTH - self::MARGIN - 420,
+                $y + 9,
+                400,
+                22,
+                10,
+                self::MUTED,
+                false,
+                Alignment::HORIZONTAL_RIGHT,
+            );
+
+            $openTitles = collect($entry['items'])
+                ->where('is_open', true)
+                ->pluck('title')
+                ->take(2)
+                ->implode(' · ');
+
+            if ($openTitles !== '') {
+                $this->text(
+                    $slide,
+                    $this->limitText($openTitles, 120),
+                    self::MARGIN + 14,
+                    $y + 30,
+                    self::WIDTH - (self::MARGIN * 2) - 28,
+                    18,
+                    8,
+                    self::TEXT,
+                );
+            }
+
+            $y += 62;
+            $shown++;
+        }
+
+        $this->text($slide, 'Hanya temuan pada test case yang termasuk dalam panduan ini.', self::MARGIN, self::HEIGHT - 40, 800, 20, 8, self::MUTED);
+    }
+
     private function moduleSlide(string $module, int $caseCount): void
     {
         $slide = $this->newSlide();
@@ -158,8 +231,10 @@ class ManualGuidePptx
         $this->text($slide, $caseCount.' test case pada modul ini', 96, 380, 1090, 40, 14, self::BLUE_LIGHT);
     }
 
-    private function stepSlide(TestCase $case, TestCaseEvidence $image, int $imageIndex, int $imageCount, array $meta, ?string $aiStepsText = null): void
+    private function stepSlide(TestCase $case, TestCaseEvidence $image, int $imageIndex, int $imageCount, array $meta, ?string $aiStepsText = null, array $options = []): void
     {
+        $options = $options + ['include_notes' => true];
+
         $slide = $this->newSlide();
         $this->header($slide, $image->guide_caption ?: $this->caseTitle($case), ($case->module ?: 'Tanpa Modul').' · '.$case->test_id);
 
@@ -182,13 +257,13 @@ class ManualGuidePptx
             $y = $this->textBlock($slide, 'HASIL YANG DIHARAPKAN', (string) $case->expected_result, $leftX, $y, $leftWidth, $maxY);
         }
 
-        if (trim((string) $case->actual_result) !== '' && $y < $maxY - 50) {
+        if ($options['include_notes'] && trim((string) $case->actual_result) !== '' && $y < $maxY - 50) {
             $this->textBlock($slide, 'CATATAN PENGUJIAN', (string) $case->actual_result, $leftX, $y, $leftWidth, $maxY, 9, self::MUTED);
         }
 
         $this->image($slide, $image, $imageX, $leftY, $imageWidth, $imageBoxHeight);
 
-        $caption = 'Gambar '.$imageIndex.' dari '.$imageCount.' · '.($case->tester_name ?: 'Tester') .
+        $caption = 'Gambar '.$imageIndex.' dari '.$imageCount.' · '.($case->tester_name ?: 'Tester').
             ($case->test_date ? ' · '.$case->test_date->format('d/m/Y') : '');
 
         $this->text($slide, $caption, $imageX, $leftY + $imageBoxHeight + 8, $imageWidth, 30, 9, self::MUTED);

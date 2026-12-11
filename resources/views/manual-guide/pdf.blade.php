@@ -82,6 +82,38 @@
             font-weight: bold;
         }
 
+        .qr-wrap {
+            margin-top: 16px;
+        }
+
+        .qr-wrap .qr-caption {
+            font-size: 8px;
+            color: #64748b;
+            margin-top: 6px;
+        }
+
+        table.qr {
+            border-collapse: collapse;
+            margin: 0;
+        }
+
+        table.qr td {
+            width: 3px;
+            height: 3px;
+            padding: 0;
+            border: 0;
+            font-size: 0;
+            line-height: 0;
+        }
+
+        table.qr td.on {
+            background: #111827;
+        }
+
+        table.qr td.off {
+            background: #ffffff;
+        }
+
         .note {
             margin-top: 20px;
             font-size: 8px;
@@ -126,6 +158,47 @@
 
         .step {
             page-break-before: always;
+        }
+
+        .findings {
+            margin-top: 22px;
+        }
+
+        .findings h1 {
+            font-size: 20px;
+            border-bottom: 2px solid #1e3a5f;
+            padding-bottom: 8px;
+            margin-bottom: 12px;
+        }
+
+        .findings h2 {
+            font-size: 11px;
+            margin: 16px 0 6px;
+        }
+
+        table.findings-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        table.findings-table th {
+            background: #1e3a5f;
+            color: #ffffff;
+            text-align: left;
+            font-size: 8px;
+            padding: 5px;
+            border: 1px solid #1e3a5f;
+        }
+
+        table.findings-table td {
+            border: 1px solid #cbd5e1;
+            font-size: 8.5px;
+            padding: 5px;
+            vertical-align: top;
+        }
+
+        table.findings-table tr:nth-child(even) td {
+            background: #f8fafc;
         }
 
         .step-top {
@@ -269,6 +342,21 @@
             </tr>
         </table>
 
+        @if (! empty($meta['qr_matrix']))
+            <div class="qr-wrap">
+                <table class="qr">
+                    @foreach ($meta['qr_matrix'] as $row)
+                        <tr>
+                            @foreach ($row as $cell)
+                                <td class="{{ $cell ? 'on' : 'off' }}">&nbsp;</td>
+                            @endforeach
+                        </tr>
+                    @endforeach
+                </table>
+                <div class="qr-caption">Pindai untuk membuka versi digital: {{ $meta['share_url'] }}</div>
+            </div>
+        @endif
+
         <p class="note">
             Dokumen ini dihasilkan otomatis dari aplikasi TestFlow UAT berdasarkan hasil pengujian dan screenshot
             yang dilampirkan pada setiap test case. Gunakan dokumen ini sebagai panduan operasional aplikasi.
@@ -304,6 +392,69 @@
         @endif
     </div>
 
+    @if (($options['include_findings'] ?? true) && ! empty($findingSummary))
+        <div class="findings">
+            <h1>Ringkasan Temuan</h1>
+            <div class="block">
+                <div class="body">Catatan temuan pada test case yang termasuk dalam panduan ini. Temuan terbuka tetap perlu diselesaikan meskipun panduan sudah dapat digunakan.</div>
+            </div>
+
+            <h2>Rekap per Modul</h2>
+            <table class="findings-table">
+                <thead>
+                    <tr>
+                        <th style="width:46%">Modul</th>
+                        <th style="width:18%">Total Temuan</th>
+                        <th style="width:18%">Terbuka</th>
+                        <th style="width:18%">Selesai</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($findingSummary as $entry)
+                        <tr>
+                            <td>{{ $entry['module'] }}</td>
+                            <td>{{ $entry['total'] }}</td>
+                            <td>{{ $entry['open'] }}</td>
+                            <td>{{ $entry['selesai'] }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+
+            @php
+                $openItems = collect($findingSummary)->flatMap(fn ($entry) => collect($entry['items'])
+                    ->where('is_open', true)
+                    ->map(fn ($item) => ['module' => $entry['module']] + $item));
+            @endphp
+
+            @if ($openItems->isNotEmpty())
+                <h2>Temuan yang Masih Terbuka</h2>
+                <table class="findings-table">
+                    <thead>
+                        <tr>
+                            <th style="width:22%">Modul</th>
+                            <th style="width:40%">Temuan</th>
+                            <th style="width:12%">Severity</th>
+                            <th style="width:12%">Status</th>
+                            <th style="width:14%">PIC / Target</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($openItems as $item)
+                            <tr>
+                                <td>{{ $item['module'] }}</td>
+                                <td>{{ $item['title'] }}</td>
+                                <td>{{ $item['severity'] }}</td>
+                                <td>{{ $item['status'] }}</td>
+                                <td>{{ $item['assignee'] }}{{ $item['due_date'] ? ' · '.$item['due_date'] : '' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @endif
+        </div>
+    @endif
+
     @foreach ($steps as $step)
         @php
             $case = $step['case'];
@@ -337,7 +488,7 @@
                 </div>
             @endif
 
-            @if (! empty($step['case_steps']))
+            @if (($options['include_checklist'] ?? true) && ! empty($step['case_steps']))
                 <div class="block">
                     <h2>Checklist Eksekusi</h2>
                     <table class="checklist">
@@ -370,7 +521,7 @@
                 </div>
             @endif
 
-            @if (trim((string) $case->actual_result) !== '')
+            @if (($options['include_notes'] ?? true) && trim((string) $case->actual_result) !== '')
                 <div class="block">
                     <h2>Catatan Pengujian</h2>
                     <div class="body">{!! nl2br(e((string) $case->actual_result)) !!}</div>

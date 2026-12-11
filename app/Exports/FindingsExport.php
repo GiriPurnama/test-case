@@ -1,0 +1,101 @@
+<?php
+
+namespace App\Exports;
+
+use App\Models\UatFinding;
+use Illuminate\Support\Collection;
+use Maatwebsite\Excel\Concerns\FromArray;
+use Maatwebsite\Excel\Concerns\WithEvents;
+use Maatwebsite\Excel\Concerns\WithTitle;
+use Maatwebsite\Excel\Events\AfterSheet;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+
+class FindingsExport implements FromArray, WithEvents, WithTitle
+{
+    public const HEADINGS = [
+        'No', 'Judul Temuan', 'Deskripsi', 'Severity', 'Status', 'Test Case', 'Modul',
+        'Proyek', 'PIC', 'Target Selesai', 'Dibuat', 'Umur (hari)', 'Ditutup Pada',
+    ];
+
+    /**
+     * @param  Collection<int, UatFinding>  $findings
+     * @param  array<string, string>  $meta
+     */
+    public function __construct(
+        private readonly Collection $findings,
+        private readonly array $meta,
+    ) {}
+
+    public function array(): array
+    {
+        $rows = [
+            ['DAFTAR TEMUAN UAT'],
+            ['Filter: '.$this->meta['filter_label']],
+            ['Diekspor: '.$this->meta['exported_at'].' oleh '.$this->meta['exported_by']],
+            [$this->meta['summary']],
+            [' '],
+            self::HEADINGS,
+        ];
+
+        foreach ($this->findings as $index => $finding) {
+            $rows[] = [
+                $index + 1,
+                $finding->title,
+                $finding->description,
+                $finding->severityLabel(),
+                $finding->statusLabel(),
+                $finding->testCase?->test_id ?: ($finding->test_case_id ? 'TC-'.$finding->test_case_id : '—'),
+                $finding->testCase?->module ?: '—',
+                $finding->project?->name ?: '—',
+                $finding->assignee?->name ?: '—',
+                $finding->due_date?->format('d/m/Y'),
+                $finding->created_at?->format('d/m/Y'),
+                $finding->ageInDays(),
+                $finding->closed_at?->format('d/m/Y'),
+            ];
+        }
+
+        if ($this->findings->isEmpty()) {
+            $rows[] = ['Tidak ada temuan pada filter ini.'];
+        }
+
+        return $rows;
+    }
+
+    public function title(): string
+    {
+        return 'Temuan UAT';
+    }
+
+    public function registerEvents(): array
+    {
+        return [
+            AfterSheet::class => function (AfterSheet $event) {
+                $sheet = $event->sheet->getDelegate();
+                $lastColumn = 'M';
+                $headerRow = 6;
+
+                $sheet->mergeCells("A1:{$lastColumn}1");
+                $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
+                $sheet->mergeCells("A2:{$lastColumn}2");
+                $sheet->mergeCells("A3:{$lastColumn}3");
+                $sheet->mergeCells("A4:{$lastColumn}4");
+
+                $sheet->getStyle("A{$headerRow}:{$lastColumn}{$headerRow}")->applyFromArray([
+                    'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
+                    'fill' => [
+                        'fillType' => Fill::FILL_SOLID,
+                        'startColor' => ['rgb' => '1E3A5F'],
+                    ],
+                ]);
+
+                foreach (['A' => 6, 'B' => 38, 'C' => 55, 'D' => 11, 'E' => 11, 'F' => 14, 'G' => 20, 'H' => 24, 'I' => 20, 'J' => 14, 'K' => 12, 'L' => 12, 'M' => 14] as $column => $width) {
+                    $sheet->getColumnDimension($column)->setWidth($width);
+                }
+
+                $sheet->getStyle("A{$headerRow}:{$lastColumn}{$sheet->getHighestDataRow()}")
+                    ->getAlignment()->setVertical('top')->setWrapText(true);
+            },
+        ];
+    }
+}

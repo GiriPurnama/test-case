@@ -1,0 +1,61 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class UatFindingAttachment extends Model
+{
+    protected $fillable = [
+        'uat_finding_id',
+        'path',
+        'original_name',
+        'mime_type',
+        'size',
+        'uploaded_by',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'size' => 'integer',
+        ];
+    }
+
+    public function finding(): BelongsTo
+    {
+        return $this->belongsTo(UatFinding::class, 'uat_finding_id');
+    }
+
+    public function uploader(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    public function extension(): string
+    {
+        return strtolower(pathinfo($this->original_name ?: $this->path, PATHINFO_EXTENSION));
+    }
+
+    public function isImage(): bool
+    {
+        return in_array($this->extension(), ['jpg', 'jpeg', 'png', 'webp', 'gif'], true);
+    }
+
+    public function isPdf(): bool
+    {
+        return $this->extension() === 'pdf';
+    }
+
+    public function humanSize(): string
+    {
+        if (! $this->size) {
+            return '—';
+        }
+
+        return $this->size >= 1048576
+            ? number_format($this->size / 1048576, 1, ',', '.').' MB'
+            : number_format(max(1, (int) round($this->size / 1024)), 0, ',', '.').' KB';
+    }
+}

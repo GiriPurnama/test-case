@@ -10,6 +10,10 @@
             <p>{{ number_format($stats['total'], 0, ',', '.') }} temuan · {{ number_format($stats['open'], 0, ',', '.') }} masih terbuka · {{ number_format($stats['overdue'], 0, ',', '.') }} melewati target.</p>
         </div>
         <div class="page-actions">
+            <a href="{{ route('findings.board', request()->except('page')) }}" class="btn btn-secondary">Papan Kanban</a>
+            <a href="{{ route('findings.import') }}" class="btn btn-secondary">Import</a>
+            <a href="{{ route('findings.export.pdf', request()->except('page')) }}" class="btn btn-secondary">Export PDF</a>
+            <a href="{{ route('findings.export.excel', request()->except('page')) }}" class="btn btn-secondary">Export Excel</a>
             <a href="{{ route('findings.create') }}" class="btn btn-primary">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
                 Catat Temuan
@@ -49,6 +53,32 @@
                         </select>
                     </div>
                     <div class="field col-3">
+                        <label for="project_id">Proyek</label>
+                        <select id="project_id" name="project_id" class="select">
+                            <option value="">Semua proyek</option>
+                            @foreach ($projects as $project)
+                                <option value="{{ $project->id }}" @selected((int) $filters['project_id'] === $project->id)>{{ $project->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-3">
+                        <label for="module">Modul</label>
+                        <select id="module" name="module" class="select">
+                            <option value="">Semua modul</option>
+                            @foreach ($modules as $module)
+                                <option value="{{ $module }}" @selected($filters['module'] === $module)>{{ $module }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-2">
+                        <label for="from">Dibuat Dari</label>
+                        <input id="from" type="date" name="from" value="{{ $filters['from'] }}" class="input">
+                    </div>
+                    <div class="field col-2">
+                        <label for="to">Sampai</label>
+                        <input id="to" type="date" name="to" value="{{ $filters['to'] }}" class="input">
+                    </div>
+                    <div class="field col-4">
                         <label for="q">Pencarian</label>
                         <input id="q" type="search" name="q" value="{{ $filters['q'] }}" class="input" placeholder="Judul atau deskripsi temuan…">
                     </div>
@@ -65,10 +95,55 @@
     </div>
 
     <div class="card">
-        <div class="table-wrap">
+        <form method="POST" action="{{ route('findings.bulk-update') }}" id="findingBulkForm">
+            @csrf
+
+            <div class="card-body" style="border-bottom:1px solid #e2e8f0">
+                <div class="filter-grid">
+                    <div class="field col-3">
+                        <label for="bulk_status">Ubah Status</label>
+                        <select id="bulk_status" name="status" class="select">
+                            <option value="">Tidak diubah</option>
+                            @foreach (\App\Models\UatFinding::STATUSES as $value => $label)
+                                <option value="{{ $value }}">{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-3">
+                        <label for="bulk_severity">Ubah Severity</label>
+                        <select id="bulk_severity" name="severity" class="select">
+                            <option value="">Tidak diubah</option>
+                            @foreach (\App\Models\UatFinding::SEVERITIES as $value => $label)
+                                <option value="{{ $value }}">{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-3">
+                        <label for="bulk_assignee">Ubah PIC</label>
+                        <select id="bulk_assignee" name="assignee_id" class="select">
+                            <option value="">Tidak diubah</option>
+                            @foreach ($users as $user)
+                                <option value="{{ $user->id }}">{{ $user->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-3">
+                        <label>&nbsp;</label>
+                        <div class="flex">
+                            <button type="submit" class="btn btn-primary" style="flex:1">Terapkan ke Terpilih</button>
+                            <button type="submit" class="btn btn-danger" formaction="{{ route('findings.bulk-delete') }}" data-confirm="Hapus semua temuan yang dipilih?">Hapus</button>
+                        </div>
+                        @error('bulk')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+                </div>
+                <div class="small muted">Centang temuan pada tabel untuk menjalankan aksi massal.</div>
+            </div>
+
+            <div class="table-wrap">
             <table class="data">
                 <thead>
                     <tr>
+                        <th style="width:36px"><input type="checkbox" id="findingCheckAll" aria-label="Pilih semua"></th>
                         <th style="width:52px">No</th>
                         <th>Temuan</th>
                         <th>Test Case</th>
@@ -82,6 +157,7 @@
                 <tbody>
                     @forelse ($findings as $finding)
                         <tr>
+                            <td><input type="checkbox" class="finding-checkbox" name="ids[]" value="{{ $finding->id }}" aria-label="Pilih {{ $finding->title }}"></td>
                             <td class="cell-muted">{{ $loop->iteration + ($findings->firstItem() - 1) }}</td>
                             <td>
                                 <div class="cell-title">{{ $finding->title }}</div>
@@ -116,19 +192,12 @@
                                     <a href="{{ route('findings.edit', $finding) }}" class="icon-btn" title="Edit">
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                                     </a>
-                                    <form method="POST" action="{{ route('findings.destroy', $finding) }}" data-confirm="Hapus temuan ini?">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button type="submit" class="icon-btn danger" title="Hapus">
-                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                                        </button>
-                                    </form>
                                 </div>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8">
+                            <td colspan="9">
                                 <div class="empty">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
                                     <h3>Belum ada temuan</h3>
@@ -142,6 +211,31 @@
             </table>
         </div>
 
+        </form>
+
         {{ $findings->links('partials.pagination') }}
     </div>
 @endsection
+
+@push('scripts')
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            var checkAll = document.getElementById('findingCheckAll');
+            var boxes = Array.prototype.slice.call(document.querySelectorAll('.finding-checkbox'));
+
+            if (! checkAll) {
+                return;
+            }
+
+            checkAll.addEventListener('change', function () {
+                boxes.forEach(function (box) { box.checked = checkAll.checked; });
+            });
+
+            boxes.forEach(function (box) {
+                box.addEventListener('change', function () {
+                    checkAll.checked = boxes.length > 0 && boxes.every(function (item) { return item.checked; });
+                });
+            });
+        });
+    </script>
+@endpush

@@ -3,12 +3,19 @@
 namespace App\Http\Controllers;
 
 use App\Exports\ManualGuidePptx;
+use App\Models\ManualGuideExport;
+use App\Models\ManualGuideExportLog;
 use App\Models\TestCase;
 use App\Models\TestCaseEvidence;
 use App\Models\TestProject;
+use App\Models\UatFinding;
+use App\Models\User;
 use App\Services\MiniMaxClient;
 use App\Support\TestCaseFilters;
+use BaconQrCode\Common\ErrorCorrectionLevel;
+use BaconQrCode\Encoder\Encoder;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -16,6 +23,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ManualGuideController extends Controller
 {
@@ -27,13 +35,215 @@ class ManualGuideController extends Controller
             $filters['result'] = TestCase::RESULT_PASSED;
         }
 
+        $project = ! empty($filters['project_id']) ? TestProject::find($filters['project_id']) : null;
+
         return view('manual-guide.index', [
-            'cases' => $this->eligibleCases($filters),
+            'cases' => $this->eligibleCases($filters, $request),
             'filters' => $filters,
             'result' => (string) $request->query('result', TestCase::RESULT_PASSED),
-            'projects' => TestProject::orderBy('name')->get(),
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
             'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
             'aiReady' => $minimax->isConfigured(),
+            'guideDefaults' => [
+                'title' => $project?->guide_title,
+                'subtitle' => $project?->guide_subtitle,
+                'format' => $project?->guideOption('format', 'pdf') ?? 'pdf',
+                'narration' => $project?->guideOption('narration', 'standard') ?? 'standard',
+                'include_checklist' => (bool) ($project?->guideOption('include_checklist', true) ?? true),
+                'include_notes' => (bool) ($project?->guideOption('include_notes', true) ?? true),
+                'include_findings' => (bool) ($project?->guideOption('include_findings', true) ?? true),
+            ],
+        ]);
+    }
+
+    public function history(Request $request): View
+    {
+        $exportsQuery = ManualGuideExport::query()
+            ->with(['user', 'approver', 'logs.user'])
+            ->when(! $request->user()->isAdmin(), fn ($query) => $query->where('user_id', $request->user()->id))
+            ->latest();
+
+        return view('manual-guide.history', [
+            'exports' => $exportsQuery->paginate(15),
+            'allExports' => ManualGuideExport::query()
+                ->when(! $request->user()->isAdmin(), fn ($query) => $query->where('user_id', $request->user()->id))
+                ->orderByDesc('id')
+                ->limit(100)
+                ->get(['id', 'title', 'version', 'created_at']),
+        ]);
+    }
+
+    public function downloadHistory(Request $request, ManualGuideExport $export)
+    {
+        $this->authorizeExport($request, $export);
+        abort_unless(Storage::disk('local')->exists($export->file_path), 404);
+
+        $this->logExport($export, ManualGuideExportLog::ACTION_DOWNLOAD, $request->user(), $request->ip());
+
+        return Storage::disk('local')->download($export->file_path, $export->file_name);
+    }
+
+    public function destroyHistory(Request $request, ManualGuideExport $export): RedirectResponse
+    {
+        $this->authorizeExport($request, $export);
+
+        Storage::disk('local')->delete($export->file_path);
+        $export->delete();
+
+        return redirect()->route('manual-guide.history')
+            ->with('status', 'Riwayat export dihapus.');
+    }
+
+    public function updateHistory(Request $request, ManualGuideExport $export): RedirectResponse
+    {
+        $this->authorizeExport($request, $export);
+
+        $data = $request->validate([
+            'version' => ['nullable', 'string', 'max:30'],
+            'status' => ['required', Rule::in(['draft', 'final'])],
+            'change_note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $export->update($data);
+
+        return redirect()->route('manual-guide.history')
+            ->with('status', 'Versi dan status export diperbarui.');
+    }
+
+    public function approveHistory(Request $request, ManualGuideExport $export): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        $project = $export->filters['project_id'] ?? null
+            ? TestProject::find($export->filters['project_id'])
+            : null;
+
+        $export->update([
+            'status' => 'final',
+            'approved_by' => $request->user()->id,
+            'approved_name' => $project?->signoffPerson('approved', 'name') ?: $request->user()->name,
+            'approved_at' => now(),
+        ]);
+
+        $this->logExport($export, ManualGuideExportLog::ACTION_APPROVE, $request->user(), $request->ip());
+
+        return redirect()->route('manual-guide.history')
+            ->with('status', 'Manual guide disetujui dan ditandai final.');
+    }
+
+    public function shareHistory(Request $request, ManualGuideExport $export): RedirectResponse
+    {
+        $this->authorizeExport($request, $export);
+
+        $data = $request->validate([
+            'expires_days' => ['required', 'integer', 'min:1', 'max:365'],
+        ]);
+
+        $export->update([
+            'share_token' => $export->share_token ?: Str::random(48),
+            'share_expires_at' => now()->addDays((int) $data['expires_days']),
+            'share_expiry_notified_at' => null,
+        ]);
+
+        $this->logExport($export, ManualGuideExportLog::ACTION_SHARE, $request->user(), $request->ip());
+
+        return redirect()->route('manual-guide.history')
+            ->with('status', 'Link publik dibuat. Berlaku sampai '.$export->share_expires_at->format('d/m/Y H:i').'.');
+    }
+
+    public function unshareHistory(Request $request, ManualGuideExport $export): RedirectResponse
+    {
+        $this->authorizeExport($request, $export);
+
+        $export->update([
+            'share_token' => null,
+            'share_expires_at' => null,
+        ]);
+
+        $this->logExport($export, ManualGuideExportLog::ACTION_UNSHARE, $request->user(), $request->ip());
+
+        return redirect()->route('manual-guide.history')
+            ->with('status', 'Link publik dicabut.');
+    }
+
+    public function reexport(Request $request, ManualGuideExport $export): RedirectResponse
+    {
+        $this->authorizeExport($request, $export);
+
+        $filters = $export->filters ?? [];
+
+        $this->logExport($export, ManualGuideExportLog::ACTION_REEXPORT, $request->user(), $request->ip());
+
+        return redirect()->route('manual-guide.download', array_filter([
+            'ids' => $filters['ids'] ?? null,
+            'title' => $filters['title'] ?? $export->title,
+            'subtitle' => $filters['subtitle'] ?? null,
+            'project_id' => $filters['project_id'] ?? null,
+            'format' => $filters['format'] ?? $export->format,
+            'narration' => $filters['narration'] ?? $export->narration,
+            'evidence' => $filters['evidence'] ?? null,
+            'include_checklist' => $filters['include_checklist'] ?? 1,
+            'include_notes' => $filters['include_notes'] ?? 1,
+            'include_findings' => $filters['include_findings'] ?? 1,
+            'split' => $filters['split'] ?? null,
+            'with_qr' => $filters['with_qr'] ?? null,
+            'version' => $export->version,
+            'status' => $export->status,
+            'change_note' => $export->change_note,
+        ], fn ($value) => $value !== null && $value !== ''));
+    }
+
+    public function shared(string $token)
+    {
+        $export = ManualGuideExport::query()->where('share_token', $token)->firstOrFail();
+
+        if (! $export->share_expires_at || $export->share_expires_at->isPast()) {
+            abort(410, 'Link manual guide sudah kedaluwarsa.');
+        }
+
+        abort_unless(Storage::disk('local')->exists($export->file_path), 404);
+
+        $export->increment('share_views');
+        $this->logExport($export, ManualGuideExportLog::ACTION_SHARE_VIEW, null, request()->ip());
+
+        $path = Storage::disk('local')->path($export->file_path);
+        $mime = match ($export->format) {
+            'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'zip' => 'application/zip',
+            default => 'application/pdf',
+        };
+
+        return response()->file($path, ['Content-Type' => $mime]);
+    }
+
+    public function compare(Request $request): View
+    {
+        $data = $request->validate([
+            'left' => ['required', 'integer', 'exists:manual_guide_exports,id'],
+            'right' => ['required', 'integer', 'exists:manual_guide_exports,id'],
+        ]);
+
+        $left = ManualGuideExport::with('user')->findOrFail($data['left']);
+        $right = ManualGuideExport::with('user')->findOrFail($data['right']);
+
+        $this->authorizeExport($request, $left);
+        $this->authorizeExport($request, $right);
+
+        $leftIds = collect($left->filters['ids'] ?? [])->map(fn ($id) => (int) $id);
+        $rightIds = collect($right->filters['ids'] ?? [])->map(fn ($id) => (int) $id);
+
+        $cases = TestCase::query()
+            ->whereIn('id', $leftIds->merge($rightIds)->unique())
+            ->get()
+            ->keyBy('id');
+
+        return view('manual-guide.compare', [
+            'left' => $left,
+            'right' => $right,
+            'leftCases' => $leftIds->map(fn ($id) => $cases->get($id))->filter(),
+            'rightCases' => $rightIds->map(fn ($id) => $cases->get($id))->filter(),
+            'added' => $rightIds->diff($leftIds)->map(fn ($id) => $cases->get($id))->filter(),
+            'removed' => $leftIds->diff($rightIds)->map(fn ($id) => $cases->get($id))->filter(),
         ]);
     }
 
@@ -47,27 +257,21 @@ class ManualGuideController extends Controller
             'title' => ['nullable', 'string', 'max:150'],
             'subtitle' => ['nullable', 'string', 'max:200'],
             'project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
+            'evidence' => ['nullable', 'array'],
+            'evidence.*' => ['array'],
+            'evidence.*.*' => ['integer'],
+            'version' => ['nullable', 'string', 'max:30'],
+            'status' => ['nullable', Rule::in(['draft', 'final'])],
+            'change_note' => ['nullable', 'string', 'max:1000'],
         ], [
             'ids.required' => 'Pilih minimal satu test case yang memiliki screenshot.',
             'ids.min' => 'Pilih minimal satu test case yang memiliki screenshot.',
         ]);
 
-        $cases = TestCase::query()
-            ->with(['project', 'evidences', 'steps'])
-            ->whereIn('id', $data['ids'])
-            ->orderBy('module')
-            ->orderBy('no')
-            ->get()
-            ->map(function (TestCase $case) {
-                $case->setRelation(
-                    'evidences',
-                    $case->evidences->filter(fn (TestCaseEvidence $evidence) => $evidence->isImage())->values(),
-                );
+        $selectedEvidence = collect($data['evidence'] ?? [])
+            ->map(fn ($ids) => array_map('intval', (array) $ids));
 
-                return $case;
-            })
-            ->filter(fn (TestCase $case) => $case->evidences->isNotEmpty())
-            ->values();
+        $cases = $this->casesForExport($request, $data['ids'], $selectedEvidence);
 
         if ($cases->isEmpty()) {
             return back()->withInput()->withErrors([
@@ -96,20 +300,181 @@ class ManualGuideController extends Controller
             }
         }
 
+        $options = $this->options($request);
         $meta = $this->meta($request, $cases, $data);
 
-        if ($data['format'] === 'pptx') {
-            $path = tempnam(sys_get_temp_dir(), 'manual-guide-').'.pptx';
+        $shareToken = null;
+        $shareExpiresAt = null;
 
-            $pptx->save($cases, $meta, $path, $aiSteps);
-
-            return response()
-                ->download($path, Str::slug($meta['title']).'.pptx', [
-                    'Content-Type' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-                ])
-                ->deleteFileAfterSend(true);
+        if ($options['with_qr']) {
+            $shareToken = Str::random(48);
+            $shareExpiresAt = now()->addDays(30);
+            $meta['share_url'] = route('manual-guide.shared', $shareToken);
+            $meta['qr_matrix'] = $this->qrMatrix($meta['share_url']);
         }
 
+        $findingSummary = $options['include_findings'] ? $this->findingSummary($cases) : [];
+
+        if ($options['split']) {
+            return $this->downloadSplit(
+                $request,
+                $pptx,
+                $cases,
+                $meta,
+                $aiSteps,
+                $useAi,
+                $findingSummary,
+                $options,
+                $shareToken,
+                $shareExpiresAt,
+            );
+        }
+
+        $extension = $data['format'];
+        $fileName = Str::slug($meta['title']).'.'.$extension;
+        $storagePath = 'manual-guides/'.Str::uuid().'.'.$extension;
+        $stepCount = $data['format'] === 'pdf'
+            ? count($this->steps($cases)[0])
+            : $cases->sum(fn (TestCase $case) => $case->evidences->count());
+
+        $contents = $data['format'] === 'pdf'
+            ? $this->pdfContents($cases, $meta, $aiSteps, $useAi, $findingSummary, $options)
+            : $this->pptxContents($pptx, $cases, $meta, $aiSteps, $findingSummary, $options);
+
+        Storage::disk('local')->put($storagePath, $contents);
+
+        $this->recordExport($request, $meta, $data, $storagePath, $fileName, $cases->count(), $stepCount, $shareToken, $shareExpiresAt);
+
+        if ($data['format'] === 'pdf') {
+            return response()->streamDownload(
+                fn () => print (Storage::disk('local')->get($storagePath)),
+                $fileName,
+                ['Content-Type' => 'application/pdf'],
+            );
+        }
+
+        return response()
+            ->download(Storage::disk('local')->path($storagePath), $fileName, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            ]);
+    }
+
+    /**
+     * Buat satu file per modul lalu bungkus dalam ZIP.
+     *
+     * @param  Collection<int, TestCase>  $cases
+     * @param  array<string, mixed>  $meta
+     * @param  array<int, string>  $aiSteps
+     * @param  array<int, array<string, mixed>>  $findingSummary
+     * @param  array<string, bool>  $options
+     */
+    private function downloadSplit(
+        Request $request,
+        ManualGuidePptx $pptx,
+        Collection $cases,
+        array $meta,
+        array $aiSteps,
+        bool $useAi,
+        array $findingSummary,
+        array $options,
+        ?string $shareToken,
+        ?Carbon $shareExpiresAt,
+    ): BinaryFileResponse {
+        $tempZip = tempnam(sys_get_temp_dir(), 'manual-guide-').'.zip';
+        $zip = new \ZipArchive;
+        $zip->open($tempZip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+
+        $stepCount = 0;
+
+        foreach ($cases->groupBy(fn (TestCase $case) => $case->module ?: 'Tanpa Modul') as $module => $moduleCases) {
+            $moduleCases = $moduleCases->values();
+            $moduleMeta = $meta;
+            $moduleMeta['title'] = $meta['title'].' - '.$module;
+
+            $moduleSummary = $options['include_findings'] ? $this->findingSummary($moduleCases) : [];
+            $extension = $request->input('format', 'pdf');
+
+            $contents = $extension === 'pdf'
+                ? $this->pdfContents($moduleCases, $moduleMeta, $aiSteps, $useAi, $moduleSummary, $options)
+                : $this->pptxContents($pptx, $moduleCases, $moduleMeta, $aiSteps, $moduleSummary, $options);
+
+            $zip->addFromString(Str::slug((string) $module).'.'.$extension, $contents);
+
+            $stepCount += $extension === 'pdf'
+                ? count($this->steps($moduleCases)[0])
+                : $moduleCases->sum(fn (TestCase $case) => $case->evidences->count());
+        }
+
+        $zip->close();
+
+        $fileName = Str::slug($meta['title']).'-per-modul.zip';
+        $storagePath = 'manual-guides/'.Str::uuid().'.zip';
+
+        Storage::disk('local')->put($storagePath, (string) file_get_contents($tempZip));
+        @unlink($tempZip);
+
+        $this->recordExport($request, $meta, $request->only(['format', 'narration', 'version', 'status', 'change_note', 'title', 'subtitle', 'project_id', 'ids', 'evidence']), $storagePath, $fileName, $cases->count(), $stepCount, $shareToken, $shareExpiresAt, 'zip');
+
+        return response()->download(Storage::disk('local')->path($storagePath), $fileName, [
+            'Content-Type' => 'application/zip',
+        ]);
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    private function options(Request $request): array
+    {
+        return [
+            'include_checklist' => $request->has('include_checklist') ? $request->boolean('include_checklist') : true,
+            'include_notes' => $request->has('include_notes') ? $request->boolean('include_notes') : true,
+            'include_findings' => $request->has('include_findings') ? $request->boolean('include_findings') : true,
+            'split' => $request->boolean('split'),
+            'with_qr' => $request->boolean('with_qr'),
+        ];
+    }
+
+    /**
+     * @return Collection<int, TestCase>
+     */
+    private function casesForExport(Request $request, array $ids, Collection $selectedEvidence): Collection
+    {
+        return TestCase::query()
+            ->with(['project', 'evidences', 'steps', 'findings.assignee'])
+            ->whereIn('id', $ids)
+            ->where(function ($query) use ($request) {
+                $query->whereNull('test_project_id')
+                    ->orWhereHas('project', fn ($project) => $project->visibleTo($request->user()));
+            })
+            ->orderBy('module')
+            ->orderBy('no')
+            ->get()
+            ->map(function (TestCase $case) use ($selectedEvidence) {
+                $chosen = $selectedEvidence->get($case->id);
+
+                $case->setRelation(
+                    'evidences',
+                    $case->evidences
+                        ->filter(fn (TestCaseEvidence $evidence) => $evidence->isImage())
+                        ->when($chosen !== null, fn (Collection $evidences) => $evidences->whereIn('id', $chosen))
+                        ->values(),
+                );
+
+                return $case;
+            })
+            ->filter(fn (TestCase $case) => $case->evidences->isNotEmpty())
+            ->values();
+    }
+
+    /**
+     * @param  Collection<int, TestCase>  $cases
+     * @param  array<string, mixed>  $meta
+     * @param  array<int, string>  $aiSteps
+     * @param  array<int, array<string, mixed>>  $findingSummary
+     * @param  array<string, bool>  $options
+     */
+    private function pdfContents(Collection $cases, array $meta, array $aiSteps, bool $useAi, array $findingSummary, array $options): string
+    {
         [$steps, $toc] = $this->steps($cases);
 
         $pdf = Pdf::loadView('manual-guide.pdf', [
@@ -119,6 +484,8 @@ class ManualGuideController extends Controller
             'meta' => $meta,
             'aiSteps' => $aiSteps,
             'useAi' => $useAi,
+            'findingSummary' => $findingSummary,
+            'options' => $options,
         ])->setPaper('a4', 'portrait');
 
         $pdf->render();
@@ -133,22 +500,133 @@ class ManualGuideController extends Controller
             [0.58, 0.64, 0.72],
         );
 
-        return response()->streamDownload(
-            fn () => print ($pdf->output()),
-            Str::slug($meta['title']).'.pdf',
-            ['Content-Type' => 'application/pdf'],
-        );
+        return $pdf->output();
+    }
+
+    /**
+     * @param  Collection<int, TestCase>  $cases
+     * @param  array<string, mixed>  $meta
+     * @param  array<int, string>  $aiSteps
+     * @param  array<int, array<string, mixed>>  $findingSummary
+     * @param  array<string, bool>  $options
+     */
+    private function pptxContents(ManualGuidePptx $pptx, Collection $cases, array $meta, array $aiSteps, array $findingSummary, array $options): string
+    {
+        $tempPath = tempnam(sys_get_temp_dir(), 'manual-guide-').'.pptx';
+        $pptx->save($cases, $meta, $tempPath, $aiSteps, $findingSummary, $options);
+
+        $contents = (string) file_get_contents($tempPath);
+        @unlink($tempPath);
+
+        return $contents;
+    }
+
+    /**
+     * Matriks QR (1 = hitam) untuk dicetak sebagai tabel HTML di PDF.
+     *
+     * @return array<int, array<int, bool>>
+     */
+    private function qrMatrix(string $text): array
+    {
+        $qr = Encoder::encode($text, ErrorCorrectionLevel::L());
+        $matrix = $qr->getMatrix();
+        $size = $matrix->getWidth();
+        $rows = [];
+
+        for ($y = 0; $y < $size; $y++) {
+            $row = [];
+
+            for ($x = 0; $x < $size; $x++) {
+                $row[] = $matrix->get($x, $y) === 1;
+            }
+
+            $rows[] = $row;
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  array<string, mixed>  $meta
+     * @param  array<string, mixed>  $data
+     */
+    private function recordExport(
+        Request $request,
+        array $meta,
+        array $data,
+        string $path,
+        string $fileName,
+        int $caseCount,
+        int $stepCount,
+        ?string $shareToken = null,
+        ?Carbon $shareExpiresAt = null,
+        ?string $format = null,
+    ): ManualGuideExport {
+        $export = ManualGuideExport::create([
+            'user_id' => $request->user()->id,
+            'title' => $meta['title'],
+            'version' => $data['version'] ?? null,
+            'status' => $data['status'] ?? 'draft',
+            'change_note' => $data['change_note'] ?? null,
+            'format' => $format ?? ($data['format'] ?? 'pdf'),
+            'narration' => $data['narration'] ?? 'standard',
+            'case_count' => $caseCount,
+            'step_count' => $stepCount,
+            'file_path' => $path,
+            'file_name' => $fileName,
+            'share_token' => $shareToken,
+            'share_expires_at' => $shareExpiresAt,
+            'filters' => [
+                'ids' => $data['ids'] ?? [],
+                'title' => $meta['title'],
+                'subtitle' => $meta['subtitle'],
+                'project_id' => $data['project_id'] ?? null,
+                'format' => $data['format'] ?? 'pdf',
+                'narration' => $data['narration'] ?? 'standard',
+                'evidence' => $data['evidence'] ?? [],
+                'include_checklist' => $request->boolean('include_checklist', true),
+                'include_notes' => $request->boolean('include_notes', true),
+                'include_findings' => $request->boolean('include_findings', true),
+                'split' => $request->boolean('split'),
+                'with_qr' => $request->boolean('with_qr'),
+            ],
+        ]);
+
+        if ($shareToken) {
+            $this->logExport($export, ManualGuideExportLog::ACTION_SHARE, $request->user(), $request->ip());
+        }
+
+        return $export;
+    }
+
+    private function logExport(ManualGuideExport $export, string $action, ?User $user = null, ?string $ip = null): void
+    {
+        ManualGuideExportLog::create([
+            'manual_guide_export_id' => $export->id,
+            'user_id' => $user?->id,
+            'action' => $action,
+            'ip_address' => $ip,
+        ]);
+    }
+
+    private function authorizeExport(Request $request, ManualGuideExport $export): void
+    {
+        abort_unless($request->user()->isAdmin() || (int) $export->user_id === (int) $request->user()->id, 403);
     }
 
     /**
      * @param  array<string, mixed>  $filters
      * @return Collection<int, TestCase>
      */
-    private function eligibleCases(array $filters): Collection
+    private function eligibleCases(array $filters, Request $request): Collection
     {
         return TestCase::query()
-            ->with(['project', 'evidences', 'steps'])
+            ->with(['project', 'evidences', 'steps', 'findings'])
             ->filter($filters)
+            ->where(function ($query) use ($request) {
+                $query->whereNull('test_project_id')
+                    ->orWhereHas('project', fn ($project) => $project->visibleTo($request->user()));
+            })
             ->orderBy('module')
             ->orderBy('no')
             ->get()
@@ -159,7 +637,7 @@ class ManualGuideController extends Controller
     /**
      * @param  Collection<int, TestCase>  $cases
      * @param  array<string, mixed>  $data
-     * @return array<string, string>
+     * @return array<string, mixed>
      */
     private function meta(Request $request, Collection $cases, array $data): array
     {
@@ -192,6 +670,41 @@ class ManualGuideController extends Controller
                 ? Storage::disk('local')->path($project->logo_path)
                 : null,
         ];
+    }
+
+    /**
+     * Ringkasan temuan per modul untuk lampiran manual guide.
+     *
+     * @param  Collection<int, TestCase>  $cases
+     * @return array<int, array<string, mixed>>
+     */
+    private function findingSummary(Collection $cases): array
+    {
+        $modules = $cases->mapWithKeys(fn (TestCase $case) => [$case->id => $case->module ?: 'Tanpa Modul']);
+
+        return UatFinding::query()
+            ->with(['assignee', 'testCase'])
+            ->whereIn('test_case_id', $cases->pluck('id'))
+            ->orderByRaw("case severity when 'kritis' then 0 when 'tinggi' then 1 when 'sedang' then 2 else 3 end")
+            ->orderBy('title')
+            ->get()
+            ->groupBy(fn (UatFinding $finding) => $modules[$finding->test_case_id] ?? 'Tanpa Modul')
+            ->map(fn (Collection $group, string $module) => [
+                'module' => $module,
+                'total' => $group->count(),
+                'open' => $group->filter->isOpen()->count(),
+                'selesai' => $group->reject->isOpen()->count(),
+                'items' => $group->map(fn (UatFinding $finding) => [
+                    'title' => $finding->title,
+                    'severity' => $finding->severityLabel(),
+                    'status' => $finding->statusLabel(),
+                    'assignee' => $finding->assignee?->name ?? '—',
+                    'due_date' => $finding->due_date?->format('d/m/Y'),
+                    'is_open' => $finding->isOpen(),
+                ])->values()->all(),
+            ])
+            ->values()
+            ->all();
     }
 
     /**

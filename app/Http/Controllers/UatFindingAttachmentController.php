@@ -1,0 +1,99 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\UatFinding;
+use App\Models\UatFindingAttachment;
+use App\Models\UatFindingAudit;
+use App\Support\UatFindingAuditLogger;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+
+class UatFindingAttachmentController extends Controller
+{
+    public function store(Request $request, UatFinding $finding): RedirectResponse
+    {
+        $this->authorizeFinding($request, $finding);
+
+        $request->validate([
+            'files' => ['required', 'array', 'max:10'],
+            'files.*' => ['file', 'max:5120', 'mimes:jpg,jpeg,png,webp,gif,pdf,doc,docx,xls,xlsx,txt,zip,log'],
+        ], [
+            'files.required' => 'Pilih minimal satu file bukti.',
+            'files.*.max' => 'Ukuran setiap file maksimal 5 MB.',
+        ]);
+
+        $count = 0;
+
+        foreach ($request->file('files') as $file) {
+            $path = $file->store('finding-attachments/'.$finding->id, 'local');
+
+            $attachment = $finding->attachments()->create([
+                'path' => $path,
+                'original_name' => $file->getClientOriginalName(),
+                'mime_type' => $file->getClientMimeType(),
+                'size' => $file->getSize(),
+                'uploaded_by' => $request->user()->id,
+            ]);
+
+            UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_ATTACHMENT_ADDED, [
+                'Lampiran' => ['old' => '—', 'new' => $attachment->original_name],
+            ], $request->user());
+
+            $count++;
+        }
+
+        return redirect()->route('findings.show', $finding)
+            ->with('status', $count.' lampiran bukti berhasil diunggah.');
+    }
+
+    public function download(UatFinding $finding, UatFindingAttachment $attachment)
+    {
+        $this->authorizeFinding(request(), $finding);
+        $this->ensureBelongs($finding, $attachment);
+        abort_unless(Storage::disk('local')->exists($attachment->path), 404);
+
+        return Storage::disk('local')->download($attachment->path, $attachment->original_name);
+    }
+
+    public function preview(UatFinding $finding, UatFindingAttachment $attachment)
+    {
+        $this->authorizeFinding(request(), $finding);
+        $this->ensureBelongs($finding, $attachment);
+        abort_unless(Storage::disk('local')->exists($attachment->path), 404);
+
+        return response()->file(Storage::disk('local')->path($attachment->path), [
+            'Content-Type' => $attachment->mime_type ?: 'application/octet-stream',
+        ]);
+    }
+
+    public function destroy(Request $request, UatFinding $finding, UatFindingAttachment $attachment): RedirectResponse
+    {
+        $this->authorizeFinding($request, $finding);
+        $this->ensureBelongs($finding, $attachment);
+
+        Storage::disk('local')->delete($attachment->path);
+        $name = $attachment->original_name;
+        $attachment->delete();
+
+        UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_ATTACHMENT_REMOVED, [
+            'Lampiran' => ['old' => $name, 'new' => '—'],
+        ], $request->user());
+
+        return redirect()->route('findings.show', $finding)
+            ->with('status', 'Lampiran dihapus.');
+    }
+
+    private function ensureBelongs(UatFinding $finding, UatFindingAttachment $attachment): void
+    {
+        abort_unless((int) $attachment->uat_finding_id === (int) $finding->id, 404);
+    }
+
+    private function authorizeFinding(Request $request, UatFinding $finding): void
+    {
+        $project = $finding->project ?: $finding->testCase?->project;
+
+        abort_if($project && ! $project->isVisibleTo($request->user()), 403);
+    }
+}

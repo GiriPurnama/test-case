@@ -93,6 +93,7 @@
                     <div class="field col-4">
                         <label for="due_date">Target Penyelesaian</label>
                         <input id="due_date" type="date" name="due_date" value="{{ old('due_date', $finding->due_date?->format('Y-m-d')) }}" class="input @error('due_date') is-invalid @enderror">
+                        <div class="hint">Kosongkan untuk SLA otomatis: Kritis {{ config('uat.sla_days.kritis') }} hari, Tinggi {{ config('uat.sla_days.tinggi') }} hari, Sedang {{ config('uat.sla_days.sedang') }} hari, Rendah {{ config('uat.sla_days.rendah') }} hari.</div>
                         @error('due_date')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
                 </div>

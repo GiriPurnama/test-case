@@ -336,6 +336,92 @@
         </div>
     </div>
 
+    <div class="grid-2 mt-3">
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <h2>Kesiapan Manual Guide</h2>
+                    <p>Test case Passed yang sudah punya screenshot siap dijadikan panduan.</p>
+                </div>
+                <a href="{{ route('manual-guide.index') }}" class="btn btn-secondary btn-sm">Buka Manual Guide</a>
+            </div>
+            <div class="card-body">
+                <div class="flex-between">
+                    <strong>{{ $guideReadiness['with_images'] }} dari {{ $guideReadiness['passed'] }} test case Passed</strong>
+                    <span>{{ $guideReadiness['percent'] }}%</span>
+                </div>
+                <div class="bar-track mt-2">
+                    <div class="bar-fill" style="width: {{ $guideReadiness['percent'] }}%"></div>
+                </div>
+                <div class="meta-grid mt-3">
+                    <div class="meta-item">
+                        <div class="label">Siap Jadi Guide</div>
+                        <div class="value">{{ $guideReadiness['with_images'] }}</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Punya Temuan Terbuka</div>
+                        <div class="value" style="color:var(--amber)">{{ $guideReadiness['with_open_findings'] }}</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Export Tersimpan</div>
+                        <div class="value">{{ $guideReadiness['exports'] }}</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Sudah Final</div>
+                        <div class="value">{{ $guideReadiness['final_exports'] }}</div>
+                    </div>
+                </div>
+                @if ($guideReadiness['with_open_findings'] > 0)
+                    <div class="small muted mt-3">Pertimbangkan menyelesaikan temuan terbuka sebelum menandai panduan sebagai final.</div>
+                @endif
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <h2>Temuan per Modul &amp; Umur</h2>
+                    <p>Sebaran temuan terbuka untuk prioritas perbaikan.</p>
+                </div>
+                <a href="{{ route('findings.index', ['status' => 'terbuka']) }}" class="btn btn-secondary btn-sm">Lihat Temuan</a>
+            </div>
+            <div class="card-body">
+                <div class="table-wrap">
+                    <table class="data">
+                        <thead>
+                            <tr>
+                                <th>Modul</th>
+                                <th style="width:90px">Terbuka</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse ($findingModuleStats as $row)
+                                <tr>
+                                    <td class="cell-title">{{ $row->module ?: 'Tanpa Modul' }}</td>
+                                    <td class="cell-muted">{{ (int) $row->total }}</td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="2" class="cell-muted">Tidak ada temuan terbuka.</td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="divider"></div>
+                <div class="meta-grid">
+                    @foreach ($findingAging as $label => $count)
+                        <div class="meta-item">
+                            <div class="label">{{ $label }}</div>
+                            <div class="value" style="font-size:18px;font-weight:800">{{ $count }}</div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        </div>
+    </div>
+
     @if ($activeCycles->isNotEmpty())
         <div class="card mt-3">
             <div class="card-header">
