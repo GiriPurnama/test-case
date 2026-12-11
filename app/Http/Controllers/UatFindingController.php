@@ -2,13 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\FindingActivity;
 use App\Exports\FindingsExport;
+use App\Models\SavedFindingView;
 use App\Models\TestCase;
 use App\Models\TestProject;
 use App\Models\UatFinding;
 use App\Models\UatFindingAudit;
 use App\Models\User;
+use App\Services\ChatNotifier;
 use App\Services\FindingIssueTracker;
+use App\Services\NotificationService;
+use App\Support\SlaCalculator;
 use App\Support\UatFindingAuditLogger;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
@@ -18,6 +23,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Maatwebsite\Excel\Facades\Excel;
@@ -87,7 +93,10 @@ class UatFindingController extends Controller
 
     public function create(Request $request): View
     {
+        $definitions = $this->allFieldDefinitions();
+
         return view('findings.form', [
+            'fieldDefinitions' => $definitions,
             'finding' => new UatFinding([
                 'severity' => 'sedang',
                 'status' => 'terbuka',
@@ -99,15 +108,15 @@ class UatFindingController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, NotificationService $notifications, ChatNotifier $chat): RedirectResponse
     {
         $data = $this->validated($request);
 
         if (empty($data['due_date'])) {
-            $slaDays = (int) config('uat.sla_days.'.$data['severity'], 0);
+            $dueDate = SlaCalculator::dueDate($data['severity']);
 
-            if ($slaDays > 0) {
-                $data['due_date'] = now()->addDays($slaDays)->toDateString();
+            if ($dueDate) {
+                $data['due_date'] = $dueDate->toDateString();
             }
         }
 
@@ -121,6 +130,29 @@ class UatFindingController extends Controller
         $finding = UatFinding::create($data);
 
         UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_CREATED, null, $request->user());
+
+        if (in_array($finding->severity, ['kritis', 'tinggi'], true)) {
+            $finding->loadMissing(['assignee', 'testCase']);
+
+            $recipients = User::query()
+                ->where('role', User::ROLE_ADMIN)
+                ->where('is_active', true)
+                ->get()
+                ->push($finding->assignee)
+                ->filter();
+
+            $notifications->notifyMany(
+                $recipients,
+                'critical',
+                'Temuan '.$finding->severityLabel().' baru: '.$finding->title,
+                $finding->testCase?->module,
+                route('findings.show', $finding),
+            );
+
+            $chat->criticalFinding($finding);
+        }
+
+        FindingActivity::dispatch($finding, 'created');
 
         if ($request->input('return') === 'case' && $finding->test_case_id) {
             return redirect()->route('test-cases.show', $finding->test_case_id)
@@ -137,10 +169,54 @@ class UatFindingController extends Controller
 
         $finding->load(['testCase', 'assignee', 'project.members', 'attachments.uploader', 'audits.user', 'comments.user']);
 
+        $duplicates = UatFinding::query()
+            ->whereKeyNot($finding->id)
+            ->where(function ($query) use ($finding) {
+                if ($finding->test_case_id) {
+                    $query->where('test_case_id', $finding->test_case_id);
+                }
+
+                $query->orWhere('title', 'like', '%'.Str::limit($finding->title, 20, '').'%');
+            })
+            ->whereIn('status', UatFinding::OPEN_STATUSES)
+            ->limit(5)
+            ->get();
+
         return view('findings.show', [
             'finding' => $finding,
+            'duplicates' => $duplicates,
+            'fieldDefinitions' => $finding->project?->findingFieldDefinitions()
+                ?: $finding->testCase?->project?->findingFieldDefinitions()
+                ?: [],
             'trackerReady' => app(FindingIssueTracker::class)->isConfigured(),
         ]);
+    }
+
+    /**
+     * Gabungkan temuan duplikat ke temuan utama.
+     */
+    public function merge(Request $request, UatFinding $finding, UatFinding $duplicate, NotificationService $notifications): RedirectResponse
+    {
+        $this->authorizeProject($finding);
+        $this->authorizeProject($duplicate);
+
+        abort_if($finding->id === $duplicate->id, 422);
+
+        $duplicate->comments()->update(['uat_finding_id' => $finding->id]);
+        $duplicate->attachments()->update(['uat_finding_id' => $finding->id]);
+        $duplicate->audits()->update(['uat_finding_id' => $finding->id]);
+
+        $duplicateTitle = $duplicate->title;
+        $duplicate->delete();
+
+        UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, [
+            'Digabung' => ['old' => '—', 'new' => $duplicateTitle],
+        ], $request->user());
+
+        FindingActivity::dispatch($finding, 'merged');
+
+        return redirect()->route('findings.show', $finding)
+            ->with('status', 'Temuan duplikat "'.$duplicateTitle.'" berhasil digabungkan.');
     }
 
     /**
@@ -163,13 +239,30 @@ class UatFindingController extends Controller
             'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
             'users' => User::query()->where('is_active', true)->orderBy('name')->get(),
             'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+            'savedViews' => SavedFindingView::query()
+                ->where('user_id', $request->user()->id)
+                ->orderBy('name')
+                ->get(),
+        ]);
+    }
+
+    /**
+     * Signature ringkas untuk auto-refresh papan.
+     */
+    public function boardState(Request $request): JsonResponse
+    {
+        $query = $this->query($this->filters($request));
+
+        return response()->json([
+            'count' => (clone $query)->count(),
+            'latest' => (clone $query)->max('updated_at'),
         ]);
     }
 
     /**
      * Ubah status temuan dari papan kanban.
      */
-    public function updateStatus(Request $request, UatFinding $finding): JsonResponse|RedirectResponse
+    public function updateStatus(Request $request, UatFinding $finding, NotificationService $notifications): JsonResponse|RedirectResponse
     {
         $this->authorizeProject($finding);
 
@@ -188,6 +281,8 @@ class UatFindingController extends Controller
 
         if ($changes !== []) {
             UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, $changes, $request->user());
+            $this->notifyStatus($finding, $request->user()->id, $notifications);
+            FindingActivity::dispatch($finding, 'status');
         }
 
         if ($request->expectsJson()) {
@@ -201,7 +296,12 @@ class UatFindingController extends Controller
     {
         $this->authorizeProject($finding);
 
+        $definitions = $finding->project?->findingFieldDefinitions()
+            ?: $finding->testCase?->project?->findingFieldDefinitions()
+            ?: $this->allFieldDefinitions();
+
         return view('findings.form', [
+            'fieldDefinitions' => $definitions,
             'finding' => $finding,
             'testCaseId' => $finding->test_case_id,
             'testCases' => TestCase::query()->orderBy('no')->limit(500)->get(['id', 'no', 'test_id', 'module']),
@@ -210,7 +310,7 @@ class UatFindingController extends Controller
         ]);
     }
 
-    public function update(Request $request, UatFinding $finding): RedirectResponse
+    public function update(Request $request, UatFinding $finding, NotificationService $notifications): RedirectResponse
     {
         $this->authorizeProject($finding);
 
@@ -225,11 +325,17 @@ class UatFindingController extends Controller
         }
 
         $changes = UatFindingAuditLogger::diff($finding, $data);
+        $statusChanged = (bool) ($changes['status'] ?? $changes['Status'] ?? false);
 
         $finding->update($data);
 
         if ($changes !== []) {
             UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, $changes, $request->user());
+        }
+
+        if ($statusChanged) {
+            $this->notifyStatus($finding, $request->user()->id, $notifications);
+            FindingActivity::dispatch($finding, 'status');
         }
 
         if ($request->input('return') === 'case' && $finding->test_case_id) {
@@ -284,6 +390,36 @@ class UatFindingController extends Controller
 
         return redirect()->route('findings.show', $finding)
             ->with('status', 'Temuan berhasil dikirim ke issue tracker.');
+    }
+
+    /**
+     * @return array<int, array{key: string, label: string}>
+     */
+    private function allFieldDefinitions(): array
+    {
+        return TestProject::query()
+            ->whereNotNull('finding_fields')
+            ->get()
+            ->flatMap(fn (TestProject $project) => $project->findingFieldDefinitions())
+            ->unique('key')
+            ->values()
+            ->all();
+    }
+
+    private function notifyStatus(UatFinding $finding, int $actorId, NotificationService $notifications): void
+    {
+        $recipients = User::query()
+            ->whereIn('id', array_filter([$finding->assignee_id, $finding->created_by]))
+            ->where('id', '!=', $actorId)
+            ->get();
+
+        $notifications->notifyMany(
+            $recipients,
+            'status',
+            'Status temuan diperbarui: '.$finding->title,
+            'Status baru: '.$finding->statusLabel(),
+            route('findings.show', $finding),
+        );
     }
 
     private function authorizeProject(UatFinding $finding): void
@@ -413,7 +549,7 @@ class UatFindingController extends Controller
      */
     private function validated(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'test_case_id' => ['nullable', 'integer', 'exists:test_cases,id'],
             'test_project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
             'title' => ['required', 'string', 'max:200'],
@@ -422,6 +558,16 @@ class UatFindingController extends Controller
             'status' => ['required', Rule::in(array_keys(UatFinding::STATUSES))],
             'assignee_id' => ['nullable', 'integer', 'exists:users,id'],
             'due_date' => ['nullable', 'date'],
+            'custom_fields' => ['nullable', 'array'],
+            'custom_fields.*' => ['nullable', 'string', 'max:500'],
         ]);
+
+        $data['custom_fields'] = array_filter(
+            $data['custom_fields'] ?? [],
+            fn ($value) => $value !== null && trim((string) $value) !== ''
+        );
+        $data['custom_fields'] = $data['custom_fields'] === [] ? null : $data['custom_fields'];
+
+        return $data;
     }
 }

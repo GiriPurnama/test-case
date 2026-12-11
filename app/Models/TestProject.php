@@ -10,6 +10,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class TestProject extends Model
 {
+    public const PROJECT_ROLES = [
+        'viewer' => 'Viewer',
+        'tester' => 'Tester',
+        'approver' => 'Approver',
+        'admin' => 'Admin Proyek',
+    ];
+
     use HasFactory;
 
     protected $fillable = [
@@ -26,6 +33,7 @@ class TestProject extends Model
         'tracker_project_key',
         'tracker_issue_type',
         'tracker_severity_map',
+        'finding_fields',
         'signoff',
         'description',
     ];
@@ -36,6 +44,7 @@ class TestProject extends Model
             'signoff' => 'array',
             'guide_options' => 'array',
             'tracker_severity_map' => 'array',
+            'finding_fields' => 'array',
         ];
     }
 
@@ -56,7 +65,24 @@ class TestProject extends Model
 
     public function members(): BelongsToMany
     {
-        return $this->belongsToMany(User::class)->withTimestamps();
+        return $this->belongsToMany(User::class)->withPivot('role')->withTimestamps();
+    }
+
+    /**
+     * Definisi field kustom temuan: [{key, label}].
+     *
+     * @return array<int, array{key: string, label: string}>
+     */
+    public function findingFieldDefinitions(): array
+    {
+        return collect($this->finding_fields ?? [])
+            ->filter(fn ($field) => is_array($field) && ! empty($field['key']))
+            ->map(fn ($field) => [
+                'key' => (string) $field['key'],
+                'label' => (string) ($field['label'] ?? $field['key']),
+            ])
+            ->values()
+            ->all();
     }
 
     /**

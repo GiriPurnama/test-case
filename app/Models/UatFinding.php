@@ -30,6 +30,7 @@ class UatFinding extends Model
         'test_project_id',
         'title',
         'description',
+        'custom_fields',
         'severity',
         'status',
         'assignee_id',
@@ -48,6 +49,7 @@ class UatFinding extends Model
             'due_date' => 'date',
             'closed_at' => 'datetime',
             'issue_pushed_at' => 'datetime',
+            'custom_fields' => 'array',
         ];
     }
 

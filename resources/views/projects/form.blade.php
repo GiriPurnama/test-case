@@ -162,16 +162,35 @@
                 </div>
 
                 <div class="form-section">
+                    <div class="form-section-title"><span class="dot"></span> Field Kustom Temuan</div>
+                    <div class="small muted mt-2">Satu baris: <span class="code-inline">key|Label</span>. Contoh: <span class="code-inline">environment|Environment</span>, <span class="code-inline">browser|Browser/Device</span>, <span class="code-inline">build|Build Version</span>.</div>
+                    <div class="field mt-2">
+                        <textarea name="finding_fields_text" rows="4" class="textarea" placeholder="environment|Environment&#10;browser|Browser/Device&#10;build|Build Version">{{ old('finding_fields_text', collect($project->finding_fields ?? [])->map(fn ($field) => ($field['key'] ?? '').'|'.($field['label'] ?? ''))->implode("\n")) }}</textarea>
+                    </div>
+                </div>
+
+                <div class="form-section">
                     <div class="form-section-title"><span class="dot"></span> Anggota Proyek</div>
                     <div class="small muted mt-2">Kosongkan untuk membuka proyek ke semua pengguna. Bila diisi, hanya anggota dan administrator yang dapat melihat temuan dan manual guide proyek ini.</div>
 
                     <div class="form-grid mt-2">
                         @forelse ($users as $user)
-                            <div class="field col-4">
-                                <label class="checkbox">
-                                    <input type="checkbox" name="members[]" value="{{ $user->id }}" @checked(in_array($user->id, old('members', $project->members->pluck('id')->all())))>
-                                    {{ $user->name }}
-                                </label>
+                            @php
+                                $isMember = in_array($user->id, old('members', $project->members->pluck('id')->all()));
+                                $memberRole = old('member_roles.'.$user->id, $project->members->firstWhere('id', $user->id)?->pivot?->role ?? 'tester');
+                            @endphp
+                            <div class="field col-6">
+                                <div class="flex" style="gap:8px;align-items:center">
+                                    <label class="checkbox" style="flex:1">
+                                        <input type="checkbox" name="members[]" value="{{ $user->id }}" @checked($isMember)>
+                                        {{ $user->name }}
+                                    </label>
+                                    <select name="member_roles[{{ $user->id }}]" class="select" style="max-width:150px">
+                                        @foreach (\App\Models\TestProject::PROJECT_ROLES as $roleValue => $roleLabel)
+                                            <option value="{{ $roleValue }}" @selected($memberRole === $roleValue)>{{ $roleLabel }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
                             </div>
                         @empty
                             <div class="field col-12"><div class="small muted">Belum ada pengguna aktif.</div></div>

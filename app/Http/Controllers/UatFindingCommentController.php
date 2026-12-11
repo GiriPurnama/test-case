@@ -2,20 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\FindingActivity;
 use App\Mail\FindingMention;
 use App\Models\UatFinding;
 use App\Models\UatFindingComment;
 use App\Models\User;
 use App\Services\FindingIssueTracker;
+use App\Services\NotificationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 class UatFindingCommentController extends Controller
 {
-    public function store(Request $request, UatFinding $finding, FindingIssueTracker $tracker): RedirectResponse
+    public function store(Request $request, UatFinding $finding, FindingIssueTracker $tracker, NotificationService $notifications): RedirectResponse
     {
         $this->authorizeFinding($request, $finding);
 
@@ -32,10 +33,21 @@ class UatFindingCommentController extends Controller
         ]);
 
         foreach ($mentioned as $user) {
-            if ($user->id !== $request->user()->id && $user->email) {
-                Mail::to($user->email)->send(new FindingMention($finding, $comment, $request->user()));
+            if ($user->id === $request->user()->id) {
+                continue;
             }
+
+            $notifications->notify(
+                $user,
+                'mention',
+                $request->user()->name.' menyebut Anda pada temuan',
+                $finding->title,
+                route('findings.show', $finding),
+                new FindingMention($finding, $comment, $request->user()),
+            );
         }
+
+        FindingActivity::dispatch($finding, 'comment');
 
         if ($finding->isSyncedToTracker()) {
             try {

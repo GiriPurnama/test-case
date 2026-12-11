@@ -13,6 +13,11 @@ Schedule::command('uat:daily-recap')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping();
 
+Schedule::command('uat:prune-attachments')
+    ->dailyAt('01:30')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();
+
 Schedule::command('uat:backup')
     ->dailyAt('02:30')
     ->timezone(config('app.timezone'))

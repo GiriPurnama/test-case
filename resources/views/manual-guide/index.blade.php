@@ -251,8 +251,19 @@
                             <div class="flex" style="gap:16px;flex-wrap:wrap">
                                 <label class="checkbox"><input type="checkbox" name="split" value="1"> Pecah per modul (ZIP)</label>
                                 <label class="checkbox"><input type="checkbox" name="with_qr" value="1"> Sertakan QR ke link digital</label>
+                                <label class="checkbox"><input type="checkbox" name="background" value="1"> Proses di background</label>
                             </div>
-                            <div class="hint">QR membuat share link publik berlaku 30 hari dan ditampilkan pada sampul PDF.</div>
+                            <div class="hint">QR membuat share link publik berlaku 30 hari dan ditampilkan pada sampul PDF. Proses background cocok untuk dokumen besar; file muncul di riwayat setelah selesai.</div>
+                        </div>
+
+                        <div class="field col-12">
+                            <label for="export_modules">Batasi Modul (opsional)</label>
+                            <select id="export_modules" name="export_modules[]" class="select" multiple size="4">
+                                @foreach ($modules as $module)
+                                    <option value="{{ $module }}" @selected(in_array($module, (array) old('export_modules', []), true))>{{ $module }}</option>
+                                @endforeach
+                            </select>
+                            <div class="hint">Kosongkan untuk mengekspor semua modul dari test case terpilih.</div>
                         </div>
 
                         <div class="field col-4">
@@ -276,6 +287,9 @@
                     </div>
 
                     <div class="form-actions">
+                        <button type="submit" formaction="{{ route('manual-guide.preview') }}" formtarget="_blank" class="btn btn-secondary">
+                            Pratinjau
+                        </button>
                         <button type="submit" class="btn btn-primary">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
                             Buat Manual Guide

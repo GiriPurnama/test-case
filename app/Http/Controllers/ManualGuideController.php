@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exports\ManualGuidePptx;
+use App\Jobs\GenerateManualGuide;
 use App\Models\ManualGuideExport;
 use App\Models\ManualGuideExportLog;
 use App\Models\TestCase;
@@ -10,7 +11,9 @@ use App\Models\TestCaseEvidence;
 use App\Models\TestProject;
 use App\Models\UatFinding;
 use App\Models\User;
+use App\Services\ChatNotifier;
 use App\Services\MiniMaxClient;
+use App\Services\NotificationService;
 use App\Support\TestCaseFilters;
 use BaconQrCode\Common\ErrorCorrectionLevel;
 use BaconQrCode\Encoder\Encoder;
@@ -110,9 +113,12 @@ class ManualGuideController extends Controller
             ->with('status', 'Versi dan status export diperbarui.');
     }
 
-    public function approveHistory(Request $request, ManualGuideExport $export): RedirectResponse
+    public function approveHistory(Request $request, ManualGuideExport $export, NotificationService $notifications, ChatNotifier $chat): RedirectResponse
     {
-        abort_unless($request->user()->isAdmin(), 403);
+        $projectId = (int) ($export->filters['project_id'] ?? 0);
+        $role = $projectId > 0 ? $request->user()->projectRole($projectId) : null;
+
+        abort_unless($request->user()->isAdmin() || in_array($role, ['admin', 'approver'], true), 403);
 
         $project = $export->filters['project_id'] ?? null
             ? TestProject::find($export->filters['project_id'])
@@ -126,6 +132,18 @@ class ManualGuideController extends Controller
         ]);
 
         $this->logExport($export, ManualGuideExportLog::ACTION_APPROVE, $request->user(), $request->ip());
+
+        if ($export->user && $export->user_id !== $request->user()->id) {
+            $notifications->notify(
+                $export->user,
+                'approval',
+                'Manual guide disetujui: '.$export->title,
+                'Status final oleh '.$export->approved_name,
+                route('manual-guide.history'),
+            );
+        }
+
+        $chat->guideApproved($export);
 
         return redirect()->route('manual-guide.history')
             ->with('status', 'Manual guide disetujui dan ditandai final.');
@@ -216,6 +234,47 @@ class ManualGuideController extends Controller
         return response()->file($path, ['Content-Type' => $mime]);
     }
 
+    public function preview(Request $request): View
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:300'],
+            'ids.*' => ['integer', 'exists:test_cases,id'],
+            'format' => ['required', Rule::in(['pdf', 'pptx'])],
+            'title' => ['nullable', 'string', 'max:150'],
+            'subtitle' => ['nullable', 'string', 'max:200'],
+            'project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
+            'evidence' => ['nullable', 'array'],
+            'evidence.*' => ['array'],
+            'evidence.*.*' => ['integer'],
+            'export_modules' => ['nullable', 'array'],
+            'export_modules.*' => ['string'],
+        ]);
+
+        $selectedEvidence = collect($data['evidence'] ?? [])->map(fn ($ids) => array_map('intval', (array) $ids));
+        $cases = $this->casesForExport($request, $data['ids'], $selectedEvidence);
+
+        if (! empty($data['export_modules'])) {
+            $cases = $cases->filter(fn (TestCase $case) => in_array($case->module ?: 'Tanpa Modul', $data['export_modules'], true))->values();
+        }
+
+        $options = $this->options($request);
+        $meta = $this->meta($request, $cases, $data);
+        [$steps, $toc] = $this->steps($cases);
+        $findingSummary = $options['include_findings'] ? $this->findingSummary($cases) : [];
+
+        return view('manual-guide.preview', [
+            'cases' => $cases,
+            'meta' => $meta,
+            'steps' => $steps,
+            'toc' => $toc,
+            'findingSummary' => $findingSummary,
+            'format' => $data['format'],
+            'options' => $options,
+            'estimatedPages' => 2 + count($steps) + ($findingSummary !== [] ? 1 : 0),
+            'estimatedSlides' => 2 + count($toc) + count($steps) + ($findingSummary !== [] ? 1 : 0),
+        ]);
+    }
+
     public function compare(Request $request): View
     {
         $data = $request->validate([
@@ -263,6 +322,8 @@ class ManualGuideController extends Controller
             'version' => ['nullable', 'string', 'max:30'],
             'status' => ['nullable', Rule::in(['draft', 'final'])],
             'change_note' => ['nullable', 'string', 'max:1000'],
+            'export_modules' => ['nullable', 'array'],
+            'export_modules.*' => ['string'],
         ], [
             'ids.required' => 'Pilih minimal satu test case yang memiliki screenshot.',
             'ids.min' => 'Pilih minimal satu test case yang memiliki screenshot.',
@@ -277,6 +338,20 @@ class ManualGuideController extends Controller
             return back()->withInput()->withErrors([
                 'ids' => 'Test case yang dipilih belum memiliki screenshot (file gambar evidence).',
             ]);
+        }
+
+        if (! empty($data['export_modules'])) {
+            $cases = $cases
+                ->filter(fn (TestCase $case) => in_array($case->module ?: 'Tanpa Modul', $data['export_modules'], true))
+                ->values();
+
+            if ($cases->isEmpty()) {
+                return back()->withInput()->withErrors(['ids' => 'Tidak ada test case pada modul yang dipilih.']);
+            }
+        }
+
+        if ($request->boolean('background')) {
+            return $this->queueExport($request, $data, $cases);
         }
 
         $useAi = ($data['narration'] ?? 'standard') === 'ai';
@@ -597,6 +672,32 @@ class ManualGuideController extends Controller
         }
 
         return $export;
+    }
+
+    private function queueExport(Request $request, array $data, Collection $cases): RedirectResponse
+    {
+        GenerateManualGuide::dispatch(
+            $request->user()->id,
+            array_merge($data, [
+                'evidence' => collect($data['evidence'] ?? [])->map(fn ($ids) => array_map('intval', (array) $ids))->all(),
+                'include_checklist' => $request->boolean('include_checklist', true),
+                'include_notes' => $request->boolean('include_notes', true),
+                'include_findings' => $request->boolean('include_findings', true),
+                'split' => $request->boolean('split'),
+                'with_qr' => $request->boolean('with_qr'),
+            ]),
+        );
+
+        app(NotificationService::class)->notify(
+            $request->user(),
+            'digest',
+            'Manual guide sedang dibuat',
+            count($data['ids']).' test case diproses di background. Anda akan diberi tahu setelah selesai.',
+            route('manual-guide.history'),
+        );
+
+        return redirect()->route('manual-guide.history')
+            ->with('status', 'Pembuatan manual guide dimasukkan ke antrean. File akan muncul di riwayat setelah selesai.');
     }
 
     private function logExport(ManualGuideExport $export, string $action, ?User $user = null, ?string $ip = null): void

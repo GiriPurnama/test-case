@@ -4,10 +4,10 @@ namespace App\Console\Commands;
 
 use App\Mail\FindingReminder;
 use App\Models\UatFinding;
-use App\Models\User;
+use App\Services\NotificationService;
+use App\Support\EscalationPolicy;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Mail;
 
 class SendFindingReminders extends Command
 {
@@ -17,7 +17,7 @@ class SendFindingReminders extends Command
 
     protected $description = 'Kirim pengingat SLA temuan UAT yang mendekati atau melewati target';
 
-    public function handle(): int
+    public function handle(NotificationService $notifications): int
     {
         try {
             $date = $this->option('date')
@@ -45,44 +45,34 @@ class SendFindingReminders extends Command
             return self::SUCCESS;
         }
 
-        $admins = User::query()
-            ->where('role', User::ROLE_ADMIN)
-            ->where('is_active', true)
-            ->get();
-
         $sent = 0;
 
-        $escalateAfter = max(0, (int) config('uat.escalate_after_days', 2));
-
-        foreach ($findings->groupBy('assignee_id') as $assigneeId => $group) {
-            $assignee = $assigneeId ? User::find($assigneeId) : null;
-
-            $escalated = $group->contains(fn (UatFinding $finding) => $finding->due_date
-                && $finding->due_date->lt($date->copy()->subDays($escalateAfter)));
-
-            $recipients = $assignee?->is_active
-                ? collect([$assignee->email])
-                : collect();
-
-            if ($escalated) {
-                $recipients = $recipients->merge($admins->pluck('email'));
-            }
-
-            if ($recipients->isEmpty()) {
-                $recipients = $admins->pluck('email');
-            }
-
-            $recipients = $recipients->filter()->unique()->values();
+        foreach ($findings->groupBy('assignee_id') as $group) {
+            $recipients = $group
+                ->flatMap(fn (UatFinding $finding) => EscalationPolicy::recipients($finding, $date))
+                ->unique('id')
+                ->values();
 
             if ($recipients->isEmpty()) {
                 continue;
             }
 
-            Mail::to($recipients->all())->send(new FindingReminder($group, $date, $escalated));
+            $escalated = $group->contains(fn (UatFinding $finding) => $finding->due_date
+                && $finding->due_date->lt($date->copy()->subDay()));
+
+            $notifications->notifyMany(
+                $recipients,
+                'digest',
+                'Pengingat SLA temuan UAT',
+                $group->count().' temuan mendekati atau melewati target.',
+                route('findings.index', ['status' => 'terbuka']),
+                new FindingReminder($group, $date, $escalated),
+            );
+
             $sent++;
         }
 
-        $this->info("Pengingat temuan dikirim untuk {$findings->count()} temuan ({$sent} email).");
+        $this->info("Pengingat temuan dikirim untuk {$findings->count()} temuan ({$sent} grup).");
 
         return self::SUCCESS;
     }

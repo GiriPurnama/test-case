@@ -1,0 +1,101 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\TestCase;
+use App\Models\TestProject;
+use App\Models\UatFinding;
+use App\Models\UatFindingAudit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
+
+class UatFindingAnalyticsController extends Controller
+{
+    public function __invoke(Request $request): View
+    {
+        $filters = [
+            'project_id' => $request->filled('project_id') ? (int) $request->query('project_id') : null,
+            'module' => $request->filled('module') ? (string) $request->query('module') : null,
+            'from' => $request->filled('from') ? (string) $request->query('from') : null,
+            'to' => $request->filled('to') ? (string) $request->query('to') : null,
+        ];
+
+        $base = UatFinding::query()
+            ->when($filters['project_id'], fn ($q, $id) => $q->where('test_project_id', $id))
+            ->when($filters['module'], fn ($q, $module) => $q->whereHas('testCase', fn ($t) => $t->where('module', $module)))
+            ->when($filters['from'], fn ($q, $from) => $q->whereDate('created_at', '>=', $from))
+            ->when($filters['to'], fn ($q, $to) => $q->whereDate('created_at', '<=', $to));
+
+        $total = (clone $base)->count();
+        $open = (clone $base)->open()->count();
+        $overdue = (clone $base)->open()->whereNotNull('due_date')->whereDate('due_date', '<', now())->count();
+        $closedFindings = (clone $base)->whereNotNull('closed_at')->get(['created_at', 'closed_at']);
+        $avgResolution = $closedFindings->avg(fn (UatFinding $finding) => $finding->created_at?->diffInHours($finding->closed_at) / 24);
+
+        $moduleStats = (clone $base)
+            ->join('test_cases', 'test_cases.id', '=', 'uat_findings.test_case_id')
+            ->select('test_cases.module', DB::raw('count(*) as total'))
+            ->selectRaw("sum(case when uat_findings.status in ('terbuka','proses') then 1 else 0 end) as open_count")
+            ->groupBy('test_cases.module')
+            ->orderByDesc('total')
+            ->get()
+            ->map(function ($row) {
+                $cases = TestCase::query()->where('module', $row->module)->count();
+                $row->case_count = $cases;
+                $row->density = $cases > 0 ? round($row->total / $cases, 2) : 0;
+
+                return $row;
+            });
+
+        $weekly = collect(range(7, 0))->map(function ($weeksAgo) use ($base) {
+            $start = Carbon::today()->subWeeks($weeksAgo)->startOfWeek();
+            $end = $start->copy()->endOfWeek();
+            $count = (clone $base)->whereBetween('created_at', [$start, $end])->count();
+
+            return [
+                'label' => $start->format('d/m').' - '.$end->format('d/m'),
+                'count' => $count,
+            ];
+        });
+
+        $reopened = UatFindingAudit::query()
+            ->where('action', 'updated')
+            ->get()
+            ->filter(function (UatFindingAudit $audit) {
+                $status = $audit->changes['Status'] ?? null;
+
+                return $status
+                    && in_array($status['old'], ['selesai', 'ditutup'], true)
+                    && ! in_array($status['new'], ['selesai', 'ditutup'], true);
+            })
+            ->pluck('uat_finding_id')
+            ->unique()
+            ->count();
+
+        $reopenRate = $closedFindings->count() > 0 ? round($reopened / $closedFindings->count() * 100, 1) : 0;
+
+        $projectStats = (clone $base)
+            ->whereNotNull('test_project_id')
+            ->select('test_project_id', DB::raw('count(*) as total'))
+            ->selectRaw("sum(case when status in ('terbuka','proses') then 1 else 0 end) as open_count")
+            ->groupBy('test_project_id')
+            ->get()
+            ->map(function ($row) {
+                $row->project = TestProject::find($row->test_project_id);
+
+                return $row;
+            });
+
+        return view('findings.analytics', [
+            'filters' => $filters,
+            'projects' => TestProject::orderBy('name')->get(),
+            'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+            'stats' => compact('total', 'open', 'overdue', 'avgResolution', 'reopenRate', 'reopened'),
+            'moduleStats' => $moduleStats,
+            'projectStats' => $projectStats,
+            'weekly' => $weekly,
+        ]);
+    }
+}

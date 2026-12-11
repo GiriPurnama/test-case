@@ -54,6 +54,13 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
                 Temuan UAT
             </a>
+            <a href="{{ route('notifications.index') }}" class="nav-link {{ request()->routeIs('notifications.*') ? 'active' : '' }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                Notifikasi
+                @if (($navUnreadNotifications ?? 0) > 0)
+                    <span class="badge badge-failed" style="margin-left:auto">{{ $navUnreadNotifications }}</span>
+                @endif
+            </a>
             <a href="{{ route('requirements.index') }}" class="nav-link {{ request()->routeIs('requirements.*') ? 'active' : '' }}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/><path d="M9 7h7"/><path d="M9 11h5"/></svg>
                 Requirement
@@ -116,6 +123,16 @@
                 </div>
             </div>
             <div class="topbar-right">
+                <form method="GET" action="{{ route('search') }}" class="flex" style="gap:6px">
+                    <input type="search" name="q" value="{{ request()->routeIs('search') ? request('q') : '' }}" class="input" placeholder="Cari proyek, test case, temuan…" style="width:230px" aria-label="Pencarian global">
+                    <button type="submit" class="btn btn-secondary btn-sm">Cari</button>
+                </form>
+                <a href="{{ route('notifications.index') }}" class="btn btn-secondary btn-sm" title="Notifikasi" style="position:relative">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                    @if (($navUnreadNotifications ?? 0) > 0)
+                        <span class="badge badge-failed" style="position:absolute;top:-6px;right:-6px">{{ $navUnreadNotifications }}</span>
+                    @endif
+                </a>
                 <div class="user-chip">
                     <div class="avatar">{{ strtoupper(substr(auth()->user()->name, 0, 1)) }}</div>
                     <div>

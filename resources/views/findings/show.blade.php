@@ -91,6 +91,14 @@
                         <div class="label">Ditutup Pada</div>
                         <div class="value">{{ $finding->closed_at?->format('d/m/Y H:i') ?? '—' }}</div>
                     </div>
+                    @foreach ($fieldDefinitions as $field)
+                        @if (! empty($finding->custom_fields[$field['key']] ?? null))
+                            <div class="meta-item">
+                                <div class="label">{{ $field['label'] }}</div>
+                                <div class="value">{{ $finding->custom_fields[$field['key']] }}</div>
+                            </div>
+                        @endif
+                    @endforeach
                 </div>
             </div>
         </div>
@@ -164,6 +172,31 @@
             @endif
         </div>
     </div>
+
+    @if ($duplicates->isNotEmpty())
+        <div class="card mt-3">
+            <div class="card-header">
+                <div>
+                    <h2>Kemungkinan Duplikat</h2>
+                    <p>Temuan dengan test case sama atau judul mirip. Gabungkan agar riwayat dan lampiran tetap di satu tempat.</p>
+                </div>
+            </div>
+            <div class="card-body">
+                @foreach ($duplicates as $duplicate)
+                    <div class="flex-between" style="gap:10px;padding:8px 0;border-bottom:1px solid #f1f5f9">
+                        <div style="flex:1">
+                            <div class="cell-title">{{ $duplicate->title }}</div>
+                            <div class="cell-sub">{{ $duplicate->testCase?->test_id }} · {{ $duplicate->severityLabel() }} · {{ $duplicate->statusLabel() }}</div>
+                        </div>
+                        <form method="POST" action="{{ route('findings.merge', [$finding, $duplicate]) }}" data-confirm="Gabungkan &quot;{{ $duplicate->title }}&quot; ke temuan ini?">
+                            @csrf
+                            <button type="submit" class="btn btn-secondary btn-sm">Gabungkan</button>
+                        </form>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    @endif
 
     <div class="card mt-3">
         <div class="card-header">

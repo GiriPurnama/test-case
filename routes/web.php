@@ -4,12 +4,15 @@ use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\RegisterUserController;
 use App\Http\Controllers\Auth\TwoFactorChallengeController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\LoginHistoryController;
 use App\Http\Controllers\ManualGuideController;
 use App\Http\Controllers\ModuleApprovalController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RequirementController;
 use App\Http\Controllers\SavedFilterController;
+use App\Http\Controllers\SavedFindingViewController;
 use App\Http\Controllers\TestCaseAssignmentController;
 use App\Http\Controllers\TestCaseBulkController;
 use App\Http\Controllers\TestCaseController;
@@ -23,6 +26,7 @@ use App\Http\Controllers\TestCaseTagController;
 use App\Http\Controllers\TestProjectController;
 use App\Http\Controllers\TwoFactorController;
 use App\Http\Controllers\UatCycleController;
+use App\Http\Controllers\UatFindingAnalyticsController;
 use App\Http\Controllers\UatFindingAttachmentController;
 use App\Http\Controllers\UatFindingBulkController;
 use App\Http\Controllers\UatFindingCommentController;
@@ -51,6 +55,13 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::get('/profile/notifications', [ProfileController::class, 'notifications'])->name('profile.notifications');
+    Route::put('/profile/notifications', [ProfileController::class, 'updateNotifications'])->name('profile.notifications.update');
+    Route::get('/search', GlobalSearchController::class)->name('search');
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
+    Route::get('/notifications/{notification}/open', [NotificationController::class, 'open'])->name('notifications.open');
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/profile/password', [ProfileController::class, 'password'])->name('profile.password');
     Route::post('/profile/two-factor', [TwoFactorController::class, 'setup'])->name('two-factor.setup');
@@ -94,6 +105,8 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
 
     Route::get('/findings', [UatFindingController::class, 'index'])->name('findings.index');
     Route::get('/findings/board', [UatFindingController::class, 'board'])->name('findings.board');
+    Route::get('/findings/board/state', [UatFindingController::class, 'boardState'])->name('findings.board.state');
+    Route::get('/findings/analytics', UatFindingAnalyticsController::class)->name('findings.analytics');
     Route::get('/findings/import', [UatFindingImportController::class, 'create'])->name('findings.import');
     Route::post('/findings/import/preview', [UatFindingImportController::class, 'preview'])->name('findings.import.preview');
     Route::post('/findings/import/confirm', [UatFindingImportController::class, 'confirm'])->name('findings.import.confirm');
@@ -106,6 +119,7 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::patch('/findings/{finding}/status', [UatFindingController::class, 'updateStatus'])->name('findings.status');
     Route::post('/findings/{finding}/comments', [UatFindingCommentController::class, 'store'])->name('findings.comments.store');
     Route::delete('/findings/{finding}/comments/{comment}', [UatFindingCommentController::class, 'destroy'])->name('findings.comments.destroy');
+    Route::post('/findings/{finding}/merge/{duplicate}', [UatFindingController::class, 'merge'])->name('findings.merge');
     Route::post('/findings/{finding}/tracker', [UatFindingController::class, 'pushTracker'])->name('findings.tracker');
     Route::post('/findings/{finding}/attachments', [UatFindingAttachmentController::class, 'store'])->name('findings.attachments.store');
     Route::get('/findings/{finding}/attachments/{attachment}/download', [UatFindingAttachmentController::class, 'download'])->name('findings.attachments.download');
@@ -135,6 +149,8 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
 
     Route::post('/saved-filters', [SavedFilterController::class, 'store'])->name('saved-filters.store');
     Route::delete('/saved-filters/{saved_filter}', [SavedFilterController::class, 'destroy'])->name('saved-filters.destroy');
+    Route::post('/saved-finding-views', [SavedFindingViewController::class, 'store'])->name('saved-finding-views.store');
+    Route::delete('/saved-finding-views/{view}', [SavedFindingViewController::class, 'destroy'])->name('saved-finding-views.destroy');
 
     Route::get('/manual-guide', [ManualGuideController::class, 'index'])->name('manual-guide.index');
     Route::get('/manual-guide/history', [ManualGuideController::class, 'history'])->name('manual-guide.history');
@@ -146,6 +162,7 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::delete('/manual-guide/history/{export}/share', [ManualGuideController::class, 'unshareHistory'])->name('manual-guide.history.unshare');
     Route::get('/manual-guide/history/{export}/download', [ManualGuideController::class, 'downloadHistory'])->name('manual-guide.history.download');
     Route::delete('/manual-guide/history/{export}', [ManualGuideController::class, 'destroyHistory'])->name('manual-guide.history.destroy');
+    Route::get('/manual-guide/preview', [ManualGuideController::class, 'preview'])->name('manual-guide.preview');
     Route::get('/manual-guide/download', [ManualGuideController::class, 'download'])->name('manual-guide.download');
 
     Route::resource('projects', TestProjectController::class)->except(['show']);

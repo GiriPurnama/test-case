@@ -90,6 +90,15 @@
                         @error('assignee_id')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
 
+                    @if (! empty($fieldDefinitions))
+                        @foreach ($fieldDefinitions as $field)
+                            <div class="field col-4">
+                                <label for="custom_{{ $field['key'] }}">{{ $field['label'] }}</label>
+                                <input id="custom_{{ $field['key'] }}" type="text" name="custom_fields[{{ $field['key'] }}]" value="{{ old('custom_fields.'.$field['key'], $finding->custom_fields[$field['key']] ?? '') }}" class="input" maxlength="500">
+                            </div>
+                        @endforeach
+                    @endif
+
                     <div class="field col-4">
                         <label for="due_date">Target Penyelesaian</label>
                         <input id="due_date" type="date" name="due_date" value="{{ old('due_date', $finding->due_date?->format('Y-m-d')) }}" class="input @error('due_date') is-invalid @enderror">

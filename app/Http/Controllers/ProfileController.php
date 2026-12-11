@@ -41,6 +41,30 @@ class ProfileController extends Controller
         return redirect()->route('profile.edit')->with('status', 'Profil berhasil diperbarui.');
     }
 
+    public function notifications(Request $request): View
+    {
+        return view('profile.notifications', [
+            'user' => $request->user(),
+            'types' => \App\Services\NotificationService::TYPES,
+            'channels' => \App\Services\NotificationService::CHANNELS,
+        ]);
+    }
+
+    public function updateNotifications(Request $request): RedirectResponse
+    {
+        $preferences = [];
+
+        foreach (array_keys(\App\Services\NotificationService::TYPES) as $type) {
+            foreach (array_keys(\App\Services\NotificationService::CHANNELS) as $channel) {
+                $preferences[$type][$channel] = $request->boolean('preferences.'.$type.'.'.$channel);
+            }
+        }
+
+        $request->user()->update(['notification_preferences' => $preferences]);
+
+        return redirect()->route('profile.notifications')->with('status', 'Preferensi notifikasi disimpan.');
+    }
+
     public function password(Request $request): RedirectResponse
     {
         $data = $request->validate([

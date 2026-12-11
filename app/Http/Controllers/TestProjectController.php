@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -42,7 +43,7 @@ class TestProjectController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $project = TestProject::create($this->validated($request));
-        $project->members()->sync($request->input('members', []));
+        $this->syncMembers($request, $project);
 
         return redirect()->route('projects.index')->with('status', "Proyek {$project->name} berhasil dibuat.");
     }
@@ -58,7 +59,7 @@ class TestProjectController extends Controller
     public function update(Request $request, TestProject $project): RedirectResponse
     {
         $project->update($this->validated($request, $project));
-        $project->members()->sync($request->input('members', []));
+        $this->syncMembers($request, $project);
 
         return redirect()->route('projects.index')->with('status', "Proyek {$project->name} berhasil diperbarui.");
     }
@@ -83,6 +84,19 @@ class TestProjectController extends Controller
     /**
      * @return array<string, mixed>
      */
+    private function syncMembers(Request $request, TestProject $project): void
+    {
+        $roles = (array) $request->input('member_roles', []);
+        $members = [];
+
+        foreach ((array) $request->input('members', []) as $id) {
+            $role = $roles[$id] ?? 'tester';
+            $members[(int) $id] = ['role' => array_key_exists($role, TestProject::PROJECT_ROLES) ? $role : 'tester'];
+        }
+
+        $project->members()->sync($members);
+    }
+
     private function validated(Request $request, ?TestProject $project = null): array
     {
         $data = $request->validate([
@@ -112,6 +126,9 @@ class TestProjectController extends Controller
             'tracker_priority_kritis' => ['nullable', 'string', 'max:50'],
             'members' => ['nullable', 'array'],
             'members.*' => ['integer', 'exists:users,id'],
+            'member_roles' => ['nullable', 'array'],
+            'member_roles.*' => ['string', Rule::in(array_keys(TestProject::PROJECT_ROLES))],
+            'finding_fields_text' => ['nullable', 'string', 'max:2000'],
         ], [
             'cover_color.regex' => 'Warna sampul harus berupa kode hex, contoh #1E3A5F.',
             'logo_file.image' => 'Logo harus berupa gambar.',
@@ -159,8 +176,25 @@ class TestProjectController extends Controller
         if ($request->hasAny(['tracker_project_key', 'tracker_issue_type', 'tracker_priority_rendah', 'tracker_priority_sedang', 'tracker_priority_tinggi', 'tracker_priority_kritis'])) {
             $data['tracker_severity_map'] = $severityMap === [] ? null : $severityMap;
         }
+
+        if ($request->has('finding_fields_text')) {
+            $fields = collect(explode("\n", (string) $data['finding_fields_text']))
+                ->map(function ($line) {
+                    [$key, $label] = array_pad(array_map('trim', explode('|', $line, 2)), 2, null);
+
+                    return $key ? ['key' => Str::slug($key, '_'), 'label' => $label ?: $key] : null;
+                })
+                ->filter()
+                ->unique('key')
+                ->values()
+                ->all();
+
+            $data['finding_fields'] = $fields === [] ? null : $fields;
+        }
+
+        unset($data['finding_fields_text']);
         $memberIds = $data['members'] ?? [];
-        unset($data['members']);
+        unset($data['members'], $data['member_roles']);
 
         if ($request->hasFile('logo_file')) {
             $path = $request->file('logo_file')->store('project-logos', 'local');

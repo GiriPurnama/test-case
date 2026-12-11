@@ -58,6 +58,39 @@
         </div>
     </div>
 
+    <div class="card filter-card">
+        <div class="card-body">
+            <div class="flex-between" style="gap:12px;flex-wrap:wrap">
+                <div class="flex" style="gap:8px;flex-wrap:wrap">
+                    @forelse ($savedViews as $saved)
+                        <span class="badge badge-neutral" style="display:inline-flex;gap:6px;align-items:center">
+                            <a href="{{ route('findings.board', $saved->filters) }}">{{ $saved->name }}</a>
+                            <form method="POST" action="{{ route('saved-finding-views.destroy', $saved) }}">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" style="background:none;border:0;color:#b91c1c;cursor:pointer" title="Hapus view">×</button>
+                            </form>
+                        </span>
+                    @empty
+                        <span class="small muted">Belum ada view tersimpan.</span>
+                    @endforelse
+                </div>
+
+                <details>
+                    <summary class="btn btn-secondary btn-sm" style="display:inline-block;cursor:pointer">Simpan View</summary>
+                    <form method="POST" action="{{ route('saved-finding-views.store') }}" class="flex mt-2" style="gap:8px;flex-wrap:wrap">
+                        @csrf
+                        <input type="hidden" name="project_id" value="{{ $filters['project_id'] }}">
+                        <input type="hidden" name="module" value="{{ $filters['module'] }}">
+                        <input type="hidden" name="assignee_id" value="{{ $filters['assignee_id'] }}">
+                        <input type="text" name="name" class="input" placeholder="Nama view…" maxlength="100" required style="min-width:180px">
+                        <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+                    </form>
+                </details>
+            </div>
+        </div>
+    </div>
+
     <div class="kanban">
         @foreach (\App\Models\UatFinding::STATUSES as $value => $label)
             <div class="kanban-column" data-status="{{ $value }}">
@@ -112,16 +145,20 @@
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             var dragged = null;
+            var isDragging = false;
+            var signature = null;
 
             document.querySelectorAll('.kanban-card').forEach(function (card) {
                 card.addEventListener('dragstart', function () {
                     dragged = card;
+                    isDragging = true;
                     card.classList.add('dragging');
                 });
 
                 card.addEventListener('dragend', function () {
                     card.classList.remove('dragging');
                     dragged = null;
+                    isDragging = false;
                 });
             });
 
@@ -167,6 +204,38 @@
                     });
                 });
             });
+
+            function checkState() {
+                if (document.hidden || isDragging) {
+                    return;
+                }
+
+                fetch('{{ route('findings.board.state', request()->query()) }}', {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+                }).then(function (response) {
+                    return response.json();
+                }).then(function (data) {
+                    var next = JSON.stringify(data);
+
+                    if (signature === null) {
+                        signature = next;
+                        return;
+                    }
+
+                    if (next !== signature) {
+                        window.location.reload();
+                    }
+                }).catch(function () {});
+            }
+
+            if (window.Echo) {
+                window.Echo.channel('findings').listen('.finding.activity', function () {
+                    window.location.reload();
+                });
+            }
+
+            checkState();
+            window.setInterval(checkState, 15000);
         });
     </script>
 @endpush

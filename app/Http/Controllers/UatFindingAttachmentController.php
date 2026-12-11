@@ -24,6 +24,19 @@ class UatFindingAttachmentController extends Controller
             'files.*.max' => 'Ukuran setiap file maksimal 5 MB.',
         ]);
 
+        $quotaMb = (int) config('uat.attachment_quota_mb', 0);
+
+        if ($quotaMb > 0) {
+            $incoming = collect($request->file('files'))->sum(fn ($file) => $file->getSize());
+            $current = (int) $finding->attachments()->sum('size');
+
+            if ($current + $incoming > $quotaMb * 1024 * 1024) {
+                return back()->withErrors([
+                    'files' => 'Kuota lampiran temuan ini '.$quotaMb.' MB terlampaui. Hapus lampiran lama terlebih dahulu.',
+                ]);
+            }
+        }
+
         $count = 0;
 
         foreach ($request->file('files') as $file) {

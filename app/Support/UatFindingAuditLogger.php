@@ -35,6 +35,7 @@ class UatFindingAuditLogger
             'assignee_id' => 'PIC',
             'test_case_id' => 'Test Case',
             'test_project_id' => 'Proyek',
+            'custom_fields' => 'Field Kustom',
         ];
 
         foreach ($data as $field => $newValue) {
@@ -50,6 +51,14 @@ class UatFindingAuditLogger
 
             if ($newValue instanceof Carbon) {
                 $newValue = $newValue->format('Y-m-d H:i');
+            }
+
+            if (is_array($oldValue)) {
+                $oldValue = json_encode($oldValue, JSON_UNESCAPED_UNICODE);
+            }
+
+            if (is_array($newValue)) {
+                $newValue = json_encode($newValue, JSON_UNESCAPED_UNICODE);
             }
 
             if ((string) $oldValue === (string) $newValue) {

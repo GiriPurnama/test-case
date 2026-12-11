@@ -96,8 +96,7 @@ class UatFindingImportController extends Controller
             }
 
             if ($dueDate === null) {
-                $slaDays = (int) config('uat.sla_days.'.$severity, 0);
-                $dueDate = $slaDays > 0 ? now()->addDays($slaDays) : null;
+                $dueDate = \App\Support\SlaCalculator::dueDate($severity);
             }
 
             $finding = UatFinding::create([

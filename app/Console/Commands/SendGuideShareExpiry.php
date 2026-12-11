@@ -4,8 +4,8 @@ namespace App\Console\Commands;
 
 use App\Mail\GuideShareExpiring;
 use App\Models\ManualGuideExport;
+use App\Services\NotificationService;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Mail;
 
 class SendGuideShareExpiry extends Command
 {
@@ -13,7 +13,7 @@ class SendGuideShareExpiry extends Command
 
     protected $description = 'Ingatkan pembuat manual guide bahwa link publik akan segera kedaluwarsa';
 
-    public function handle(): int
+    public function handle(NotificationService $notifications): int
     {
         $limit = now()->addDays(max(1, (int) $this->option('days')));
 
@@ -28,8 +28,15 @@ class SendGuideShareExpiry extends Command
         $sent = 0;
 
         foreach ($exports as $export) {
-            if ($export->user?->email) {
-                Mail::to($export->user->email)->send(new GuideShareExpiring($export));
+            if ($export->user) {
+                $notifications->notify(
+                    $export->user,
+                    'share_expiry',
+                    'Link manual guide akan kedaluwarsa',
+                    $export->title.' · berakhir '.$export->share_expires_at?->format('d/m/Y H:i'),
+                    route('manual-guide.history'),
+                    new GuideShareExpiring($export),
+                );
                 $sent++;
             }
 

@@ -11,6 +11,7 @@
         </div>
         <div class="page-actions">
             <a href="{{ route('findings.board', request()->except('page')) }}" class="btn btn-secondary">Papan Kanban</a>
+            <a href="{{ route('findings.analytics') }}" class="btn btn-secondary">Analitik</a>
             <a href="{{ route('findings.import') }}" class="btn btn-secondary">Import</a>
             <a href="{{ route('findings.export.pdf', request()->except('page')) }}" class="btn btn-secondary">Export PDF</a>
             <a href="{{ route('findings.export.excel', request()->except('page')) }}" class="btn btn-secondary">Export Excel</a>

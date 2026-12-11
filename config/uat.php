@@ -66,6 +66,79 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Integrasi Chat
+    |--------------------------------------------------------------------------
+    */
+
+    'slack_webhook_url' => env('UAT_SLACK_WEBHOOK_URL', ''),
+
+    'teams_webhook_url' => env('UAT_TEAMS_WEBHOOK_URL', ''),
+
+    /*
+    |--------------------------------------------------------------------------
+    | SLA Jam Kerja
+    |--------------------------------------------------------------------------
+    |
+    | Bila business_hours aktif, SLA dihitung dalam hari kerja dan melewati
+    | akhir pekan serta daftar hari libur (Y-m-d dipisah koma).
+    |
+    */
+
+    'business_hours' => [
+        'enabled' => (bool) env('UAT_BUSINESS_DAYS', true),
+        'days' => [1, 2, 3, 4, 5],
+        'holidays' => array_values(array_filter(array_map('trim', explode(',', (string) env('UAT_HOLIDAYS', ''))))),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Eskalasi Berjenjang
+    |--------------------------------------------------------------------------
+    |
+    | Level eskalasi per severity: after_days dihitung sejak target terlewati.
+    | notify: assignee, admin, owner.
+    |
+    */
+
+    'escalation_matrix' => [
+        'kritis' => [
+            ['after_days' => 0, 'notify' => ['assignee', 'admin']],
+            ['after_days' => 1, 'notify' => ['admin', 'owner']],
+        ],
+        'tinggi' => [
+            ['after_days' => 0, 'notify' => ['assignee']],
+            ['after_days' => 2, 'notify' => ['admin']],
+        ],
+        'sedang' => [
+            ['after_days' => 0, 'notify' => ['assignee']],
+            ['after_days' => 5, 'notify' => ['admin']],
+        ],
+        'rendah' => [
+            ['after_days' => 0, 'notify' => ['assignee']],
+            ['after_days' => 7, 'notify' => ['admin']],
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Retensi & Kuota Lampiran
+    |--------------------------------------------------------------------------
+    */
+
+    'attachment_retention_days' => (int) env('UAT_ATTACHMENT_RETENTION_DAYS', 0),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Kuota Lampiran per Temuan (MB)
+    |--------------------------------------------------------------------------
+    | 0 = tanpa batas. Bila diisi, unggahan yang melebihi kuota ditolak.
+    */
+    'attachment_quota_mb' => (int) env('UAT_ATTACHMENT_QUOTA_MB', 0),
+
+    'project_storage_quota_mb' => (int) env('UAT_PROJECT_STORAGE_QUOTA_MB', 0),
+
+    /*
+    |--------------------------------------------------------------------------
     | Cache Dashboard
     |--------------------------------------------------------------------------
     |

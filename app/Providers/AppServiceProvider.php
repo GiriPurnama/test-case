@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Models\AppNotification;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -19,6 +21,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        View::composer('layouts.app', function ($view) {
+            $view->with(
+                'navUnreadNotifications',
+                auth()->check()
+                    ? AppNotification::query()->where('user_id', auth()->id())->whereNull('read_at')->count()
+                    : 0
+            );
+        });
     }
 }
