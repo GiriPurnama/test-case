@@ -7,7 +7,7 @@
     <div class="page-head">
         <div>
             <h2>Pengaturan Integrasi</h2>
-            <p>Nilai di halaman ini menimpa nilai `.env`. Kolom rahasia yang dikosongkan tidak diubah.</p>
+            <p>Nilai di halaman ini menimpa nilai <span class="mono">.env</span>. Kolom rahasia yang dikosongkan tidak diubah.</p>
         </div>
     </div>
 

@@ -7,7 +7,7 @@
     <div class="page-head">
         <div>
             <h2>Kelola Tag</h2>
-            <p>{{ $tags->count() }} tag. Tag dipakai untuk mengelompokkan test case, misalnya `regression`.</p>
+            <p>{{ $tags->count() }} tag. Tag dipakai untuk mengelompokkan test case, misalnya <span class="mono">regression</span>.</p>
         </div>
     </div>
 

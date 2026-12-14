@@ -33,6 +33,7 @@
                     <div class="field">
                         <label for="file">File CSV / Excel <span class="required">*</span></label>
                         <input id="file" type="file" name="file" class="input" accept=".csv,.txt,.xlsx,.xls" required>
+                        <div class="hint">Format .csv, .xlsx, atau .xls. Maksimal 10 MB.</div>
                     </div>
 
                     <div class="field">

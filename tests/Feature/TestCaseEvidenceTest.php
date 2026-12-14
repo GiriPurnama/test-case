@@ -84,4 +84,40 @@ class TestCaseEvidenceTest extends TestCase
             ->delete(route('test-cases.evidence.destroy', [$case, $evidence]))
             ->assertNotFound();
     }
+
+    public function test_upload_is_rejected_when_the_evidence_quota_is_exceeded(): void
+    {
+        Storage::fake('local');
+        config(['uat.evidence_quota_mb' => 1]);
+
+        $user = User::factory()->create();
+        $case = TestCaseModel::factory()->create();
+
+        $case->evidences()->create([
+            'path' => 'evidence/'.$case->id.'/lama.png',
+            'original_name' => 'lama.png',
+            'size' => 900 * 1024,
+        ]);
+
+        $this->actingAs($user)->post(route('test-cases.evidence.store', $case), [
+            'files' => [UploadedFile::fake()->create('baru.pdf', 300, 'application/pdf')],
+        ])->assertSessionHasErrors('files');
+
+        $this->assertSame(1, TestCaseEvidence::where('test_case_id', $case->id)->count());
+    }
+
+    public function test_upload_passes_when_the_quota_is_disabled(): void
+    {
+        Storage::fake('local');
+        config(['uat.evidence_quota_mb' => 0]);
+
+        $user = User::factory()->create();
+        $case = TestCaseModel::factory()->create();
+
+        $this->actingAs($user)->post(route('test-cases.evidence.store', $case), [
+            'files' => [UploadedFile::fake()->create('besar.pdf', 900, 'application/pdf')],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(1, TestCaseEvidence::where('test_case_id', $case->id)->count());
+    }
 }

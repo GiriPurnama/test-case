@@ -46,6 +46,19 @@ Aplikasi manajemen test case UAT harian berbasis **Laravel 12** dan **PostgreSQL
 40. **REST API** — endpoint `/api/test-cases` (list, detail, create, update hasil) dilindungi token `UAT_API_TOKEN` pada header `X-Api-Token`.
 41. **Webhook** — bila `UAT_WEBHOOK_URL` diisi, setiap perubahan test case mengirim payload JSON ke URL tersebut (dikirim lewat queue).
 42. **E2E test (Playwright)** — spesifikasi end-to-end untuk login, urutan daftar, select all, quick update detail, dan pembuatan temuan (`npm run test:e2e`).
+43. **Bukti cepat (screenshot)** — dari halaman detail test case atau temuan, klik **Ambil Screenshot**. Jendela melayang terbuka, pindah ke tab aplikasi yang ingin diuji, lalu klik **Tangkap** di jendela melayang. Nama file mengikuti nomor test case/temuan.
+44. **Editor anotasi** — crop, pena, garis, kotak, lingkaran, panah, nomor, teks, blur, dan sorot. Ada **Undo** (maks. 15 langkah), tempel gambar dengan **Ctrl+V**, dan pintasan P/L/R/E/A/N/T/B/S/C serta Ctrl+Z.
+45. **Rekam layar** — rekaman jendela/tab berakhir sebagai `.webm` dan langsung dilampirkan sebagai evidence.
+46. **Edit evidence lama** — gambar evidence yang sudah ada dapat dibuka di editor. Hasil edit disimpan sebagai file baru berakhiran `-edited` (badge **Hasil edit**), atau menimpa file asli bila opsi **Ganti file asli** dicentang.
+47. **Kompres otomatis** — screenshot di atas 1920 px diperkecil; PNG di atas 2,5 MB diubah ke JPEG 0.85. Video di atas 8 MB diperkecil ke 1280 px/800 kbps dengan progres persen.
+48. **Kuota evidence per test case** — batas total ukuran evidence diatur lewat `UAT_EVIDENCE_QUOTA_MB`. Nilai `0` (default) berarti tanpa batas. Unggahan ditolak bila melewati kuota.
+49. **Kode pemulihan 2FA** — 8 kode sekali pakai dibuat saat 2FA diaktifkan, ditampilkan satu kali, dan dapat dibuat ulang dari halaman profil. Kode ini dipakai di halaman verifikasi bila aplikasi authenticator hilang.
+50. **Halaman Pengaturan Integrasi (admin)** — satu halaman untuk webhook test case, webhook temuan, kunci MiniMax, token API, dan issue tracker. Nilai disimpan di tabel `app_settings` dan menimpa `.env`. Tombol **Tes** mengirim payload contoh ke webhook.
+51. **Webhook temuan** — setiap temuan dibuat, diubah, berganti status, atau diuji ulang mengirim payload JSON ke `UAT_FINDING_WEBHOOK_URL` lewat queue.
+52. **Uji ulang dari temuan** — form **Catat Uji Ulang** pada halaman temuan membuat run test case baru. Hasil *Passed* langsung menutup temuan.
+53. **Import requirement & export coverage** — requirement dapat diimpor dari CSV/Excel (kolom `kode`, `judul`, `deskripsi`, `sumber`; baris dengan kode sama diperbarui) dan matriks coverage dapat diunduh sebagai CSV.
+54. **Kelola Tag** — halaman **Kelola Tag** untuk mengganti nama, warna, menggabungkan dua tag, dan menghapus tag dari semua test case.
+55. **Filter tersimpan dibagikan** — filter tersimpan dapat ditandai **dibagikan** agar terlihat oleh pengguna lain.
 
 ## Stack
 
@@ -116,9 +129,15 @@ Integrasi eksternal (REST API & webhook):
 UAT_API_TOKEN=
 # URL webhook tujuan notifikasi perubahan test case
 UAT_WEBHOOK_URL=
+# URL webhook tujuan notifikasi perubahan temuan
+UAT_FINDING_WEBHOOK_URL=
+# Batas total evidence per test case (MB). 0 = tanpa batas.
+UAT_EVIDENCE_QUOTA_MB=0
 # Cache statistik dashboard (menit)
 UAT_DASHBOARD_CACHE_MINUTES=5
 ```
+
+Nilai integrasi di atas juga bisa diisi dari halaman **Pengaturan Integrasi** (menu Administrasi). Nilai dari halaman itu menimpa `.env` dan disimpan di tabel `app_settings`.
 
 ## REST API
 
@@ -179,7 +198,7 @@ Automated test (PHPUnit, database SQLite in-memory):
 php artisan test
 ```
 
-Mencakup login & hak akses registrasi, manajemen user, import CSV/Excel (termasuk mode upsert dan pratinjau dry-run), export harian, copy test case, bulk update/duplikasi/hapus + audit, upload multi-evidence (pratinjau/unduh/hapus per file, ZIP), profil mandiri, 2FA & riwayat login, pengaturan laporan per proyek, backup, PDF dengan pengesahan/evidence, email rekap harian, manual guide PDF/PPTX (termasuk narasi AI dengan HTTP fake dan editor langkah), dan perhitungan periode harian/mingguan/bulanan.
+Mencakup login & hak akses registrasi, manajemen user, import CSV/Excel (termasuk mode upsert dan pratinjau dry-run), export harian, copy test case, bulk update/duplikasi/hapus + audit, upload multi-evidence (pratinjau/unduh/hapus per file, ZIP, kuota), profil mandiri, 2FA (termasuk kode pemulihan) & riwayat login, pengaturan laporan per proyek, backup, PDF dengan pengesahan/evidence, email rekap harian, manual guide PDF/PPTX (termasuk narasi AI dengan HTTP fake dan editor langkah), webhook temuan, import requirement, kelola tag, dan perhitungan periode harian/mingguan/bulanan.
 
 ## Penjadwalan Email Rekap
 
@@ -210,6 +229,19 @@ php artisan uat:backup --skip-files      # hanya dump database
 ## 2FA
 
 Buka **Profil Saya → Autentikasi Dua Faktor**, klik **Aktifkan 2FA**, masukkan kode rahasia ke aplikasi authenticator, lalu verifikasi kode 6 digit. Saat login, sistem meminta kode tersebut sebelum memberi akses. Nonaktifkan 2FA dengan mengonfirmasi password.
+
+Saat 2FA aktif, sistem menampilkan **8 kode pemulihan**. Simpan kode itu di tempat aman; kode hanya tampil sekali. Jika aplikasi authenticator tidak bisa dipakai, masukkan salah satu kode pemulihan di halaman verifikasi. Setiap kode hanya berlaku satu kali. Kode baru dapat dibuat di **Profil Saya → Kode Pemulihan**.
+
+## Bukti Cepat (Screenshot & Rekaman)
+
+Tombol **Ambil Screenshot** dan **Rekam Layar** tersedia di halaman detail test case, halaman detail temuan, dan form temuan baru.
+
+1. Klik tombol. Browser meminta izin berbagi layar; pilih layar atau tab yang ingin diuji.
+2. Jendela melayang terbuka. Pindah ke tab/jendela aplikasi yang sedang diuji.
+3. Klik **Tangkap** pada jendela melayang. Hasil tangkapan masuk ke editor.
+4. Crop, beri anotasi, lalu klik **Simpan**. File langsung menjadi evidence bernama `<nomor>-screenshot-YYYYMMDD-HHMMSS.png`.
+
+Bila jendela melayang tidak didukung browser, sistem memakai hitungan mundur 5 detik. Editor juga menerima gambar dari papan klip dengan **Ctrl+V**. Batas unggah: gambar 5 MB, video 35 MB (setelah kompres otomatis).
 
 ## Docker & CI
 
