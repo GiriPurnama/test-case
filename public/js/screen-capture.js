@@ -31,7 +31,8 @@
         history: [],
         sessionBase: null,
         number: 1,
-        updateUrl: null
+        updateUrl: null,
+        captureToken: 0
     };
 
     function byId(id) {
@@ -175,6 +176,11 @@
             return;
         }
 
+        if (error && error.name === 'InvalidStateError') {
+            setStatus('Browser minta klik ulang. Klik tombol lagi untuk memberi izin berbagi layar.', true);
+            return;
+        }
+
         setStatus((error && error.message) || fallbackText, true);
     }
 
@@ -256,7 +262,7 @@
 
     /* ---------------- Picture-in-picture trigger windows ---------------- */
 
-    function requestPip(width, height, message) {
+    function requestPip(width, height, message, token) {
         if (! ('documentPictureInPicture' in window)
             || ! window.documentPictureInPicture
             || typeof window.documentPictureInPicture.requestWindow !== 'function') {
@@ -268,6 +274,18 @@
                 return window.documentPictureInPicture.requestWindow({ width: width, height: height });
             })
             .then(function (pip) {
+                if (token !== undefined && token !== state.captureToken) {
+                    try {
+                        pip.close();
+                    } catch (error) {
+                        // Window already closed.
+                    }
+
+                    throw new Error('capture-cancelled');
+                }
+
+                state.pipWindow = pip;
+
                 var doc = pip.document;
                 doc.title = 'Screenshot — ' + fileBase();
                 doc.body.style.cssText = 'margin:0;padding:14px;box-sizing:border-box;height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0f172a;color:#cbd5e1;font-size:12px;text-align:center;';
@@ -363,13 +381,26 @@
             return;
         }
 
+        var token = ++state.captureToken;
+        var stream = null;
+        var request;
+
         setBusy(true);
         setStatus('Pilih layar atau tab yang ingin ditangkap…');
 
-        var pipPromise = requestPip(340, 210, 'Menunggu izin berbagi layar…');
-        var stream = null;
+        // Ask for the screen first: the click's user activation must reach the picker.
+        try {
+            request = navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false });
+        } catch (error) {
+            setBusy(false);
+            handleError(error, 'Tangkap layar dibatalkan.', 'Gagal menangkap layar.');
+            return;
+        }
 
-        navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false })
+        var pipPromise = requestPip(340, 210, 'Menyiapkan tangkap layar…', token);
+        pipPromise.catch(function () {});
+
+        request
             .then(function (activeStream) {
                 stream = activeStream;
                 state.stream = stream;
@@ -377,8 +408,6 @@
                 return pipPromise.then(function (pip) { return pip; }, function () { return null; });
             })
             .then(function (pip) {
-                state.pipWindow = pip;
-
                 if (pip) {
                     setStatus('Jendela melayang siap. Pindah ke tab/aplikasi lain, lalu klik Ambil Screenshot di jendela tersebut.');
 
@@ -389,7 +418,7 @@
                     });
                 }
 
-                setStatus('Jendela melayang tidak didukung. Screenshot diambil otomatis dalam 5 detik. Pindah ke tab/aplikasi lain…');
+                setStatus('Jendela melayang tidak tersedia. Screenshot diambil otomatis dalam 5 detik. Pindah ke tab/aplikasi lain…');
 
                 return wait(5000);
             })
@@ -414,6 +443,7 @@
 
                 stream = null;
                 state.stream = null;
+                state.captureToken += 1;
                 closePip(true);
                 setBusy(false);
                 handleError(error, 'Tangkap layar dibatalkan.', 'Gagal menangkap layar.');
@@ -472,13 +502,26 @@
             return;
         }
 
+        var token = ++state.captureToken;
+        var stream = null;
+        var request;
+
         setBusy(true);
         setStatus('Pilih layar atau tab yang ingin direkam…');
 
-        var pipPromise = requestPip(360, 220, 'Menunggu izin berbagi layar…');
-        var stream = null;
+        // Ask for the screen first: the click's user activation must reach the picker.
+        try {
+            request = navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        } catch (error) {
+            setBusy(false);
+            handleError(error, 'Rekam layar dibatalkan.', 'Gagal merekam layar.');
+            return;
+        }
 
-        navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+        var pipPromise = requestPip(360, 220, 'Menyiapkan rekam layar…', token);
+        pipPromise.catch(function () {});
+
+        request
             .then(function (activeStream) {
                 stream = activeStream;
                 state.stream = stream;
@@ -495,6 +538,7 @@
 
                 stream = null;
                 state.stream = null;
+                state.captureToken += 1;
                 closePip(true);
                 setBusy(false);
                 handleError(error, 'Rekam layar dibatalkan.', 'Gagal merekam layar.');
