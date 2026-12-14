@@ -108,7 +108,7 @@
         <div class="card-header">
             <div>
                 <h2>Lampiran Bukti</h2>
-                <p>{{ $finding->attachments->count() }} file. Maksimal 10 file per unggahan, 5 MB per file.</p>
+                <p>{{ $finding->attachments->count() }} file. Maksimal 10 file per unggahan. Gambar 5 MB, rekaman layar 35 MB per file.</p>
             </div>
         </div>
         <div class="card-body">
@@ -153,7 +153,7 @@
                                     </td>
                                     <td>
                                         <div class="actions">
-                                            @if ($attachment->isImage() || $attachment->isPdf())
+                                            @if ($attachment->isImage() || $attachment->isPdf() || $attachment->isVideo())
                                                 <a href="{{ route('findings.attachments.preview', [$finding, $attachment]) }}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">Pratinjau</a>
                                             @endif
                                             <a href="{{ route('findings.attachments.download', [$finding, $attachment]) }}" class="btn btn-secondary btn-sm">Unduh</a>

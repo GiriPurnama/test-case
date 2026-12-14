@@ -131,6 +131,8 @@ class UatFindingController extends Controller
 
         UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_CREATED, null, $request->user());
 
+        $this->storeAttachments($request, $finding);
+
         if (in_array($finding->severity, ['kritis', 'tinggi'], true)) {
             $finding->loadMissing(['assignee', 'testCase']);
 
@@ -332,6 +334,8 @@ class UatFindingController extends Controller
         if ($changes !== []) {
             UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, $changes, $request->user());
         }
+
+        $this->storeAttachments($request, $finding);
 
         if ($statusChanged) {
             $this->notifyStatus($finding, $request->user()->id, $notifications);
@@ -544,6 +548,31 @@ class UatFindingController extends Controller
         ]];
     }
 
+    private function storeAttachments(Request $request, UatFinding $finding): void
+    {
+        $files = $request->file('attachments', []);
+
+        if (empty($files)) {
+            return;
+        }
+
+        foreach ($files as $file) {
+            $path = $file->store('finding-attachments/'.$finding->id, 'local');
+
+            $attachment = $finding->attachments()->create([
+                'path' => $path,
+                'original_name' => $file->getClientOriginalName(),
+                'mime_type' => $file->getClientMimeType(),
+                'size' => $file->getSize(),
+                'uploaded_by' => $request->user()->id,
+            ]);
+
+            UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_ATTACHMENT_ADDED, [
+                'Lampiran' => ['old' => '—', 'new' => $attachment->original_name],
+            ], $request->user());
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -560,7 +589,28 @@ class UatFindingController extends Controller
             'due_date' => ['nullable', 'date'],
             'custom_fields' => ['nullable', 'array'],
             'custom_fields.*' => ['nullable', 'string', 'max:500'],
+            'attachments' => ['nullable', 'array', 'max:10'],
+            'attachments.*' => [
+                'file',
+                'max:35840',
+                'mimes:jpg,jpeg,png,webp,gif,webm,mp4,pdf,doc,docx,xls,xlsx,txt,zip,log',
+                function ($attribute, $value, $fail) {
+                    $isVideo = in_array(strtolower($value->getClientOriginalExtension()), ['webm', 'mp4'], true);
+                    $limit = ($isVideo ? 35840 : 5120) * 1024;
+
+                    if ($value->getSize() > $limit) {
+                        $fail($isVideo
+                            ? 'Ukuran file rekaman layar maksimal 35 MB.'
+                            : 'Ukuran setiap file bukti maksimal 5 MB.');
+                    }
+                },
+            ],
+        ], [
+            'attachments.max' => 'Maksimal 10 file bukti dalam sekali simpan.',
+            'attachments.*.mimes' => 'File bukti harus berupa gambar, rekaman layar (WebM/MP4), PDF, Word, Excel, teks, ZIP, atau log.',
         ]);
+
+        unset($data['attachments']);
 
         $data['custom_fields'] = array_filter(
             $data['custom_fields'] ?? [],

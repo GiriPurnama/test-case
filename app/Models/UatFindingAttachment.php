@@ -48,6 +48,11 @@ class UatFindingAttachment extends Model
         return $this->extension() === 'pdf';
     }
 
+    public function isVideo(): bool
+    {
+        return in_array($this->extension(), ['webm', 'mp4'], true);
+    }
+
     public function humanSize(): string
     {
         if (! $this->size) {

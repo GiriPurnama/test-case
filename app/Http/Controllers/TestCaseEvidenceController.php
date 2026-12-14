@@ -19,12 +19,25 @@ class TestCaseEvidenceController extends Controller
     {
         $data = $request->validate([
             'files' => ['required', 'array', 'min:1', 'max:10'],
-            'files.*' => ['file', 'mimes:jpg,jpeg,png,webp,gif,pdf,doc,docx,xls,xlsx', 'max:5120'],
+            'files.*' => [
+                'file',
+                'max:35840',
+                'mimes:jpg,jpeg,png,webp,gif,pdf,doc,docx,xls,xlsx,webm,mp4',
+                function ($attribute, $value, $fail) {
+                    $isVideo = in_array(strtolower($value->getClientOriginalExtension()), ['webm', 'mp4'], true);
+                    $limit = ($isVideo ? 35840 : 5120) * 1024;
+
+                    if ($value->getSize() > $limit) {
+                        $fail($isVideo
+                            ? 'Ukuran file rekaman layar maksimal 35 MB.'
+                            : 'Ukuran setiap file evidence maksimal 5 MB.');
+                    }
+                },
+            ],
         ], [
             'files.required' => 'Pilih minimal satu file evidence.',
             'files.max' => 'Maksimal 10 file dalam sekali unggah.',
-            'files.*.mimes' => 'File evidence harus berupa gambar, PDF, Word, atau Excel.',
-            'files.*.max' => 'Ukuran setiap file evidence maksimal 5 MB.',
+            'files.*.mimes' => 'File evidence harus berupa gambar, rekaman layar (WebM/MP4), PDF, Word, atau Excel.',
         ]);
 
         $uploaded = [];

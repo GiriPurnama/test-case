@@ -460,23 +460,39 @@
         <div class="card-header">
             <div>
                 <h2>File Evidence</h2>
-                <p>{{ $testCase->evidences->count() }} file terunggah. Maksimal 10 file per unggahan, 5 MB per file.</p>
+                <p>{{ $testCase->evidences->count() }} file terunggah. Maksimal 10 file per unggahan. Gambar 5 MB, rekaman layar 35 MB per file.</p>
             </div>
-            @if ($testCase->evidences->isNotEmpty())
-                <div class="flex" style="gap:8px">
+            <div class="flex" style="gap:8px;flex-wrap:wrap" data-evidence-capture
+                 data-upload-url="{{ route('test-cases.evidence.store', $testCase) }}"
+                 data-file-base="{{ \Illuminate\Support\Str::slug($testCase->test_id ?: 'test-case-'.$testCase->id, '-') }}">
+                <button type="button" class="btn btn-primary btn-sm" id="captureScreenshotBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3Z"/><circle cx="12" cy="13" r="3"/></svg>
+                    Screenshot Layar
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="captureRecordBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>
+                    <span id="captureRecordLabel">Rekam Layar</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="capturePasteBtn">Tempel (Ctrl+V)</button>
+                @if ($testCase->evidences->isNotEmpty())
                     <a href="{{ route('test-cases.evidence.zip', $testCase) }}" class="btn btn-secondary btn-sm">Unduh ZIP</a>
                     <a href="{{ route('test-cases.guide-steps.edit', $testCase) }}" class="btn btn-secondary btn-sm">Atur Langkah Guide</a>
-                </div>
-            @endif
+                @endif
+            </div>
         </div>
         <div class="card-body">
+            <div class="field">
+                <div class="hint">Bukti cepat: klik <strong>Screenshot Layar</strong>, lalu pilih layar/tab dan klik <strong>Ambil Screenshot</strong> di jendela melayang. Crop, coret, atau beri anotasi sebelum disimpan. <strong>Rekam Layar</strong> merekam aktivitas dan bisa dihentikan dari jendela melayang. <strong>Tempel</strong> memakai gambar dari clipboard. File otomatis diberi nama sesuai test case, misalnya <span class="mono">{{ \Illuminate\Support\Str::slug($testCase->test_id ?: 'test-case-'.$testCase->id, '-') }}-screenshot-20261214-153000.png</span>.</div>
+            </div>
+            <p class="small muted" id="captureStatus" role="status" aria-live="polite"></p>
+
             <form method="POST" action="{{ route('test-cases.evidence.store', $testCase) }}" enctype="multipart/form-data" class="evidence-upload">
                 @csrf
 
                 <div class="field" style="flex:1">
                     <label for="files">Tambah file evidence</label>
-                    <input id="files" type="file" name="files[]" class="input @error('files') is-invalid @enderror" accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx" multiple required>
-                    <div class="hint">Gambar, PDF, Word, atau Excel. Pilih beberapa file sekaligus bila perlu.</div>
+                    <input id="files" type="file" name="files[]" class="input @error('files') is-invalid @enderror" accept=".jpg,.jpeg,.png,.webp,.gif,.webm,.mp4,.pdf,.doc,.docx,.xls,.xlsx" multiple required>
+                    <div class="hint">Gambar, rekaman layar, PDF, Word, atau Excel. Pilih beberapa file sekaligus bila perlu.</div>
                     @error('files')<div class="error-text">{{ $message }}</div>@enderror
                     @error('files.*')<div class="error-text">{{ $message }}</div>@enderror
                 </div>
@@ -514,6 +530,8 @@
                                     <a href="{{ route('test-cases.evidence.preview', [$testCase, $evidence]) }}" target="_blank" rel="noopener">
                                         <img src="{{ route('test-cases.evidence.preview', [$testCase, $evidence]) }}" alt="Evidence {{ $evidence->original_name }}">
                                     </a>
+                                @elseif ($evidence->isVideo())
+                                    <video src="{{ route('test-cases.evidence.preview', [$testCase, $evidence]) }}" controls preload="metadata"></video>
                                 @elseif ($evidence->isPdf())
                                     <iframe src="{{ route('test-cases.evidence.preview', [$testCase, $evidence]) }}" title="Evidence {{ $evidence->original_name }}"></iframe>
                                 @else
@@ -580,4 +598,27 @@
             @endforelse
         </div>
     </div>
+
+    @include('partials.screen-capture-editor')
 @endsection
+
+@push('scripts')
+    <script src="{{ asset('js/screen-capture.js') }}"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (! window.ScreenCapture) {
+                return;
+            }
+
+            ScreenCapture.init({
+                nameBase: @json(\Illuminate\Support\Str::slug($testCase->test_id ?: 'test-case-'.$testCase->id, '-')),
+                uploadUrl: @json(route('test-cases.evidence.store', $testCase)),
+                statusId: 'captureStatus',
+                screenshotButtonId: 'captureScreenshotBtn',
+                recordButtonId: 'captureRecordBtn',
+                recordLabelId: 'captureRecordLabel',
+                pasteButtonId: 'capturePasteBtn'
+            });
+        });
+    </script>
+@endpush

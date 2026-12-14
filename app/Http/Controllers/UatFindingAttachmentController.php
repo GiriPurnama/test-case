@@ -18,10 +18,24 @@ class UatFindingAttachmentController extends Controller
 
         $request->validate([
             'files' => ['required', 'array', 'max:10'],
-            'files.*' => ['file', 'max:5120', 'mimes:jpg,jpeg,png,webp,gif,pdf,doc,docx,xls,xlsx,txt,zip,log'],
+            'files.*' => [
+                'file',
+                'max:35840',
+                'mimes:jpg,jpeg,png,webp,gif,webm,mp4,pdf,doc,docx,xls,xlsx,txt,zip,log',
+                function ($attribute, $value, $fail) {
+                    $isVideo = in_array(strtolower($value->getClientOriginalExtension()), ['webm', 'mp4'], true);
+                    $limit = ($isVideo ? 35840 : 5120) * 1024;
+
+                    if ($value->getSize() > $limit) {
+                        $fail($isVideo
+                            ? 'Ukuran file rekaman layar maksimal 35 MB.'
+                            : 'Ukuran setiap file bukti maksimal 5 MB.');
+                    }
+                },
+            ],
         ], [
             'files.required' => 'Pilih minimal satu file bukti.',
-            'files.*.max' => 'Ukuran setiap file maksimal 5 MB.',
+            'files.*.mimes' => 'File bukti harus berupa gambar, rekaman layar (WebM/MP4), PDF, Word, Excel, teks, ZIP, atau log.',
         ]);
 
         $quotaMb = (int) config('uat.attachment_quota_mb', 0);

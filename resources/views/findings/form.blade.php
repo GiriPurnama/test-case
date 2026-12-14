@@ -14,7 +14,7 @@
         </div>
     </div>
 
-    <form method="POST" action="{{ $finding->exists ? route('findings.update', $finding) : route('findings.store') }}">
+    <form method="POST" action="{{ $finding->exists ? route('findings.update', $finding) : route('findings.store') }}" enctype="multipart/form-data">
         @csrf
         @if ($finding->exists)
             @method('PUT')
@@ -113,5 +113,135 @@
                 <button type="submit" class="btn btn-primary">{{ $finding->exists ? 'Simpan Perubahan' : 'Simpan Temuan' }}</button>
             </div>
         </div>
+
+        <div class="card mt-3">
+            <div class="card-header">
+                <div>
+                    <h2>Bukti Cepat (Screenshot / Rekam Layar)</h2>
+                    <p>Ambil bukti langsung dari layar. File ikut tersimpan saat temuan disimpan.</p>
+                </div>
+                <div class="flex" style="gap:8px;flex-wrap:wrap">
+                    <button type="button" class="btn btn-primary btn-sm" id="captureScreenshotBtn">Screenshot Layar</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="captureRecordBtn">
+                        <span id="captureRecordLabel">Rekam Layar</span>
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="capturePasteBtn">Tempel (Ctrl+V)</button>
+                </div>
+            </div>
+            <div class="card-body">
+                <p class="small muted" id="captureStatus" role="status" aria-live="polite"></p>
+                <p class="hint">Nama file mengikuti judul temuan. Bukti baru terunggah setelah tombol Simpan Temuan diklik.</p>
+
+                <input type="file" id="findingAttachments" name="attachments[]" multiple hidden accept=".png,.jpg,.jpeg,.webp,.gif,.webm,.mp4">
+                <div class="capture-file-list" id="findingAttachmentList"></div>
+            </div>
+        </div>
     </form>
+
+    @include('partials.screen-capture-editor')
 @endsection
+
+@push('scripts')
+    <script src="{{ asset('js/screen-capture.js') }}"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            var input = document.getElementById('findingAttachments');
+            var list = document.getElementById('findingAttachmentList');
+            var titleInput = document.getElementById('title');
+            var files = [];
+
+            if (! window.ScreenCapture || ! input) {
+                return;
+            }
+
+            function formatSize(bytes) {
+                if (! bytes) {
+                    return '—';
+                }
+
+                return bytes >= 1048576
+                    ? (bytes / 1048576).toFixed(1).replace('.', ',') + ' MB'
+                    : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+            }
+
+            function render() {
+                if (! list) {
+                    return;
+                }
+
+                list.innerHTML = '';
+
+                if (! files.length) {
+                    list.textContent = 'Belum ada bukti cepat. Screenshot atau rekam layar akan tampil di sini.';
+                    list.className = 'capture-file-list small muted';
+                    return;
+                }
+
+                list.className = 'capture-file-list';
+
+                files.forEach(function (file, index) {
+                    var item = document.createElement('div');
+                    item.className = 'capture-file-item';
+
+                    var name = document.createElement('span');
+                    name.className = 'cell-title';
+                    name.textContent = file.name;
+
+                    var meta = document.createElement('span');
+                    meta.className = 'small muted';
+                    meta.textContent = formatSize(file.size);
+
+                    var remove = document.createElement('button');
+                    remove.type = 'button';
+                    remove.className = 'btn btn-secondary btn-sm';
+                    remove.textContent = 'Hapus';
+                    remove.addEventListener('click', function () {
+                        files.splice(index, 1);
+                        sync();
+                    });
+
+                    item.appendChild(name);
+                    item.appendChild(meta);
+                    item.appendChild(remove);
+                    list.appendChild(item);
+                });
+            }
+
+            function sync() {
+                if (typeof DataTransfer === 'undefined') {
+                    render();
+                    return;
+                }
+
+                var transfer = new DataTransfer();
+
+                files.forEach(function (file) { transfer.items.add(file); });
+                input.files = transfer.files;
+                render();
+            }
+
+            function slugify(text) {
+                return (text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'finding';
+            }
+
+            ScreenCapture.init({
+                nameBase: function () {
+                    var base = slugify(titleInput ? titleInput.value : '');
+
+                    return base === 'finding' ? 'finding-{{ $finding->exists ? $finding->id : 'baru' }}' : base;
+                },
+                statusId: 'captureStatus',
+                screenshotButtonId: 'captureScreenshotBtn',
+                recordButtonId: 'captureRecordBtn',
+                recordLabelId: 'captureRecordLabel',
+                pasteButtonId: 'capturePasteBtn',
+                onFile: function (file) {
+                    files.push(file);
+                    sync();
+                }
+            });
+
+            render();
+        });
+    </script>
+@endpush

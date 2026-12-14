@@ -53,9 +53,14 @@ class TestCaseEvidence extends Model
         return $this->extension() === 'pdf';
     }
 
+    public function isVideo(): bool
+    {
+        return in_array($this->extension(), ['webm', 'mp4'], true);
+    }
+
     public function isPreviewable(): bool
     {
-        return $this->isImage() || $this->isPdf();
+        return $this->isImage() || $this->isPdf() || $this->isVideo();
     }
 
     public function humanSize(): string
