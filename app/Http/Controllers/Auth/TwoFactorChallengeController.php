@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use PragmaRX\Google2FA\Google2FA;
@@ -40,7 +41,15 @@ class TwoFactorChallengeController extends Controller
             return redirect()->route('login')->withErrors(['email' => 'Sesi login kedaluwarsa. Silakan login ulang.']);
         }
 
-        if (! $google2fa->verifyKey($user->two_factor_secret, preg_replace('/\s+/', '', $data['code']), 1)) {
+        $code = preg_replace('/\s+/', '', $data['code']);
+        $totpValid = $google2fa->verifyKey($user->two_factor_secret, $code, 1);
+        $recoveryUsed = false;
+
+        if (! $totpValid) {
+            $recoveryUsed = $this->consumeRecoveryCode($user, $code);
+        }
+
+        if (! $totpValid && ! $recoveryUsed) {
             LoginHistory::create([
                 'user_id' => $user->id,
                 'email' => $user->email,
@@ -67,9 +76,26 @@ class TwoFactorChallengeController extends Controller
             'ip_address' => $request->ip(),
             'user_agent' => (string) $request->userAgent(),
             'successful' => true,
-            'reason' => 'two_factor_passed',
+            'reason' => $recoveryUsed ? 'two_factor_recovery_code' : 'two_factor_passed',
         ]);
 
         return redirect()->intended(route('dashboard'));
+    }
+
+    private function consumeRecoveryCode(User $user, string $code): bool
+    {
+        $codes = $user->two_factor_recovery_codes ?? [];
+        $normalized = strtoupper((string) preg_replace('/[^a-z0-9]/i', '', $code));
+
+        foreach ($codes as $index => $hashed) {
+            if (Hash::check($normalized, (string) $hashed)) {
+                unset($codes[$index]);
+                $user->forceFill(['two_factor_recovery_codes' => array_values($codes)])->save();
+
+                return true;
+            }
+        }
+
+        return false;
     }
 }

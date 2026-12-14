@@ -513,7 +513,12 @@
                         <div class="evidence-item">
                             <div class="evidence-item-head">
                                 <div>
-                                    <div class="cell-title">{{ $evidence->original_name }}</div>
+                                    <div class="cell-title">
+                                        {{ $evidence->original_name }}
+                                        @if (\Illuminate\Support\Str::contains($evidence->original_name, '-edited'))
+                                            <span class="badge badge-neutral" title="Gambar hasil suntingan">Hasil edit</span>
+                                        @endif
+                                    </div>
                                     <div class="cell-sub">
                                         {{ $evidence->humanSize() }}
                                         · {{ $evidence->created_at?->format('d/m/Y H:i') }}
@@ -543,6 +548,13 @@
                             </div>
 
                             <div class="evidence-item-actions">
+                                @if ($evidence->isImage())
+                                    <button type="button" class="btn btn-secondary btn-sm"
+                                        data-edit-capture
+                                        data-capture-url="{{ route('test-cases.evidence.preview', [$testCase, $evidence]) }}"
+                                        data-capture-update="{{ route('test-cases.evidence.update', [$testCase, $evidence]) }}"
+                                        data-capture-name="{{ \Illuminate\Support\Str::slug(pathinfo($evidence->original_name, PATHINFO_FILENAME)) }}-edited">Edit</button>
+                                @endif
                                 @if ($evidence->isPreviewable())
                                     <a href="{{ route('test-cases.evidence.preview', [$testCase, $evidence]) }}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">Pratinjau</a>
                                 @endif
@@ -618,6 +630,16 @@
                 recordButtonId: 'captureRecordBtn',
                 recordLabelId: 'captureRecordLabel',
                 pasteButtonId: 'capturePasteBtn'
+            });
+
+            document.querySelectorAll('[data-edit-capture]').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    ScreenCapture.openUrl(
+                        button.getAttribute('data-capture-url'),
+                        button.getAttribute('data-capture-name'),
+                        button.getAttribute('data-capture-update')
+                    );
+                });
             });
         });
     </script>

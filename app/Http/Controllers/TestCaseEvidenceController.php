@@ -40,6 +40,19 @@ class TestCaseEvidenceController extends Controller
             'files.*.mimes' => 'File evidence harus berupa gambar, rekaman layar (WebM/MP4), PDF, Word, atau Excel.',
         ]);
 
+        $quotaMb = (int) config('uat.evidence_quota_mb', 0);
+
+        if ($quotaMb > 0) {
+            $incoming = collect($request->file('files'))->sum(fn ($file) => $file->getSize());
+            $current = (int) $testCase->evidences()->sum('size');
+
+            if ($current + $incoming > $quotaMb * 1024 * 1024) {
+                return back()->withErrors([
+                    'files' => 'Kuota evidence test case ini '.$quotaMb.' MB terlampaui. Hapus file lama terlebih dahulu.',
+                ]);
+            }
+        }
+
         $uploaded = [];
         $nextOrder = (int) $testCase->evidences()->max('guide_order');
 
@@ -64,6 +77,52 @@ class TestCaseEvidenceController extends Controller
         ]);
 
         return back()->with('status', count($uploaded).' file evidence berhasil diunggah.');
+    }
+
+    public function update(Request $request, TestCase $testCase, TestCaseEvidence $evidence)
+    {
+        $this->ensureBelongsTo($testCase, $evidence);
+
+        $request->validate([
+            'file' => [
+                'required',
+                'file',
+                'max:5120',
+                'mimes:jpg,jpeg,png,webp,gif',
+                function ($attribute, $value, $fail) {
+                    if ($value->getSize() > 5120 * 1024) {
+                        $fail('Ukuran gambar evidence maksimal 5 MB.');
+                    }
+                },
+            ],
+        ], [
+            'file.required' => 'File hasil edit tidak ditemukan.',
+            'file.mimes' => 'Hasil edit harus berupa gambar (JPG, PNG, WEBP, atau GIF).',
+        ]);
+
+        $file = $request->file('file');
+        $oldPath = $evidence->path;
+        $oldName = $evidence->original_name;
+        $path = $file->store('evidence/'.$testCase->id, 'local');
+
+        $evidence->update([
+            'path' => $path,
+            'original_name' => $file->getClientOriginalName(),
+            'mime_type' => $file->getMimeType(),
+            'size' => $file->getSize(),
+        ]);
+
+        Storage::disk('local')->delete($oldPath);
+
+        TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, [
+            'evidence_files' => ['old' => $oldName, 'new' => $file->getClientOriginalName()],
+        ]);
+
+        if ($request->wantsJson()) {
+            return response()->json(['ok' => true]);
+        }
+
+        return back()->with('status', 'File evidence berhasil diganti.');
     }
 
     public function destroy(TestCase $testCase, TestCaseEvidence $evidence): RedirectResponse

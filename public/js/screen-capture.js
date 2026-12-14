@@ -28,7 +28,10 @@
         selected: null,
         cropDrag: null,
         drawing: null,
-        history: []
+        history: [],
+        sessionBase: null,
+        number: 1,
+        updateUrl: null
     };
 
     function byId(id) {
@@ -50,6 +53,8 @@
         state.cancelBtn = byId('captureCancelBtn');
         state.penColorInput = byId('capturePenColor');
         state.penSizeInput = byId('capturePenSize');
+        state.replaceWrap = byId('captureReplaceWrap');
+        state.replaceInput = byId('captureReplaceOriginal');
         state.toolButtons = Array.prototype.slice.call(document.querySelectorAll('[data-capture-tool]'));
 
         var screenshotBtn = byId(state.config.screenshotButtonId);
@@ -76,6 +81,10 @@
     }
 
     function fileBase() {
+        if (state.sessionBase) {
+            return state.sessionBase;
+        }
+
         var base = config('nameBase', 'evidence');
 
         if (typeof base === 'function') {
@@ -119,6 +128,16 @@
 
     function pad(value) {
         return value < 10 ? '0' + value : String(value);
+    }
+
+    function formatBytes(bytes) {
+        if (! bytes) {
+            return '0 KB';
+        }
+
+        return bytes >= 1048576
+            ? (bytes / 1048576).toFixed(1).replace('.', ',') + ' MB'
+            : Math.max(1, Math.round(bytes / 1024)) + ' KB';
     }
 
     function stamp() {
@@ -189,6 +208,31 @@
         });
     }
 
+    function replaceFile(file) {
+        var form = new FormData();
+        form.append('_method', 'PUT');
+        form.append('file', file);
+
+        return fetch(state.updateUrl, {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': csrfToken(), 'Accept': 'application/json' },
+            body: form,
+            credentials: 'same-origin'
+        }).then(function (response) {
+            if (response.ok) {
+                return null;
+            }
+
+            return response.json().catch(function () { return {}; }).then(function (data) {
+                var messages = data && data.errors
+                    ? Object.keys(data.errors).map(function (key) { return data.errors[key][0]; })
+                    : [];
+
+                throw new Error(messages.length ? messages.join(' ') : 'Gagal mengganti file asli.');
+            });
+        });
+    }
+
     function deliverFile(file) {
         closeEditor();
 
@@ -213,18 +257,24 @@
     /* ---------------- Picture-in-picture trigger windows ---------------- */
 
     function requestPip(width, height, message) {
-        if (! ('documentPictureInPicture' in window)) {
+        if (! ('documentPictureInPicture' in window)
+            || ! window.documentPictureInPicture
+            || typeof window.documentPictureInPicture.requestWindow !== 'function') {
             return Promise.reject(new Error('no-pip'));
         }
 
-        return documentPictureInPicture.requestWindow({ width: width, height: height }).then(function (pip) {
-            var doc = pip.document;
-            doc.title = 'Screenshot — ' + fileBase();
-            doc.body.style.cssText = 'margin:0;padding:14px;box-sizing:border-box;height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0f172a;color:#cbd5e1;font-size:12px;text-align:center;';
-            doc.body.textContent = message;
+        return Promise.resolve()
+            .then(function () {
+                return window.documentPictureInPicture.requestWindow({ width: width, height: height });
+            })
+            .then(function (pip) {
+                var doc = pip.document;
+                doc.title = 'Screenshot — ' + fileBase();
+                doc.body.style.cssText = 'margin:0;padding:14px;box-sizing:border-box;height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0f172a;color:#cbd5e1;font-size:12px;text-align:center;';
+                doc.body.textContent = message;
 
-            return pip;
-        });
+                return pip;
+            });
     }
 
     function closePip(hideFirst) {
@@ -595,13 +645,20 @@
             return;
         }
 
-        if (blob.size > maxVideoBytes()) {
-            setBusy(false);
-            setStatus('Rekaman lebih dari ' + Math.round(maxVideoBytes() / 1024 / 1024) + ' MB. Rekam lebih singkat lalu coba lagi.', true);
+        if (blob.size > 8 * 1024 * 1024) {
+            setStatus('Ukuran rekaman ' + formatBytes(blob.size) + '. Memperkecil otomatis…');
+
+            shrinkVideo(blob, function (percent) {
+                setStatus('Memperkecil rekaman… ' + percent + '%');
+            }).then(function (compressed) {
+                var result = compressed && compressed.size && compressed.size < blob.size ? compressed : blob;
+                finishVideoUpload(result, blob.size);
+            });
+
             return;
         }
 
-        deliverFile(new File([blob], fileBase() + '-recording-' + stamp() + '.webm', { type: blob.type || 'video/webm' }));
+        finishVideoUpload(blob, blob.size);
     }
 
     /* ---------------- Editor ---------------- */
@@ -696,13 +753,48 @@
             state.saveBtn.addEventListener('click', saveScreenshot);
         }
 
-        document.addEventListener('keydown', function (event) {
-            if (event.key === 'Escape' && state.editor && ! state.editor.hidden) {
-                closeEditor();
-            }
-        });
+        document.addEventListener('keydown', onEditorKeyDown);
 
         document.addEventListener('paste', onPaste);
+    }
+
+    function onEditorKeyDown(event) {
+        if (! state.editor || state.editor.hidden) {
+            return;
+        }
+
+        if (event.key === 'Escape') {
+            closeEditor();
+            return;
+        }
+
+        var target = event.target;
+
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+            return;
+        }
+
+        var key = (event.key || '').toLowerCase();
+
+        if ((event.ctrlKey || event.metaKey) && key === 'z') {
+            event.preventDefault();
+            undo();
+            return;
+        }
+
+        if (event.ctrlKey || event.metaKey || event.altKey) {
+            return;
+        }
+
+        var shortcuts = {
+            p: 'pen', l: 'line', r: 'rect', e: 'ellipse', a: 'arrow',
+            n: 'number', t: 'text', c: 'crop', b: 'blur', s: 'spotlight'
+        };
+
+        if (shortcuts[key]) {
+            event.preventDefault();
+            setTool(shortcuts[key]);
+        }
     }
 
     function onPaste(event) {
@@ -871,6 +963,15 @@
             return;
         }
 
+        if (state.tool === 'number') {
+            event.preventDefault();
+            pushHistory();
+            drawNumber(pointFromEvent(event));
+            state.number += 1;
+
+            return;
+        }
+
         event.preventDefault();
         pushHistory();
 
@@ -907,6 +1008,7 @@
         }
 
         var point = pointFromEvent(event);
+        drag.last = point;
         var ctx = context();
 
         if (drag.tool === 'pen') {
@@ -921,7 +1023,66 @@
     }
 
     function onCanvasPointerUp() {
+        var drag = state.drawing;
         state.drawing = null;
+
+        if (! drag || ! drag.last) {
+            return;
+        }
+
+        if (drag.tool === 'blur') {
+            applyPixelate(drag.start, drag.last);
+            setEditorStatus('Area disensor. Undo untuk membatalkan.');
+        } else if (drag.tool === 'spotlight') {
+            applySpotlight(drag.start, drag.last);
+            setEditorStatus('Area disorot. Undo untuk membatalkan.');
+        }
+    }
+
+    function regionFrom(start, end) {
+        return {
+            x: Math.round(Math.min(start.x, end.x)),
+            y: Math.round(Math.min(start.y, end.y)),
+            w: Math.round(Math.abs(end.x - start.x)),
+            h: Math.round(Math.abs(end.y - start.y))
+        };
+    }
+
+    function applyPixelate(start, end) {
+        var region = regionFrom(start, end);
+
+        if (region.w < 4 || region.h < 4) {
+            return;
+        }
+
+        var block = Math.max(8, Math.round(lineWidth() * 2));
+        var sample = document.createElement('canvas');
+        sample.width = Math.max(1, Math.round(region.w / block));
+        sample.height = Math.max(1, Math.round(region.h / block));
+        sample.getContext('2d').drawImage(state.canvas, region.x, region.y, region.w, region.h, 0, 0, sample.width, sample.height);
+
+        var ctx = context();
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(sample, 0, 0, sample.width, sample.height, region.x, region.y, region.w, region.h);
+        ctx.restore();
+    }
+
+    function applySpotlight(start, end) {
+        var region = regionFrom(start, end);
+
+        if (region.w < 4 || region.h < 4) {
+            return;
+        }
+
+        var ctx = context();
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, state.canvas.width, state.canvas.height);
+        ctx.rect(region.x, region.y, region.w, region.h);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+        ctx.fill('evenodd');
+        ctx.restore();
     }
 
     function onWindowPointerMove(event) {
@@ -1023,6 +1184,9 @@
             ctx.stroke();
         } else if (tool === 'arrow') {
             drawArrow(ctx, start, end, width);
+        } else if (tool === 'blur' || tool === 'spotlight') {
+            ctx.setLineDash([8, 6]);
+            ctx.strokeRect(Math.min(start.x, end.x), Math.min(start.y, end.y), Math.abs(end.x - start.x), Math.abs(end.y - start.y));
         }
 
         ctx.restore();
@@ -1043,6 +1207,24 @@
         ctx.moveTo(end.x, end.y);
         ctx.lineTo(end.x - head * Math.cos(angle + Math.PI / 7), end.y - head * Math.sin(angle + Math.PI / 7));
         ctx.stroke();
+    }
+
+    function drawNumber(point) {
+        var ctx = context();
+        var radius = Math.max(12, lineWidth() * 1.3);
+        var label = String(state.number);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = color();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 ' + Math.max(12, Math.round(radius * 1.15)) + 'px system-ui, -apple-system, "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, point.x, point.y + 1);
+        ctx.restore();
     }
 
     function addTextAt(point) {
@@ -1077,7 +1259,8 @@
         state.history.push({
             width: state.canvas.width,
             height: state.canvas.height,
-            data: state.canvas.toDataURL('image/png')
+            data: state.canvas.toDataURL('image/png'),
+            number: state.number
         });
     }
 
@@ -1095,6 +1278,7 @@
             state.canvas.height = previous.height;
             state.canvas.getContext('2d').drawImage(image, 0, 0);
             state.selected = null;
+            state.number = previous.number || 1;
             syncSelection();
             setEditorStatus('Langkah terakhir dibatalkan.');
         };
@@ -1147,6 +1331,7 @@
 
             if (resetHistory) {
                 state.history = [];
+                state.number = 1;
             }
 
             state.selected = null;
@@ -1164,11 +1349,14 @@
         image.src = url;
     }
 
-    function openEditor(blob) {
+    function openEditor(blob, baseOverride, updateUrl) {
         if (! state.editor) {
             return;
         }
 
+        state.sessionBase = baseOverride || null;
+        state.updateUrl = updateUrl || null;
+        syncReplaceOption();
         setTool('pen');
         setEditorImage(blob, true);
 
@@ -1176,6 +1364,43 @@
         document.body.style.overflow = 'hidden';
         window.focus();
         setEditorStatus('Crop atau tandai gambar. Klik Simpan Screenshot untuk mengunggah. Ctrl+V menempel gambar dari clipboard.');
+    }
+
+    function syncReplaceOption() {
+        if (state.replaceWrap) {
+            state.replaceWrap.hidden = ! state.updateUrl;
+        }
+
+        if (state.replaceInput) {
+            state.replaceInput.checked = false;
+        }
+    }
+
+    function openFromUrl(url, base, updateUrl) {
+        if (! state.editor) {
+            return;
+        }
+
+        setBusy(true);
+        setStatus('Membuka gambar…');
+
+        fetch(url, { credentials: 'same-origin' })
+            .then(function (response) {
+                if (! response.ok) {
+                    throw new Error('Gambar tidak bisa dibuka.');
+                }
+
+                return response.blob();
+            })
+            .then(function (blob) {
+                setBusy(false);
+                setStatus('');
+                openEditor(blob, base, updateUrl);
+            })
+            .catch(function (error) {
+                setBusy(false);
+                setStatus((error && error.message) || 'Gagal membuka gambar.', true);
+            });
     }
 
     function closeEditor() {
@@ -1189,6 +1414,10 @@
         state.cropDrag = null;
         state.drawing = null;
         state.history = [];
+        state.number = 1;
+        state.sessionBase = null;
+        state.updateUrl = null;
+        syncReplaceOption();
 
         if (state.canvas) {
             state.canvas.width = 1;
@@ -1202,6 +1431,39 @@
         setBusy(false);
     }
 
+    function exportScreenshot() {
+        var source = state.canvas;
+        var maxWidth = 1920;
+        var scale = source.width > maxWidth ? maxWidth / source.width : 1;
+        var exportCanvas = document.createElement('canvas');
+
+        exportCanvas.width = Math.max(1, Math.round(source.width * scale));
+        exportCanvas.height = Math.max(1, Math.round(source.height * scale));
+
+        var ctx = exportCanvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(source, 0, 0, exportCanvas.width, exportCanvas.height);
+
+        return new Promise(function (resolve) {
+            exportCanvas.toBlob(function (png) {
+                if (! png) {
+                    resolve(null);
+                    return;
+                }
+
+                if (png.size <= 2.5 * 1024 * 1024) {
+                    resolve({ blob: png, extension: 'png' });
+                    return;
+                }
+
+                exportCanvas.toBlob(function (jpeg) {
+                    resolve(jpeg ? { blob: jpeg, extension: 'jpg' } : { blob: png, extension: 'png' });
+                }, 'image/jpeg', 0.85);
+            }, 'image/png');
+        });
+    }
+
     function saveScreenshot() {
         if (hasSelection()) {
             applyCrop();
@@ -1211,10 +1473,10 @@
             state.saveBtn.disabled = true;
         }
 
-        setEditorStatus('Mengunggah screenshot…');
+        setEditorStatus('Menyiapkan file screenshot…');
 
-        state.canvas.toBlob(function (blob) {
-            if (! blob) {
+        exportScreenshot().then(function (result) {
+            if (! result || ! result.blob) {
                 if (state.saveBtn) {
                     state.saveBtn.disabled = false;
                 }
@@ -1223,17 +1485,38 @@
                 return;
             }
 
-            var file = new File([blob], fileBase() + '-screenshot-' + stamp() + '.png', { type: 'image/png' });
+            var file = new File([result.blob], fileBase() + '-screenshot-' + stamp() + '.' + result.extension, {
+                type: result.blob.type || 'image/png'
+            });
+
+            if (state.updateUrl && state.replaceInput && state.replaceInput.checked) {
+                setEditorStatus('Ukuran file ' + formatBytes(file.size) + '. Mengganti file asli…');
+
+                replaceFile(file).then(function () {
+                    setEditorStatus('File asli diganti (' + formatBytes(file.size) + '). Memuat ulang…');
+                    window.location.reload();
+                }).catch(function (error) {
+                    if (state.saveBtn) {
+                        state.saveBtn.disabled = false;
+                    }
+
+                    setEditorStatus(error.message || 'Gagal mengganti file asli.', true);
+                });
+
+                return;
+            }
 
             if (typeof state.config.onFile === 'function') {
                 state.config.onFile(file);
                 closeEditor();
-                setStatus('Screenshot ' + file.name + ' ditambahkan.');
+                setStatus('Screenshot ' + file.name + ' (' + formatBytes(file.size) + ') ditambahkan.');
                 return;
             }
 
+            setEditorStatus('Ukuran file ' + formatBytes(file.size) + '. Mengunggah…');
+
             uploadFile(file).then(function () {
-                setEditorStatus('Screenshot tersimpan. Memuat ulang…');
+                setEditorStatus('Screenshot ' + formatBytes(file.size) + ' tersimpan. Memuat ulang…');
                 window.location.reload();
             }).catch(function (error) {
                 if (state.saveBtn) {
@@ -1242,8 +1525,131 @@
 
                 setEditorStatus(error.message || 'Gagal mengunggah screenshot.', true);
             });
-        }, 'image/png');
+        });
     }
 
-    window.ScreenCapture = { init: init };
+    function shrinkVideo(blob, onProgress) {
+        return new Promise(function (resolve) {
+            if (typeof MediaRecorder === 'undefined') {
+                resolve(null);
+                return;
+            }
+
+            var url = URL.createObjectURL(blob);
+            var video = document.createElement('video');
+            video.src = url;
+            video.muted = true;
+            video.playsInline = true;
+
+            var settled = false;
+            var drawTimer = null;
+            var stream = null;
+
+            function finish(result) {
+                if (settled) {
+                    return;
+                }
+
+                settled = true;
+
+                if (drawTimer) {
+                    clearInterval(drawTimer);
+                }
+
+                if (stream) {
+                    stream.getTracks().forEach(function (track) { track.stop(); });
+                }
+
+                try {
+                    video.pause();
+                } catch (error) {
+                    // Ignore browser errors.
+                }
+
+                URL.revokeObjectURL(url);
+                resolve(result);
+            }
+
+            video.onloadedmetadata = function () {
+                try {
+                    var scale = Math.min(1, 1280 / video.videoWidth);
+                    var canvas = document.createElement('canvas');
+                    canvas.width = Math.max(2, Math.round(video.videoWidth * scale));
+                    canvas.height = Math.max(2, Math.round(video.videoHeight * scale));
+
+                    var ctx = canvas.getContext('2d');
+                    var mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8') ? 'video/webm;codecs=vp8' : 'video/webm';
+                    var chunks = [];
+
+                    stream = canvas.captureStream(25);
+
+                    var recorder = new MediaRecorder(stream, { mimeType: mimeType, videoBitsPerSecond: 800000 });
+
+                    recorder.ondataavailable = function (event) {
+                        if (event.data && event.data.size > 0) {
+                            chunks.push(event.data);
+                        }
+                    };
+
+                    recorder.onstop = function () {
+                        finish(new Blob(chunks, { type: mimeType }));
+                    };
+
+                    recorder.start(1000);
+
+                    drawTimer = setInterval(function () {
+                        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+                        if (typeof onProgress === 'function' && video.duration) {
+                            onProgress(Math.min(99, Math.round((video.currentTime / video.duration) * 100)));
+                        }
+                    }, 40);
+
+                    video.onended = function () {
+                        setTimeout(function () {
+                            if (recorder.state !== 'inactive') {
+                                recorder.stop();
+                            }
+                        }, 150);
+                    };
+
+                    setTimeout(function () {
+                        if (recorder.state !== 'inactive') {
+                            recorder.stop();
+                        }
+                    }, Math.max(5000, (video.duration || 30) * 1000 + 5000));
+
+                    video.play().catch(function () { finish(null); });
+                } catch (error) {
+                    finish(null);
+                }
+            };
+
+            video.onerror = function () { finish(null); };
+        });
+    }
+
+    function finishVideoUpload(blob, originalSize) {
+        if (! blob.size) {
+            setBusy(false);
+            setStatus('Rekaman kosong. Coba rekam lagi.', true);
+            return;
+        }
+
+        if (blob.size > maxVideoBytes()) {
+            setBusy(false);
+            setStatus('Rekaman ' + formatBytes(blob.size) + ' melebihi batas ' + Math.round(maxVideoBytes() / 1024 / 1024) + ' MB. Rekam lebih singkat lalu coba lagi.', true);
+            return;
+        }
+
+        var note = originalSize && blob.size < originalSize
+            ? ' (' + formatBytes(originalSize) + ' → ' + formatBytes(blob.size) + ')'
+            : ' (' + formatBytes(blob.size) + ')';
+
+        setStatus('Rekaman siap' + note + '. Mengunggah…');
+
+        deliverFile(new File([blob], fileBase() + '-recording-' + stamp() + '.webm', { type: blob.type || 'video/webm' }));
+    }
+
+    window.ScreenCapture = { init: init, openUrl: openFromUrl };
 })();

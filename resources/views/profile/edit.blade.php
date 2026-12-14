@@ -104,6 +104,36 @@
             @if ($user->hasTwoFactorEnabled())
                 <p class="small muted">Setiap login akan meminta kode dari aplikasi authenticator Anda. Nonaktifkan hanya jika perangkat authenticator hilang.</p>
 
+                @if (session('recovery_codes'))
+                    <div class="alert alert-info" style="margin-top:12px">
+                        <div>
+                            <strong>Simpan kode pemulihan ini sekarang.</strong>
+                            Kode hanya ditampilkan satu kali. Setiap kode bisa dipakai sekali jika aplikasi authenticator tidak bisa dibuka.
+                            <div class="meta-grid mt-3" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
+                                @foreach (session('recovery_codes') as $recoveryCode)
+                                    <div class="meta-item mono" style="letter-spacing:1px">{{ $recoveryCode }}</div>
+                                @endforeach
+                            </div>
+                        </div>
+                    </div>
+                @endif
+
+                <p class="small muted" style="margin-top:12px">
+                    Sisa kode pemulihan: <strong>{{ count($user->two_factor_recovery_codes ?? []) }}</strong>.
+                </p>
+
+                <form method="POST" action="{{ route('two-factor.recovery-codes') }}" class="evidence-upload" style="margin-top:8px">
+                    @csrf
+
+                    <div class="field" style="max-width:320px">
+                        <label for="recovery_password">Password untuk membuat kode baru</label>
+                        <input id="recovery_password" type="password" name="password" class="input @error('password') is-invalid @enderror" required autocomplete="current-password">
+                        @error('password')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <button type="submit" class="btn btn-secondary">Buat Ulang Kode Pemulihan</button>
+                </form>
+
                 <form method="POST" action="{{ route('two-factor.disable') }}" class="evidence-upload" style="margin-top:12px">
                     @csrf
                     @method('DELETE')

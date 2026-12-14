@@ -75,6 +75,54 @@ class UatFindingAttachmentController extends Controller
             ->with('status', $count.' lampiran bukti berhasil diunggah.');
     }
 
+    public function update(Request $request, UatFinding $finding, UatFindingAttachment $attachment): RedirectResponse|\Illuminate\Http\JsonResponse
+    {
+        $this->authorizeFinding($request, $finding);
+        $this->ensureBelongs($finding, $attachment);
+
+        $request->validate([
+            'file' => [
+                'required',
+                'file',
+                'max:5120',
+                'mimes:jpg,jpeg,png,webp,gif',
+                function ($attribute, $value, $fail) {
+                    if ($value->getSize() > 5120 * 1024) {
+                        $fail('Ukuran gambar bukti maksimal 5 MB.');
+                    }
+                },
+            ],
+        ], [
+            'file.required' => 'File hasil edit tidak ditemukan.',
+            'file.mimes' => 'Hasil edit harus berupa gambar (JPG, PNG, WEBP, atau GIF).',
+        ]);
+
+        $file = $request->file('file');
+        $oldPath = $attachment->path;
+        $oldName = $attachment->original_name;
+        $path = $file->store('finding-attachments/'.$finding->id, 'local');
+
+        $attachment->update([
+            'path' => $path,
+            'original_name' => $file->getClientOriginalName(),
+            'mime_type' => $file->getClientMimeType(),
+            'size' => $file->getSize(),
+        ]);
+
+        Storage::disk('local')->delete($oldPath);
+
+        UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_ATTACHMENT_ADDED, [
+            'Lampiran' => ['old' => $oldName, 'new' => $file->getClientOriginalName()],
+        ], $request->user());
+
+        if ($request->wantsJson()) {
+            return response()->json(['ok' => true]);
+        }
+
+        return redirect()->route('findings.show', $finding)
+            ->with('status', 'Lampiran bukti berhasil diganti.');
+    }
+
     public function download(UatFinding $finding, UatFindingAttachment $attachment)
     {
         $this->authorizeFinding(request(), $finding);

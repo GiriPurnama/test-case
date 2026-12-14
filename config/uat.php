@@ -27,6 +27,16 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Webhook Temuan
+    |--------------------------------------------------------------------------
+    | URL tujuan notifikasi saat temuan dibuat atau berubah. Kosongkan untuk
+    | memakai webhook_url yang sama dengan test case.
+    */
+
+    'finding_webhook_url' => env('UAT_FINDING_WEBHOOK_URL', ''),
+
+    /*
+    |--------------------------------------------------------------------------
     | Issue Tracker
     |--------------------------------------------------------------------------
     |
@@ -134,6 +144,14 @@ return [
     | 0 = tanpa batas. Bila diisi, unggahan yang melebihi kuota ditolak.
     */
     'attachment_quota_mb' => (int) env('UAT_ATTACHMENT_QUOTA_MB', 0),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Kuota Evidence per Test Case (MB)
+    |--------------------------------------------------------------------------
+    | 0 = tanpa batas. Bila diisi, unggahan yang melebihi kuota ditolak.
+    */
+    'evidence_quota_mb' => (int) env('UAT_EVIDENCE_QUOTA_MB', 0),
 
     'project_storage_quota_mb' => (int) env('UAT_PROJECT_STORAGE_QUOTA_MB', 0),
 

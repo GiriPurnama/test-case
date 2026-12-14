@@ -30,6 +30,7 @@ class User extends Authenticatable
         'must_change_password',
         'two_factor_secret',
         'two_factor_confirmed_at',
+        'two_factor_recovery_codes',
         'notification_preferences',
     ];
 
@@ -54,6 +55,7 @@ class User extends Authenticatable
             'notification_preferences' => 'array',
             'two_factor_secret' => 'encrypted',
             'two_factor_confirmed_at' => 'datetime',
+            'two_factor_recovery_codes' => 'encrypted:array',
         ];
     }
 

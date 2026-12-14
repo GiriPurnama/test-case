@@ -4,7 +4,7 @@
 
 @section('content')
     <h1>Verifikasi dua faktor</h1>
-    <p class="sub">Masukkan kode 6 digit dari aplikasi authenticator Anda untuk melanjutkan.</p>
+    <p class="sub">Masukkan kode 6 digit dari aplikasi authenticator Anda. Jika ponsel hilang, masukkan kode pemulihan.</p>
 
     @if ($errors->any())
         <div class="alert alert-error">
@@ -18,7 +18,7 @@
 
         <div class="field">
             <label for="code">Kode Autentikasi</label>
-            <input id="code" type="text" name="code" class="input @error('code') is-invalid @enderror" inputmode="numeric" maxlength="6" placeholder="123456" required autofocus autocomplete="one-time-code" value="{{ old('code') }}">
+            <input id="code" type="text" name="code" class="input @error('code') is-invalid @enderror" inputmode="text" maxlength="12" placeholder="123456 atau ABCD-EFGH" required autofocus autocomplete="one-time-code" value="{{ old('code') }}">
             @error('code')<div class="error-text">{{ $message }}</div>@enderror
         </div>
 
@@ -26,7 +26,7 @@
     </form>
 
     <div class="auth-note">
-        Kehilangan akses ke authenticator? Hubungi administrator untuk menonaktifkan 2FA.
+        Kehilangan akses ke authenticator? Pakai salah satu kode pemulihan Anda. Setiap kode hanya berlaku sekali.
         <br><a href="{{ route('login') }}">Kembali ke halaman login</a>
     </div>
 @endsection

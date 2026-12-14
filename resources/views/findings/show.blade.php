@@ -104,14 +104,62 @@
         </div>
     </div>
 
+    @if ($finding->testCase)
+        <div class="card mt-3">
+            <div class="card-header">
+                <div>
+                    <h2>Uji Ulang</h2>
+                    <p>Catat hasil uji ulang pada test case {{ $finding->testCase->test_id ?: '#'.$finding->testCase->id }}. Hasil Passed menutup temuan ini otomatis.</p>
+                </div>
+            </div>
+            <div class="card-body">
+                @error('retest')<div class="error-text" style="margin-bottom:8px">{{ $message }}</div>@enderror
+
+                <form method="POST" action="{{ route('findings.retest', $finding) }}" class="evidence-upload">
+                    @csrf
+
+                    <div class="field">
+                        <label for="retest_result">Hasil</label>
+                        <select id="retest_result" name="result" class="input" required>
+                            @foreach (\App\Models\TestCase::RESULTS as $result)
+                                <option value="{{ $result }}">{{ $result }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="field">
+                        <label for="retest_date">Tanggal Uji</label>
+                        <input id="retest_date" type="date" name="test_date" class="input" value="{{ now()->toDateString() }}">
+                    </div>
+
+                    <div class="field" style="flex:1">
+                        <label for="retest_notes">Catatan</label>
+                        <input id="retest_notes" type="text" name="notes" class="input" maxlength="2000" placeholder="Catatan hasil uji ulang (opsional)">
+                    </div>
+
+                    <button type="submit" class="btn btn-primary">Catat Uji Ulang</button>
+                </form>
+            </div>
+        </div>
+    @endif
+
     <div class="card mt-3">
         <div class="card-header">
             <div>
                 <h2>Lampiran Bukti</h2>
                 <p>{{ $finding->attachments->count() }} file. Maksimal 10 file per unggahan. Gambar 5 MB, rekaman layar 35 MB per file.</p>
             </div>
+            <div class="flex" style="gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-primary btn-sm" id="captureScreenshotBtn">Screenshot Layar</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="captureRecordBtn">
+                    <span id="captureRecordLabel">Rekam Layar</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="capturePasteBtn">Tempel (Ctrl+V)</button>
+            </div>
         </div>
         <div class="card-body">
+            <p class="small muted" id="captureStatus" role="status" aria-live="polite"></p>
+
             <form method="POST" action="{{ route('findings.attachments.store', $finding) }}" enctype="multipart/form-data" class="evidence-upload">
                 @csrf
                 <div class="field" style="flex:1">
@@ -143,7 +191,12 @@
                             @foreach ($finding->attachments as $attachment)
                                 <tr>
                                     <td>
-                                        <div class="cell-title">{{ $attachment->original_name }}</div>
+                                        <div class="cell-title">
+                                            {{ $attachment->original_name }}
+                                            @if (\Illuminate\Support\Str::contains($attachment->original_name, '-edited'))
+                                                <span class="badge badge-neutral" title="Gambar hasil suntingan">Hasil edit</span>
+                                            @endif
+                                        </div>
                                         <div class="cell-sub">{{ strtoupper($attachment->extension() ?: 'FILE') }}</div>
                                     </td>
                                     <td class="cell-muted">{{ $attachment->humanSize() }}</td>
@@ -153,6 +206,13 @@
                                     </td>
                                     <td>
                                         <div class="actions">
+                                            @if ($attachment->isImage())
+                                                <button type="button" class="btn btn-secondary btn-sm"
+                                                    data-edit-capture
+                                                    data-capture-url="{{ route('findings.attachments.preview', [$finding, $attachment]) }}"
+                                                    data-capture-update="{{ route('findings.attachments.update', [$finding, $attachment]) }}"
+                                                    data-capture-name="{{ \Illuminate\Support\Str::slug(pathinfo($attachment->original_name, PATHINFO_FILENAME)) }}-edited">Edit</button>
+                                            @endif
                                             @if ($attachment->isImage() || $attachment->isPdf() || $attachment->isVideo())
                                                 <a href="{{ route('findings.attachments.preview', [$finding, $attachment]) }}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">Pratinjau</a>
                                             @endif
@@ -280,7 +340,40 @@
             @endforelse
         </div>
     </div>
+
+    @include('partials.screen-capture-editor')
 @endsection
+
+@push('scripts')
+    <script src="{{ asset('js/screen-capture.js') }}"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (! window.ScreenCapture) {
+                return;
+            }
+
+            ScreenCapture.init({
+                nameBase: @json(\Illuminate\Support\Str::slug($finding->title ?: 'finding-'.$finding->id, '-')),
+                uploadUrl: @json(route('findings.attachments.store', $finding)),
+                statusId: 'captureStatus',
+                screenshotButtonId: 'captureScreenshotBtn',
+                recordButtonId: 'captureRecordBtn',
+                recordLabelId: 'captureRecordLabel',
+                pasteButtonId: 'capturePasteBtn'
+            });
+
+            document.querySelectorAll('[data-edit-capture]').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    ScreenCapture.openUrl(
+                        button.getAttribute('data-capture-url'),
+                        button.getAttribute('data-capture-name'),
+                        button.getAttribute('data-capture-update')
+                    );
+                });
+            });
+        });
+    </script>
+@endpush
 
 @push('styles')
     <style>

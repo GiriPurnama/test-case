@@ -567,7 +567,9 @@ table.data tbody tr:last-child td { border-bottom: none; }
 .capture-file-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .capture-file-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #f8fafc; }
 .capture-file-item .cell-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.capture-editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.capture-editor-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.capture-replace { margin-right: auto; }
+.capture-replace[hidden] { display: none; }
 
 @media (max-width: 640px) {
     .capture-editor-dialog { padding: 12px; }

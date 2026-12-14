@@ -12,7 +12,10 @@
                 <button type="button" class="btn btn-secondary btn-sm" data-capture-tool="rect">Kotak</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-capture-tool="ellipse">Lingkaran</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-capture-tool="arrow">Panah</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-capture-tool="number">Nomor</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-capture-tool="text">Teks</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-capture-tool="blur">Blur</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-capture-tool="spotlight">Sorot</button>
                 <button type="button" class="btn btn-secondary btn-sm" data-capture-tool="crop">Crop</button>
             </div>
             <label class="capture-tool">Warna <input type="color" id="capturePenColor" value="#e11d48"></label>
@@ -23,7 +26,7 @@
             <button type="button" class="btn btn-secondary btn-sm" id="captureUndoBtn">Undo</button>
             <button type="button" class="btn btn-secondary btn-sm" id="captureApplyCropBtn">Terapkan Crop</button>
             <button type="button" class="btn btn-secondary btn-sm" id="captureClearCropBtn">Batal Crop</button>
-            <span class="small muted">Tip: Ctrl+V menempel gambar dari clipboard.</span>
+            <span class="small muted">Ctrl+V tempel gambar. Pintasan: P, N, R, C, Ctrl+Z.</span>
         </div>
 
         <div class="capture-stage" id="captureStage">
@@ -41,6 +44,9 @@
         <p class="capture-editor-status" id="captureEditorStatus"></p>
 
         <div class="capture-editor-actions">
+            <label class="capture-tool capture-replace" id="captureReplaceWrap" hidden>
+                <input type="checkbox" id="captureReplaceOriginal"> Ganti file asli
+            </label>
             <button type="button" class="btn btn-secondary" id="captureCancelBtn">Batal</button>
             <button type="button" class="btn btn-primary" id="captureSaveBtn">Simpan Screenshot</button>
         </div>
