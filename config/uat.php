@@ -72,6 +72,23 @@ return [
         'kritis' => (int) env('UAT_SLA_KRITIS', 1),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | SLA Prioritas Issue
+    |--------------------------------------------------------------------------
+    |
+    | Batas timeline (hari) otomatis berdasarkan prioritas issue saat dibuat.
+    | Dipakai bila kolom target penyelesaian dikosongkan.
+    |
+    */
+
+    'priority_sla_days' => [
+        'low' => (int) env('UAT_SLA_PRIORITY_LOW', 14),
+        'medium' => (int) env('UAT_SLA_PRIORITY_MEDIUM', 7),
+        'high' => (int) env('UAT_SLA_PRIORITY_HIGH', 3),
+        'blocker' => (int) env('UAT_SLA_PRIORITY_BLOCKER', 1),
+    ],
+
     'escalate_after_days' => (int) env('UAT_ESCALATE_AFTER_DAYS', 2),
 
     /*

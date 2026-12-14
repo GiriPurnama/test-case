@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\UatFinding;
-use App\Models\UatFindingAudit;
+use App\Support\FindingWorkflow;
 use App\Support\UatFindingAuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,20 +35,26 @@ class UatFindingBulkController extends Controller
         }
 
         if (($updates['status'] ?? null) !== null) {
-            $updates['closed_at'] = in_array($updates['status'], ['selesai', 'ditutup'], true) ? now() : null;
+            $updates['closed_at'] = in_array($updates['status'], UatFinding::CLOSED_STATUSES, true) ? now() : null;
+            $updates['ready_at'] = $updates['status'] === 'siap_uji' ? now() : null;
         }
 
         $updates['updated_by'] = $request->user()->id;
 
         $findings = UatFinding::query()
+            ->visibleTo($request->user())
             ->whereIn('id', $data['ids'])
-            ->where(function ($query) use ($request) {
-                $query->whereNull('test_project_id')
-                    ->orWhereHas('project', fn ($project) => $project->visibleTo($request->user()));
-            })
             ->get();
 
+        $skipped = 0;
+
         foreach ($findings as $finding) {
+            if (isset($updates['status']) && ! FindingWorkflow::canTransition($request->user(), $finding, $updates['status'])) {
+                $skipped++;
+
+                continue;
+            }
+
             $changes = UatFindingAuditLogger::diff($finding, $updates);
             $finding->update($updates);
 
@@ -57,8 +63,13 @@ class UatFindingBulkController extends Controller
             }
         }
 
-        return redirect()->route('findings.index')
-            ->with('status', $findings->count().' temuan berhasil diperbarui.');
+        $message = $findings->count() - $skipped.' temuan berhasil diperbarui.';
+
+        if ($skipped > 0) {
+            $message .= ' '.$skipped.' temuan dilewati karena perubahan status tidak diizinkan.';
+        }
+
+        return redirect()->route('findings.index')->with('status', $message);
     }
 
     public function destroy(Request $request): RedirectResponse
@@ -69,11 +80,8 @@ class UatFindingBulkController extends Controller
         ]);
 
         $findings = UatFinding::query()
+            ->visibleTo($request->user())
             ->whereIn('id', $data['ids'])
-            ->where(function ($query) use ($request) {
-                $query->whereNull('test_project_id')
-                    ->orWhereHas('project', fn ($project) => $project->visibleTo($request->user()));
-            })
             ->get();
 
         foreach ($findings as $finding) {

@@ -1,0 +1,438 @@
+@extends('layouts.app')
+
+@section('title', 'Gantt '.$project->name)
+@section('subtitle', 'Status proses, timeline, dan mandays proyek step by step')
+
+@section('content')
+    <div class="page-head">
+        <div>
+            <h2>Gantt Chart · {{ $project->name }}</h2>
+            <p>
+                {{ $stats['phases'] }} fase · {{ number_format($stats['phase_mandays'], 1, ',', '.') }} mandays fase ·
+                {{ $stats['issues'] }} issue ({{ $stats['open_issues'] }} terbuka) ·
+                {{ number_format($stats['issue_mandays'], 1, ',', '.') }} mandays issue
+            </p>
+        </div>
+        <div class="page-actions">
+            <a href="{{ route('projects.index') }}" class="btn btn-secondary">Daftar Proyek</a>
+            <a href="{{ route('projects.edit', $project) }}" class="btn btn-secondary">Edit Proyek</a>
+            <a href="{{ route('findings.index', ['project_id' => $project->id]) }}" class="btn btn-secondary">Daftar Temuan</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body">
+            <div class="filter-grid">
+                <div class="field col-3">
+                    <div class="label">Total Fase</div>
+                    <div class="value"><strong>{{ $stats['phases'] }}</strong></div>
+                </div>
+                <div class="field col-3">
+                    <div class="label">Fase Selesai</div>
+                    <div class="value"><strong>{{ $stats['completed_phases'] }}</strong> ({{ $stats['progress'] }}%)</div>
+                </div>
+                <div class="field col-3">
+                    <div class="label">Mandays Fase</div>
+                    <div class="value"><strong>{{ number_format($stats['phase_mandays'], 1, ',', '.') }}</strong> md</div>
+                </div>
+                <div class="field col-3">
+                    <div class="label">Mandays Issue</div>
+                    <div class="value"><strong>{{ number_format($stats['issue_mandays'], 1, ',', '.') }}</strong> md</div>
+                </div>
+            </div>
+
+            <div class="progress-track mt-3">
+                <div class="progress-bar" style="width: {{ $stats['progress'] }}%"></div>
+            </div>
+            <div class="small muted mt-2">Perkiraan total durasi: {{ $timeline->totalDays }} hari ({{ $timeline->start->format('d/m/Y') }} - {{ $timeline->end->format('d/m/Y') }}).</div>
+        </div>
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-header">
+            <div>
+                <h2>Gantt Chart</h2>
+                <p>Bar batang menampilkan rentang waktu tiap fase dan issue. Semakin ke kanan berarti semakin akhir.</p>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="gantt">
+                <div class="gantt-head">
+                    <div class="gantt-label gantt-label-head">Item</div>
+                    <div class="gantt-track gantt-track-head">
+                        @foreach ($timeline->months() as $month)
+                            <div class="gantt-month" style="width: {{ $month['width'] }}%">{{ $month['label'] }}</div>
+                        @endforeach
+                    </div>
+                </div>
+
+                <div class="gantt-body">
+                    @foreach ($phaseRows as $row)
+                        <div class="gantt-row">
+                            <div class="gantt-label">
+                                <div class="cell-title">{{ $row['phase']->name }}</div>
+                                <div class="cell-sub">
+                                    {{ $row['label'] }} · {{ number_format($row['phase']->mandays, 1, ',', '.') }} md · {{ $row['phase']->statusLabel() }}
+                                </div>
+                            </div>
+                            <div class="gantt-track">
+                                <div class="gantt-bar gantt-bar-phase phase-{{ $row['phase']->status }}"
+                                    style="left: {{ $row['left'] }}%; width: {{ $row['width'] }}%"
+                                    title="{{ $row['phase']->name }} · {{ $row['label'] }} · {{ number_format($row['phase']->mandays, 1, ',', '.') }} mandays">
+                                    <span>{{ number_format($row['phase']->mandays, 1, ',', '.') }} md</span>
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
+
+                    @foreach ($issueRows as $row)
+                        <div class="gantt-row">
+                            <div class="gantt-label">
+                                <div class="cell-title">
+                                    <a href="{{ route('findings.show', $row['finding']) }}">{{ $row['finding']->title }}</a>
+                                </div>
+                                <div class="cell-sub">
+                                    {{ $row['finding']->priorityLabel() }} · {{ $row['finding']->statusLabel() }} ·
+                                    {{ $row['finding']->assignee?->name ?? 'Tanpa PIC' }}
+                                    @if ($row['finding']->estimated_mandays)
+                                        · {{ number_format($row['finding']->estimated_mandays, 1, ',', '.') }} md
+                                    @endif
+                                </div>
+                            </div>
+                            <div class="gantt-track">
+                                <div class="gantt-bar gantt-bar-issue priority-{{ $row['finding']->priority }} status-{{ $row['finding']->status }}"
+                                    style="left: {{ $row['left'] }}%; width: {{ $row['width'] }}%"
+                                    title="{{ $row['label'] }} · {{ $row['finding']->statusLabel() }} · {{ $row['finding']->priorityLabel() }}">
+                                    <span>{{ $row['label'] }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
+
+                    @if ($phaseRows->isEmpty() && $issueRows->isEmpty())
+                        <div class="empty">
+                            <h3>Belum ada timeline</h3>
+                            <p>Tambahkan fase proyek atau issue agar Gantt chart dapat ditampilkan.</p>
+                        </div>
+                    @endif
+                </div>
+            </div>
+
+            <div class="legend">
+                <span class="legend-item"><i class="legend-dot phase-belum_mulai"></i> Belum Mulai</span>
+                <span class="legend-item"><i class="legend-dot phase-berjalan"></i> Berjalan</span>
+                <span class="legend-item"><i class="legend-dot phase-selesai"></i> Selesai</span>
+                <span class="legend-item"><i class="legend-dot phase-tertunda"></i> Tertunda</span>
+                <span class="legend-item"><i class="legend-dot priority-blocker"></i> Bloker</span>
+                <span class="legend-item"><i class="legend-dot priority-high"></i> High</span>
+                <span class="legend-item"><i class="legend-dot priority-medium"></i> Medium</span>
+                <span class="legend-item"><i class="legend-dot priority-low"></i> Low</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-header">
+            <div>
+                <h2>Fase Proyek</h2>
+                <p>Timeline step by step beserta alokasi mandays tiap fase.</p>
+            </div>
+        </div>
+        <div class="card-body">
+            @if ($canManage)
+                <form method="POST" action="{{ route('projects.phases.store', $project) }}" class="filter-grid">
+                    @csrf
+                    <div class="field col-3">
+                        <label for="phase_name">Nama Fase</label>
+                        <input id="phase_name" type="text" name="name" class="input @error('name') is-invalid @enderror" required placeholder="Contoh: Development Modul Login">
+                        @error('name')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="field col-2">
+                        <label for="phase_start">Mulai</label>
+                        <input id="phase_start" type="date" name="start_date" class="input @error('start_date') is-invalid @enderror" required>
+                        @error('start_date')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="field col-2">
+                        <label for="phase_end">Selesai</label>
+                        <input id="phase_end" type="date" name="end_date" class="input @error('end_date') is-invalid @enderror" required>
+                        @error('end_date')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="field col-2">
+                        <label for="phase_mandays">Mandays</label>
+                        <input id="phase_mandays" type="number" step="0.5" min="0" name="mandays" value="0" class="input @error('mandays') is-invalid @enderror">
+                        @error('mandays')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="field col-3">
+                        <label for="phase_status">Status</label>
+                        <select id="phase_status" name="status" class="select">
+                            @foreach (\App\Models\ProjectPhase::STATUSES as $value => $label)
+                                <option value="{{ $value }}">{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-12">
+                        <button type="submit" class="btn btn-primary">Tambah Fase</button>
+                    </div>
+                </form>
+
+                <div class="divider"></div>
+            @endif
+
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Fase</th>
+                            <th>Mulai</th>
+                            <th>Selesai</th>
+                            <th>Durasi</th>
+                            <th>Mandays</th>
+                            <th>Status</th>
+                            @if ($canManage)
+                                <th style="width:150px"></th>
+                            @endif
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($phaseRows as $row)
+                            <tr>
+                                <td>
+                                    <div class="cell-title">{{ $row['phase']->name }}</div>
+                                    @if ($row['phase']->notes)
+                                        <div class="cell-sub">{{ $row['phase']->notes }}</div>
+                                    @endif
+                                </td>
+                                <td class="cell-muted nowrap">{{ $row['phase']->start_date->format('d/m/Y') }}</td>
+                                <td class="cell-muted nowrap">{{ $row['phase']->end_date->format('d/m/Y') }}</td>
+                                <td class="cell-muted">{{ $row['phase']->durationInDays() }} hari</td>
+                                <td class="cell-muted">{{ number_format($row['phase']->mandays, 1, ',', '.') }}</td>
+                                <td>
+                                    <span class="badge {{ $row['phase']->status === 'selesai' ? 'badge-passed' : ($row['phase']->status === 'tertunda' ? 'badge-failed' : 'badge-neutral') }}">
+                                        {{ $row['phase']->statusLabel() }}
+                                    </span>
+                                    @if ($row['phase']->isOverdue())
+                                        <span class="badge badge-failed">Terlambat</span>
+                                    @endif
+                                </td>
+                                @if ($canManage)
+                                    @php
+                                        $phaseData = [
+                                            'id' => $row['phase']->id,
+                                            'name' => $row['phase']->name,
+                                            'start_date' => $row['phase']->start_date->format('Y-m-d'),
+                                            'end_date' => $row['phase']->end_date->format('Y-m-d'),
+                                            'mandays' => $row['phase']->mandays,
+                                            'status' => $row['phase']->status,
+                                            'notes' => $row['phase']->notes,
+                                        ];
+                                    @endphp
+                                    <td>
+                                        <div class="actions">
+                                            <button type="button" class="btn btn-secondary btn-sm" data-phase-edit="{{ json_encode($phaseData) }}">Edit</button>
+                                            <form method="POST" action="{{ route('projects.phases.destroy', [$project, $row['phase']]) }}" data-confirm="Hapus fase {{ $row['phase']->name }}?">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                @endif
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="{{ $canManage ? 7 : 6 }}">
+                                    <div class="empty">
+                                        <h3>Belum ada fase</h3>
+                                        <p>Tambahkan fase proyek untuk membentuk timeline Gantt chart.</p>
+                                    </div>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-header">
+            <div>
+                <h2>Issue pada Proyek Ini</h2>
+                <p>Urutan berdasarkan prioritas, estimasi waktu pengerjaan, dan deadline.</p>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Issue</th>
+                            <th>Prioritas</th>
+                            <th>Status</th>
+                            <th>PIC</th>
+                            <th>Target</th>
+                            <th>Mandays</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($issueRows as $row)
+                            <tr>
+                                <td>
+                                    <a href="{{ route('findings.show', $row['finding']) }}" class="cell-title">{{ $row['finding']->title }}</a>
+                                    <div class="cell-sub">{{ $row['finding']->testCase?->test_id ?: 'Tanpa test case' }}</div>
+                                </td>
+                                <td><span class="badge badge-{{ $row['finding']->priority === 'blocker' ? 'failed' : ($row['finding']->priority === 'high' ? 'blocked' : 'neutral') }}">{{ $row['finding']->priorityLabel() }}</span></td>
+                                <td><span class="badge {{ $row['finding']->isClosed() ? 'badge-passed' : 'badge-neutral' }}">{{ $row['finding']->statusLabel() }}</span></td>
+                                <td class="cell-muted">{{ $row['finding']->assignee?->name ?? '—' }}</td>
+                                <td class="cell-muted nowrap">{{ $row['finding']->due_date?->format('d/m/Y') ?? '—' }}</td>
+                                <td class="cell-muted">{{ $row['finding']->estimated_mandays ? number_format($row['finding']->estimated_mandays, 1, ',', '.') : '—' }}</td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="6">
+                                    <div class="empty">
+                                        <h3>Belum ada issue</h3>
+                                        <p>Belum ada temuan yang tercatat pada proyek ini.</p>
+                                    </div>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    @if ($canManage)
+        <div class="card mt-3" id="phaseEditCard" style="display:none">
+            <div class="card-header">
+                <div>
+                    <h2>Edit Fase</h2>
+                    <p>Perbarui detail fase timeline proyek.</p>
+                </div>
+            </div>
+            <div class="card-body">
+                <form method="POST" action="" id="phaseEditForm">
+                    @csrf
+                    @method('PUT')
+                    <div class="filter-grid">
+                        <div class="field col-3">
+                            <label for="edit_phase_name">Nama Fase</label>
+                            <input id="edit_phase_name" type="text" name="name" class="input" required>
+                        </div>
+                        <div class="field col-2">
+                            <label for="edit_phase_start">Mulai</label>
+                            <input id="edit_phase_start" type="date" name="start_date" class="input" required>
+                        </div>
+                        <div class="field col-2">
+                            <label for="edit_phase_end">Selesai</label>
+                            <input id="edit_phase_end" type="date" name="end_date" class="input" required>
+                        </div>
+                        <div class="field col-2">
+                            <label for="edit_phase_mandays">Mandays</label>
+                            <input id="edit_phase_mandays" type="number" step="0.5" min="0" name="mandays" class="input" value="0">
+                        </div>
+                        <div class="field col-3">
+                            <label for="edit_phase_status">Status</label>
+                            <select id="edit_phase_status" name="status" class="select">
+                                @foreach (\App\Models\ProjectPhase::STATUSES as $value => $label)
+                                    <option value="{{ $value }}">{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="field col-12">
+                            <label for="edit_phase_notes">Catatan</label>
+                            <input id="edit_phase_notes" type="text" name="notes" class="input" maxlength="2000">
+                        </div>
+                        <div class="field col-12">
+                            <div class="flex" style="gap:8px">
+                                <button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+                                <button type="button" class="btn btn-secondary" id="phaseEditCancel">Batal</button>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    @endif
+@endsection
+
+@push('styles')
+    <style>
+        .gantt { border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+        .gantt-head { display: flex; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
+        .gantt-body { max-height: 520px; overflow-y: auto; }
+        .gantt-row { display: flex; border-bottom: 1px solid #f1f5f9; min-height: 54px; }
+        .gantt-label { width: 300px; flex: 0 0 300px; padding: 8px 12px; border-right: 1px solid #e2e8f0; }
+        .gantt-label-head { font-weight: 600; font-size: 12px; color: #475569; text-transform: uppercase; }
+        .gantt-track { position: relative; flex: 1; min-height: 54px; background-image: linear-gradient(to right, #f1f5f9 1px, transparent 1px); background-size: 8.333% 100%; }
+        .gantt-track-head { display: flex; align-items: center; min-height: 38px; }
+        .gantt-month { font-size: 11px; color: #475569; border-left: 1px solid #e2e8f0; padding: 4px 6px; }
+        .gantt-bar { position: absolute; top: 14px; height: 26px; border-radius: 6px; color: #fff; font-size: 10px; line-height: 26px; padding: 0 8px; overflow: hidden; white-space: nowrap; box-shadow: 0 1px 2px rgba(15, 23, 42, .18); }
+        .gantt-bar-phase { background: #1e3a5f; }
+        .gantt-bar-phase.phase-belum_mulai { background: #94a3b8; }
+        .gantt-bar-phase.phase-berjalan { background: #1d4ed8; }
+        .gantt-bar-phase.phase-selesai { background: #15803d; }
+        .gantt-bar-phase.phase-tertunda { background: #b91c1c; }
+        .gantt-bar-issue.priority-low { background: #64748b; }
+        .gantt-bar-issue.priority-medium { background: #0f766e; }
+        .gantt-bar-issue.priority-high { background: #c2410c; }
+        .gantt-bar-issue.priority-blocker { background: #991b1b; }
+        .gantt-bar-issue.status-siap_uji { outline: 2px solid #1d4ed8; }
+        .gantt-bar-issue.status-selesai, .gantt-bar-issue.status-ditutup { opacity: .65; }
+        .legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 12px; font-size: 12px; color: #475569; }
+        .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+        .legend-dot { width: 12px; height: 12px; border-radius: 3px; display: inline-block; background: #94a3b8; }
+        .legend-dot.phase-belum_mulai { background: #94a3b8; }
+        .legend-dot.phase-berjalan { background: #1d4ed8; }
+        .legend-dot.phase-selesai { background: #15803d; }
+        .legend-dot.phase-tertunda { background: #b91c1c; }
+        .legend-dot.priority-low { background: #64748b; }
+        .legend-dot.priority-medium { background: #0f766e; }
+        .legend-dot.priority-high { background: #c2410c; }
+        .legend-dot.priority-blocker { background: #991b1b; }
+        .progress-track { height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+        .progress-bar { height: 100%; background: #15803d; }
+        @media (max-width: 900px) {
+            .gantt-label { width: 180px; flex-basis: 180px; }
+        }
+    </style>
+@endpush
+
+@push('scripts')
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            var card = document.getElementById('phaseEditCard');
+            var form = document.getElementById('phaseEditForm');
+
+            if (! card || ! form) {
+                return;
+            }
+
+            document.querySelectorAll('[data-phase-edit]').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    var data = JSON.parse(button.getAttribute('data-phase-edit'));
+
+                    form.action = '{{ route('projects.phases.update', [$project, ':phase']) }}'.replace(':phase', data.id);
+                    form.querySelector('#edit_phase_name').value = data.name || '';
+                    form.querySelector('#edit_phase_start').value = data.start_date || '';
+                    form.querySelector('#edit_phase_end').value = data.end_date || '';
+                    form.querySelector('#edit_phase_mandays').value = data.mandays || 0;
+                    form.querySelector('#edit_phase_status').value = data.status || 'belum_mulai';
+                    form.querySelector('#edit_phase_notes').value = data.notes || '';
+
+                    card.style.display = '';
+                    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                });
+            });
+
+            var cancel = document.getElementById('phaseEditCancel');
+
+            if (cancel) {
+                cancel.addEventListener('click', function () {
+                    card.style.display = 'none';
+                });
+            }
+        });
+    </script>
+@endpush

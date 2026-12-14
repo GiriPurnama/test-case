@@ -25,7 +25,7 @@ class RegisterUserController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'string', 'email', 'max:150', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
-            'role' => ['nullable', Rule::in([User::ROLE_ADMIN, User::ROLE_TESTER])],
+            'role' => ['nullable', Rule::in(User::ROLES)],
         ]);
 
         // Hanya administrator yang boleh membuat akun administrator lain.

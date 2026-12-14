@@ -23,6 +23,7 @@ class UatFindingAnalyticsController extends Controller
         ];
 
         $base = UatFinding::query()
+            ->visibleTo($request->user())
             ->when($filters['project_id'], fn ($q, $id) => $q->where('test_project_id', $id))
             ->when($filters['module'], fn ($q, $module) => $q->whereHas('testCase', fn ($t) => $t->where('module', $module)))
             ->when($filters['from'], fn ($q, $from) => $q->whereDate('created_at', '>=', $from))

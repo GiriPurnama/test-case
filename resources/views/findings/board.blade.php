@@ -101,14 +101,17 @@
 
                 <div class="kanban-body">
                     @foreach ($findings->where('status', $value) as $finding)
-                        <div class="kanban-card" draggable="true" data-id="{{ $finding->id }}" data-url="{{ route('findings.status', $finding) }}">
+                        <div class="kanban-card" draggable="true" data-id="{{ $finding->id }}" data-url="{{ route('findings.status', $finding) }}" data-allowed="{{ implode(',', $allowedStatuses[$finding->id] ?? []) }}">
                             <div class="flex-between" style="gap:8px">
                                 <a href="{{ route('findings.show', $finding) }}" class="cell-title" style="text-decoration:none">{{ $finding->title }}</a>
-                                <span class="badge {{ $finding->severity === 'kritis' ? 'badge-failed' : ($finding->severity === 'tinggi' ? 'badge-blocked' : 'badge-neutral') }}">{{ $finding->severityLabel() }}</span>
+                                <span class="badge {{ $finding->priority === 'blocker' ? 'badge-failed' : ($finding->priority === 'high' ? 'badge-blocked' : 'badge-neutral') }}">{{ $finding->priorityLabel() }}</span>
                             </div>
                             <div class="cell-sub">{{ $finding->testCase?->test_id }} · {{ $finding->testCase?->module ?: 'Tanpa Modul' }}</div>
                             <div class="kanban-meta">
                                 <span>{{ $finding->assignee?->name ?? 'Tanpa PIC' }}</span>
+                                @if ($finding->estimated_mandays)
+                                    <span>{{ number_format($finding->estimated_mandays, 1, ',', '.') }} md</span>
+                                @endif
                                 @if ($finding->due_date)
                                     <span class="{{ $finding->isOpen() && $finding->due_date->isPast() ? 'text-danger' : '' }}">{{ $finding->due_date->format('d/m/Y') }}</span>
                                 @endif
@@ -127,7 +130,7 @@
 
 @push('styles')
     <style>
-        .kanban { display: grid; grid-template-columns: repeat(4, minmax(240px, 1fr)); gap: 14px; align-items: start; overflow-x: auto; }
+        .kanban { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)); gap: 14px; align-items: start; overflow-x: auto; }
         .kanban-column { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; min-height: 200px; }
         .kanban-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-bottom: 1px solid #e2e8f0; }
         .kanban-body { padding: 10px; display: flex; flex-direction: column; gap: 10px; min-height: 160px; }
@@ -184,6 +187,12 @@
 
                     var status = column.getAttribute('data-status');
                     var url = dragged.getAttribute('data-url');
+                    var allowed = (dragged.getAttribute('data-allowed') || '').split(',').filter(Boolean);
+
+                    if (allowed.length && allowed.indexOf(status) === -1) {
+                        alert('Status tidak dapat diubah ke kolom ini.');
+                        return;
+                    }
 
                     fetch(url, {
                         method: 'PATCH',

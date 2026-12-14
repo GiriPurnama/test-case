@@ -6,19 +6,20 @@ use App\Events\FindingActivity;
 use App\Exports\FindingsExport;
 use App\Models\SavedFindingView;
 use App\Models\TestCase;
+use App\Models\TestCaseAudit;
 use App\Models\TestProject;
 use App\Models\UatFinding;
 use App\Models\UatFindingAudit;
 use App\Models\User;
-use App\Models\TestCaseAudit;
 use App\Services\ChatNotifier;
 use App\Services\FindingIssueTracker;
 use App\Services\FindingWebhook;
+use App\Services\NotificationService;
 use App\Services\TestCaseRunRecorder;
 use App\Services\TestCaseWebhook;
-use App\Support\TestCaseAuditLogger;
-use App\Services\NotificationService;
+use App\Support\FindingWorkflow;
 use App\Support\SlaCalculator;
+use App\Support\TestCaseAuditLogger;
 use App\Support\UatFindingAuditLogger;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
@@ -30,6 +31,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -39,19 +41,16 @@ class UatFindingController extends Controller
     {
         $filters = $this->filters($request);
 
-        $findings = $this->query($filters)
-            ->with(['testCase', 'assignee', 'project'])
-            ->orderByRaw("case status when 'terbuka' then 0 when 'proses' then 1 else 2 end")
-            ->orderByDesc('severity')
-            ->orderByDesc('id')
-            ->paginate(15)
-            ->withQueryString();
+        $findings = $this->ordered(
+            $this->query($filters)->with(['testCase', 'assignee', 'project']),
+            $request->user()
+        )->paginate(15)->withQueryString();
 
         return view('findings.index', [
             'findings' => $findings,
             'filters' => $filters,
             'users' => User::query()->where('is_active', true)->orderBy('name')->get(),
-            'projects' => TestProject::orderBy('name')->get(),
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
             'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
             'stats' => $this->stats($filters),
         ]);
@@ -104,12 +103,16 @@ class UatFindingController extends Controller
             'fieldDefinitions' => $definitions,
             'finding' => new UatFinding([
                 'severity' => 'sedang',
+                'priority' => 'medium',
                 'status' => 'terbuka',
             ]),
             'testCaseId' => $request->integer('test_case_id') ?: null,
             'testCases' => TestCase::query()->orderBy('no')->limit(500)->get(['id', 'no', 'test_id', 'module']),
-            'projects' => TestProject::orderBy('name')->get(),
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
             'users' => User::query()->where('is_active', true)->orderBy('name')->get(),
+            'allowedStatuses' => $request->user()->isDeveloper()
+                ? ['terbuka']
+                : array_keys(UatFinding::STATUSES),
         ]);
     }
 
@@ -117,8 +120,17 @@ class UatFindingController extends Controller
     {
         $data = $this->validated($request);
 
+        if ($request->user()->isDeveloper()) {
+            // Developer membuat temuan terbuka dan hanya boleh menugaskan dirinya sendiri.
+            $data['status'] = 'terbuka';
+            $data['assignee_id'] = $request->user()->id;
+        }
+
+        $data['priority'] = $data['priority'] ?? 'medium';
+        $data['estimated_mandays'] = $data['estimated_mandays'] ?? null;
+
         if (empty($data['due_date'])) {
-            $dueDate = SlaCalculator::dueDate($data['severity']);
+            $dueDate = $this->defaultDueDate($data['severity'], $data['priority']);
 
             if ($dueDate) {
                 $data['due_date'] = $dueDate->toDateString();
@@ -128,7 +140,7 @@ class UatFindingController extends Controller
         $data['created_by'] = $request->user()->id;
         $data['updated_by'] = $request->user()->id;
 
-        if (in_array($data['status'], ['selesai', 'ditutup'], true) && empty($data['closed_at'])) {
+        if (in_array($data['status'], UatFinding::CLOSED_STATUSES, true) && empty($data['closed_at'])) {
             $data['closed_at'] = now();
         }
 
@@ -175,6 +187,7 @@ class UatFindingController extends Controller
     public function show(UatFinding $finding): View
     {
         $this->authorizeProject($finding);
+        $this->authorizeFindingAccess($finding);
 
         $finding->load(['testCase', 'assignee', 'project.members', 'attachments.uploader', 'audits.user', 'comments.user']);
 
@@ -198,6 +211,7 @@ class UatFindingController extends Controller
                 ?: $finding->testCase?->project?->findingFieldDefinitions()
                 ?: [],
             'trackerReady' => app(FindingIssueTracker::class)->isConfigured(),
+            'allowedStatuses' => FindingWorkflow::allowedStatuses(request()->user(), $finding),
         ]);
     }
 
@@ -235,12 +249,10 @@ class UatFindingController extends Controller
     {
         $filters = $this->filters($request);
 
-        $findings = $this->query($filters)
-            ->with(['testCase', 'assignee', 'project'])
-            ->orderByDesc('severity')
-            ->orderBy('due_date')
-            ->orderByDesc('id')
-            ->get();
+        $findings = $this->ordered(
+            $this->query($filters)->with(['testCase', 'assignee', 'project']),
+            $request->user()
+        )->get();
 
         return view('findings.board', [
             'findings' => $findings,
@@ -248,6 +260,9 @@ class UatFindingController extends Controller
             'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
             'users' => User::query()->where('is_active', true)->orderBy('name')->get(),
             'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+            'allowedStatuses' => $findings->mapWithKeys(
+                fn (UatFinding $finding) => [$finding->id => FindingWorkflow::allowedStatuses($request->user(), $finding)]
+            ),
             'savedViews' => SavedFindingView::query()
                 ->where('user_id', $request->user()->id)
                 ->orderBy('name')
@@ -274,14 +289,18 @@ class UatFindingController extends Controller
     public function updateStatus(Request $request, UatFinding $finding, NotificationService $notifications): JsonResponse|RedirectResponse
     {
         $this->authorizeProject($finding);
+        $this->authorizeFindingAccess($finding);
 
         $data = $request->validate([
             'status' => ['required', Rule::in(array_keys(UatFinding::STATUSES))],
         ]);
 
+        FindingWorkflow::assertCanTransition($request->user(), $finding, $data['status']);
+
         $updates = [
             'status' => $data['status'],
-            'closed_at' => in_array($data['status'], ['selesai', 'ditutup'], true) ? ($finding->closed_at ?? now()) : null,
+            'closed_at' => in_array($data['status'], UatFinding::CLOSED_STATUSES, true) ? ($finding->closed_at ?? now()) : null,
+            'ready_at' => $data['status'] === 'siap_uji' ? ($finding->ready_at ?? now()) : null,
             'updated_by' => $request->user()->id,
         ];
 
@@ -305,6 +324,7 @@ class UatFindingController extends Controller
     public function edit(UatFinding $finding): View
     {
         $this->authorizeProject($finding);
+        $this->authorizeFindingAccess($finding);
 
         $definitions = $finding->project?->findingFieldDefinitions()
             ?: $finding->testCase?->project?->findingFieldDefinitions()
@@ -315,24 +335,36 @@ class UatFindingController extends Controller
             'finding' => $finding,
             'testCaseId' => $finding->test_case_id,
             'testCases' => TestCase::query()->orderBy('no')->limit(500)->get(['id', 'no', 'test_id', 'module']),
-            'projects' => TestProject::orderBy('name')->get(),
+            'projects' => TestProject::query()->visibleTo(request()->user())->orderBy('name')->get(),
             'users' => User::query()->where('is_active', true)->orderBy('name')->get(),
+            'allowedStatuses' => FindingWorkflow::allowedStatuses(request()->user(), $finding),
         ]);
     }
 
     public function update(Request $request, UatFinding $finding, NotificationService $notifications): RedirectResponse
     {
         $this->authorizeProject($finding);
+        $this->authorizeFindingAccess($finding);
 
         $data = $this->validated($request);
 
+        if ($request->user()->isDeveloper()) {
+            $this->guardDeveloperFields($finding, $data);
+        }
+
+        $data['priority'] = $data['priority'] ?? $finding->priority;
+
+        FindingWorkflow::assertCanTransition($request->user(), $finding, $data['status']);
+
         $data['updated_by'] = $request->user()->id;
 
-        if (in_array($data['status'], ['selesai', 'ditutup'], true)) {
+        if (in_array($data['status'], UatFinding::CLOSED_STATUSES, true)) {
             $data['closed_at'] = $finding->closed_at ?? now();
         } else {
             $data['closed_at'] = null;
         }
+
+        $data['ready_at'] = $data['status'] === 'siap_uji' ? ($finding->ready_at ?? now()) : null;
 
         $changes = UatFindingAuditLogger::diff($finding, $data);
         $statusChanged = (bool) ($changes['status'] ?? $changes['Status'] ?? false);
@@ -403,11 +435,24 @@ class UatFindingController extends Controller
             $finding->update([
                 'status' => 'selesai',
                 'closed_at' => $finding->closed_at ?? now(),
+                'ready_at' => null,
                 'updated_by' => $request->user()->id,
             ]);
 
             UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, [
                 'Status' => ['old' => UatFinding::STATUSES[$oldStatus] ?? $oldStatus, 'new' => UatFinding::STATUSES['selesai']],
+            ], $request->user());
+        } elseif ($data['result'] !== TestCase::RESULT_PASSED && $finding->isReadyForTest()) {
+            // Hasil uji ulang gagal, kembalikan ke developer untuk diperbaiki.
+            $oldStatus = $finding->status;
+            $finding->update([
+                'status' => 'proses',
+                'ready_at' => null,
+                'updated_by' => $request->user()->id,
+            ]);
+
+            UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, [
+                'Status' => ['old' => UatFinding::STATUSES[$oldStatus] ?? $oldStatus, 'new' => UatFinding::STATUSES['proses']],
             ], $request->user());
         }
 
@@ -477,6 +522,12 @@ class UatFindingController extends Controller
 
     private function notifyStatus(UatFinding $finding, int $actorId, NotificationService $notifications): void
     {
+        if ($finding->isReadyForTest()) {
+            $this->notifyReadyForTest($finding, $actorId, $notifications);
+
+            return;
+        }
+
         $recipients = User::query()
             ->whereIn('id', array_filter([$finding->assignee_id, $finding->created_by]))
             ->where('id', '!=', $actorId)
@@ -491,11 +542,118 @@ class UatFindingController extends Controller
         );
     }
 
+    /**
+     * Teruskan temuan berstatus "Siap Diuji" ke tester dan admin proyek
+     * agar dilakukan pengecekan ulang.
+     */
+    private function notifyReadyForTest(UatFinding $finding, int $actorId, NotificationService $notifications): void
+    {
+        $project = $finding->project ?: $finding->testCase?->project;
+
+        $recipients = User::query()
+            ->where('role', User::ROLE_ADMIN)
+            ->where('is_active', true)
+            ->get();
+
+        if ($project) {
+            $recipients = $recipients->merge(
+                $project->members()
+                    ->wherePivotIn('role', ['tester', 'approver', 'admin'])
+                    ->where('users.is_active', true)
+                    ->get()
+            );
+        }
+
+        if ($finding->created_by) {
+            $recipients = $recipients->merge(User::query()->whereKey($finding->created_by)->where('is_active', true)->get());
+        }
+
+        $recipients = $recipients->filter(fn (User $user) => $user->id !== $actorId)->unique('id')->values();
+
+        $notifications->notifyMany(
+            $recipients,
+            'ready_to_test',
+            'Temuan siap diuji: '.$finding->title,
+            'Prioritas '.$finding->priorityLabel().' · PIC '.$finding->assignee?->name
+                .' · Target '.($finding->due_date?->format('d/m/Y') ?? '—')
+                .' · Mohon lakukan pengecekan ulang.',
+            route('findings.show', $finding),
+        );
+    }
+
     private function authorizeProject(UatFinding $finding): void
     {
         $project = $finding->project ?: $finding->testCase?->project;
 
         abort_if($project && ! $project->isVisibleTo(request()->user()), 403);
+    }
+
+    /**
+     * Developer hanya boleh membuka temuan yang ditugaskan kepadanya.
+     */
+    private function authorizeFindingAccess(UatFinding $finding): void
+    {
+        $user = request()->user();
+
+        if (! $user->isDeveloper()) {
+            return;
+        }
+
+        abort_if($finding->assignee_id !== $user->id, 403);
+    }
+
+    /**
+     * Developer tidak boleh memindahkan penugasan atau mengubah klasifikasi temuan.
+     */
+    private function guardDeveloperFields(UatFinding $finding, array $data): void
+    {
+        $errors = [];
+
+        if (array_key_exists('assignee_id', $data) && (int) $data['assignee_id'] !== (int) $finding->assignee_id) {
+            $errors['assignee_id'] = 'Developer tidak dapat memindahkan penugasan temuan.';
+        }
+
+        if (($data['severity'] ?? null) !== null && $data['severity'] !== $finding->severity) {
+            $errors['severity'] = 'Severity hanya dapat diubah oleh tester atau admin.';
+        }
+
+        if (($data['priority'] ?? null) !== null && $data['priority'] !== $finding->priority) {
+            $errors['priority'] = 'Prioritas hanya dapat diubah oleh tester atau admin.';
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    /**
+     * Batas timeline otomatis: prioritas lebih didahulukan, lalu severity.
+     */
+    private function defaultDueDate(string $severity, string $priority): ?Carbon
+    {
+        $priorityDays = (int) config('uat.priority_sla_days.'.$priority, 0);
+
+        if ($priorityDays > 0) {
+            return SlaCalculator::dueDate($severity, null, $priorityDays);
+        }
+
+        return SlaCalculator::dueDate($severity);
+    }
+
+    /**
+     * Urutan daftar temuan. Developer melihat urutan prioritas → estimasi
+     * waktu pengerjaan → deadline.
+     */
+    private function ordered(Builder $query, User $user): Builder
+    {
+        if ($user->isDeveloper()) {
+            return $query->developerOrder()->orderByDesc('id');
+        }
+
+        return $query
+            ->orderByRaw("case status when 'terbuka' then 0 when 'proses' then 1 when 'siap_uji' then 2 else 3 end")
+            ->orderByDesc('severity')
+            ->orderByDesc('id');
     }
 
     /**
@@ -516,15 +674,12 @@ class UatFindingController extends Controller
     }
 
     /**
-     * @param  array<string, mixed>  $filters
+     * @param  array{status: ?string, severity: ?string, assignee_id: ?int, project_id: ?int, module: ?string, from: ?string, to: ?string, q: ?string}  $filters
      */
     private function query(array $filters): Builder
     {
         return UatFinding::query()
-            ->when(auth()->user(), fn ($query, $user) => $query->where(function ($inner) use ($user) {
-                $inner->whereNull('test_project_id')
-                    ->orWhereHas('project', fn ($project) => $project->visibleTo($user));
-            }))
+            ->visibleTo(auth()->user())
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->when($filters['severity'] ?? null, fn ($query, $severity) => $query->where('severity', $severity))
             ->when($filters['assignee_id'] ?? null, fn ($query, $id) => $query->where('assignee_id', $id))
@@ -566,12 +721,10 @@ class UatFindingController extends Controller
     {
         $filters = $this->filters($request);
 
-        $findings = $this->query($filters)
-            ->with(['testCase', 'assignee', 'project'])
-            ->orderByRaw("case status when 'terbuka' then 0 when 'proses' then 1 else 2 end")
-            ->orderByDesc('severity')
-            ->orderByDesc('id')
-            ->get();
+        $findings = $this->ordered(
+            $this->query($filters)->with(['testCase', 'assignee', 'project']),
+            $request->user()
+        )->get();
 
         $labels = [];
 
@@ -649,9 +802,11 @@ class UatFindingController extends Controller
             'title' => ['required', 'string', 'max:200'],
             'description' => ['nullable', 'string', 'max:5000'],
             'severity' => ['required', Rule::in(array_keys(UatFinding::SEVERITIES))],
+            'priority' => ['nullable', Rule::in(array_keys(UatFinding::PRIORITIES))],
             'status' => ['required', Rule::in(array_keys(UatFinding::STATUSES))],
             'assignee_id' => ['nullable', 'integer', 'exists:users,id'],
             'due_date' => ['nullable', 'date'],
+            'estimated_mandays' => ['nullable', 'numeric', 'min:0', 'max:999'],
             'custom_fields' => ['nullable', 'array'],
             'custom_fields.*' => ['nullable', 'string', 'max:500'],
             'attachments' => ['nullable', 'array', 'max:10'],
@@ -682,6 +837,10 @@ class UatFindingController extends Controller
             fn ($value) => $value !== null && trim((string) $value) !== ''
         );
         $data['custom_fields'] = $data['custom_fields'] === [] ? null : $data['custom_fields'];
+
+        if (isset($data['estimated_mandays']) && $data['estimated_mandays'] !== '') {
+            $data['estimated_mandays'] = (float) $data['estimated_mandays'];
+        }
 
         return $data;
     }

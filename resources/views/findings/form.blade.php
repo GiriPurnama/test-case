@@ -70,12 +70,26 @@
                     </div>
 
                     <div class="field col-4">
+                        <label for="priority">Prioritas <span class="required">*</span></label>
+                        <select id="priority" name="priority" class="select @error('priority') is-invalid @enderror" required>
+                            @foreach (\App\Models\UatFinding::PRIORITIES as $value => $label)
+                                <option value="{{ $value }}" @selected(old('priority', $finding->priority ?? 'medium') === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                        <div class="hint">Menentukan urutan pengerjaan issue: Bloker, High, Medium, lalu Low.</div>
+                        @error('priority')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
                         <label for="status">Status <span class="required">*</span></label>
                         <select id="status" name="status" class="select @error('status') is-invalid @enderror" required>
-                            @foreach (\App\Models\UatFinding::STATUSES as $value => $label)
+                            @foreach ($allowedStatuses ?? \App\Models\UatFinding::STATUSES as $value => $label)
                                 <option value="{{ $value }}" @selected(old('status', $finding->status) === $value)>{{ $label }}</option>
                             @endforeach
                         </select>
+                        @if (! empty($allowedStatuses))
+                            <div class="hint">Hanya status yang sesuai alur peran Anda yang dapat dipilih.</div>
+                        @endif
                         @error('status')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
 
@@ -84,9 +98,12 @@
                         <select id="assignee_id" name="assignee_id" class="select @error('assignee_id') is-invalid @enderror">
                             <option value="">Belum ditentukan</option>
                             @foreach ($users as $user)
-                                <option value="{{ $user->id }}" @selected((int) old('assignee_id', $finding->assignee_id) === $user->id)>{{ $user->name }}</option>
+                                <option value="{{ $user->id }}" @selected((int) old('assignee_id', $finding->assignee_id) === $user->id)>
+                                    {{ $user->name }}@if ($user->isDeveloper()) (Developer)@endif
+                                </option>
                             @endforeach
                         </select>
+                        <div class="hint">Developer yang dipilih otomatis ditambahkan sebagai anggota proyek.</div>
                         @error('assignee_id')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
 
@@ -100,10 +117,17 @@
                     @endif
 
                     <div class="field col-4">
-                        <label for="due_date">Target Penyelesaian</label>
+                        <label for="due_date">Batas Timeline (Target)</label>
                         <input id="due_date" type="date" name="due_date" value="{{ old('due_date', $finding->due_date?->format('Y-m-d')) }}" class="input @error('due_date') is-invalid @enderror">
-                        <div class="hint">Kosongkan untuk SLA otomatis: Kritis {{ config('uat.sla_days.kritis') }} hari, Tinggi {{ config('uat.sla_days.tinggi') }} hari, Sedang {{ config('uat.sla_days.sedang') }} hari, Rendah {{ config('uat.sla_days.rendah') }} hari.</div>
+                        <div class="hint">Kosongkan untuk SLA otomatis: Bloker {{ config('uat.priority_sla_days.blocker') }} hari, High {{ config('uat.priority_sla_days.high') }} hari, Medium {{ config('uat.priority_sla_days.medium') }} hari, Low {{ config('uat.priority_sla_days.low') }} hari.</div>
                         @error('due_date')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
+                        <label for="estimated_mandays">Estimasi Waktu Pengerjaan (Man Days)</label>
+                        <input id="estimated_mandays" type="number" step="0.5" min="0" name="estimated_mandays" value="{{ old('estimated_mandays', $finding->estimated_mandays) }}" class="input @error('estimated_mandays') is-invalid @enderror" placeholder="Contoh: 2.5">
+                        <div class="hint">Dipakai untuk mengurutkan issue dan perhitungan mandays pada Gantt chart.</div>
+                        @error('estimated_mandays')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
                 </div>
             </div>

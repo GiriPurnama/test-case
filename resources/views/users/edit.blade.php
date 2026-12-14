@@ -44,6 +44,7 @@
                             <label for="role">Role <span class="required">*</span></label>
                             <select id="role" name="role" class="select @error('role') is-invalid @enderror" @disabled($user->id === auth()->id())>
                                 <option value="tester" @selected(old('role', $user->role) === 'tester')>Tester</option>
+                                <option value="developer" @selected(old('role', $user->role) === 'developer')>Developer</option>
                                 <option value="admin" @selected(old('role', $user->role) === 'admin')>Administrator</option>
                             </select>
                             @if ($user->id === auth()->id())

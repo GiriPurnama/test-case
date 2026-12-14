@@ -6,15 +6,17 @@ use App\Http\Controllers\Auth\TwoFactorChallengeController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\IntegrationSettingsController;
-use App\Http\Controllers\TagController;
 use App\Http\Controllers\LoginHistoryController;
 use App\Http\Controllers\ManualGuideController;
 use App\Http\Controllers\ModuleApprovalController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ProjectGanttController;
+use App\Http\Controllers\ProjectPhaseController;
 use App\Http\Controllers\RequirementController;
 use App\Http\Controllers\SavedFilterController;
 use App\Http\Controllers\SavedFindingViewController;
+use App\Http\Controllers\TagController;
 use App\Http\Controllers\TestCaseAssignmentController;
 use App\Http\Controllers\TestCaseBulkController;
 use App\Http\Controllers\TestCaseController;
@@ -175,6 +177,11 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::get('/manual-guide/download', [ManualGuideController::class, 'download'])->name('manual-guide.download');
 
     Route::resource('projects', TestProjectController::class)->except(['show']);
+
+    Route::get('/projects/{project}/gantt', ProjectGanttController::class)->name('projects.gantt');
+    Route::post('/projects/{project}/phases', [ProjectPhaseController::class, 'store'])->name('projects.phases.store');
+    Route::put('/projects/{project}/phases/{phase}', [ProjectPhaseController::class, 'update'])->name('projects.phases.update');
+    Route::delete('/projects/{project}/phases/{phase}', [ProjectPhaseController::class, 'destroy'])->name('projects.phases.destroy');
 
     Route::get('/users/create', [RegisterUserController::class, 'create'])->name('users.create');
     Route::post('/users', [RegisterUserController::class, 'store'])->name('users.store');

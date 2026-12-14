@@ -31,6 +31,7 @@
                             <option value="">Semua role</option>
                             <option value="admin" @selected($role === 'admin')>Administrator</option>
                             <option value="tester" @selected($role === 'tester')>Tester</option>
+                            <option value="developer" @selected($role === 'developer')>Developer</option>
                         </select>
                     </div>
                     <div class="field col-3">
@@ -75,7 +76,7 @@
                             <td class="cell-muted">{{ $user->email }}</td>
                             <td>
                                 <span class="badge {{ $user->isAdmin() ? 'badge-type' : 'badge-neutral' }}">
-                                    {{ $user->isAdmin() ? 'Administrator' : 'Tester' }}
+                                    {{ $user->roleLabel() }}
                                 </span>
                             </td>
                             <td>

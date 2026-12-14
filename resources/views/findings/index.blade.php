@@ -8,6 +8,9 @@
         <div>
             <h2>Temuan UAT</h2>
             <p>{{ number_format($stats['total'], 0, ',', '.') }} temuan · {{ number_format($stats['open'], 0, ',', '.') }} masih terbuka · {{ number_format($stats['overdue'], 0, ',', '.') }} melewati target.</p>
+            @if (auth()->user()->isDeveloper())
+                <div class="hint">Daftar diurutkan berdasarkan prioritas (Bloker → Low), estimasi waktu pengerjaan, lalu deadline.</div>
+            @endif
         </div>
         <div class="page-actions">
             <a href="{{ route('findings.board', request()->except('page')) }}" class="btn btn-secondary">Papan Kanban</a>
@@ -148,6 +151,7 @@
                         <th style="width:52px">No</th>
                         <th>Temuan</th>
                         <th>Test Case</th>
+                        <th>Prioritas</th>
                         <th>Severity</th>
                         <th>Status</th>
                         <th>PIC</th>
@@ -173,10 +177,16 @@
                                 @endif
                             </td>
                             <td>
+                                <span class="badge {{ $finding->priority === 'blocker' ? 'badge-failed' : ($finding->priority === 'high' ? 'badge-blocked' : 'badge-neutral') }}">{{ $finding->priorityLabel() }}</span>
+                                @if ($finding->estimated_mandays)
+                                    <div class="cell-sub">{{ number_format($finding->estimated_mandays, 1, ',', '.') }} md</div>
+                                @endif
+                            </td>
+                            <td>
                                 <span class="badge {{ $finding->severity === 'kritis' ? 'badge-failed' : ($finding->severity === 'tinggi' ? 'badge-blocked' : 'badge-neutral') }}">{{ $finding->severityLabel() }}</span>
                             </td>
                             <td>
-                                <span class="badge {{ $finding->status === 'ditutup' || $finding->status === 'selesai' ? 'badge-passed' : 'badge-neutral' }}">{{ $finding->statusLabel() }}</span>
+                                <span class="badge {{ $finding->status === 'ditutup' || $finding->status === 'selesai' ? 'badge-passed' : ($finding->status === 'siap_uji' ? 'badge-type' : 'badge-neutral') }}">{{ $finding->statusLabel() }}</span>
                             </td>
                             <td class="cell-muted">{{ $finding->assignee?->name ?? '—' }}</td>
                             <td class="cell-muted nowrap">
@@ -198,7 +208,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9">
+                            <td colspan="10">
                                 <div class="empty">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
                                     <h3>Belum ada temuan</h3>

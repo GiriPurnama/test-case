@@ -8,6 +8,7 @@ use App\Models\TestProject;
 use App\Models\UatFinding;
 use App\Models\UatFindingAudit;
 use App\Models\User;
+use App\Support\SlaCalculator;
 use App\Support\UatFindingAuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -88,6 +89,7 @@ class UatFindingImportController extends Controller
 
             $severity = array_key_exists($row['severity'], UatFinding::SEVERITIES) ? $row['severity'] : 'sedang';
             $status = array_key_exists($row['status'], UatFinding::STATUSES) ? $row['status'] : 'terbuka';
+            $priority = array_key_exists($row['priority'], UatFinding::PRIORITIES) ? $row['priority'] : 'medium';
 
             try {
                 $dueDate = $row['due_date'] !== '' ? Carbon::parse($row['due_date']) : null;
@@ -96,7 +98,10 @@ class UatFindingImportController extends Controller
             }
 
             if ($dueDate === null) {
-                $dueDate = \App\Support\SlaCalculator::dueDate($severity);
+                $priorityDays = (int) config('uat.priority_sla_days.'.$priority, 0);
+                $dueDate = $priorityDays > 0
+                    ? SlaCalculator::dueDate($severity, null, $priorityDays)
+                    : SlaCalculator::dueDate($severity);
             }
 
             $finding = UatFinding::create([
@@ -105,10 +110,12 @@ class UatFindingImportController extends Controller
                 'title' => Str::limit($row['title'], 200, ''),
                 'description' => $row['description'] ?: null,
                 'severity' => $severity,
+                'priority' => $priority,
                 'status' => $status,
                 'assignee_id' => $assignee?->id,
                 'due_date' => $dueDate?->toDateString(),
-                'closed_at' => in_array($status, ['selesai', 'ditutup'], true) ? now() : null,
+                'estimated_mandays' => $row['estimated_mandays'] !== '' ? (float) $row['estimated_mandays'] : null,
+                'closed_at' => in_array($status, UatFinding::CLOSED_STATUSES, true) ? now() : null,
                 'created_by' => $request->user()->id,
                 'updated_by' => $request->user()->id,
             ]);
@@ -141,11 +148,13 @@ class UatFindingImportController extends Controller
             'title' => $pick(['title', 'judul', 'judul_temuan']),
             'description' => $pick(['description', 'deskripsi']),
             'severity' => strtolower($pick(['severity', 'tingkat'])),
+            'priority' => strtolower($pick(['priority', 'prioritas'])),
             'status' => strtolower($pick(['status'])),
             'test_id' => $pick(['test_id', 'test_case', 'testcase']),
             'project' => $pick(['project', 'proyek']),
             'assignee_email' => strtolower($pick(['assignee_email', 'email_pic', 'pic_email', 'email'])),
             'due_date' => $pick(['due_date', 'target', 'target_selesai', 'tanggal_target']),
+            'estimated_mandays' => $pick(['estimated_mandays', 'mandays', 'estimasi_mandays', 'man_days']),
         ];
     }
 }

@@ -35,6 +35,8 @@ class FindingIssueTracker
             'description' => $finding->description,
             'severity' => $finding->severity,
             'severity_label' => $finding->severityLabel(),
+            'issue_priority' => $finding->priority,
+            'estimated_mandays' => $finding->estimated_mandays,
             'status' => $finding->status,
             'assignee' => $finding->assignee?->name,
             'due_date' => $finding->due_date?->toDateString(),

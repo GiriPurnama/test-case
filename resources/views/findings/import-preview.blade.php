@@ -22,6 +22,7 @@
                         <th style="width:44px">#</th>
                         <th>Judul</th>
                         <th>Severity</th>
+                        <th>Prioritas</th>
                         <th>Status</th>
                         <th>Test Case</th>
                         <th>Proyek</th>
@@ -33,6 +34,7 @@
                     @foreach ($rows as $row)
                         @php
                             $severity = array_key_exists($row['severity'], \App\Models\UatFinding::SEVERITIES) ? $row['severity'] : 'sedang';
+                            $priority = array_key_exists($row['priority'], \App\Models\UatFinding::PRIORITIES) ? $row['priority'] : 'medium';
                             $status = array_key_exists($row['status'], \App\Models\UatFinding::STATUSES) ? $row['status'] : 'terbuka';
                         @endphp
                         <tr>
@@ -44,6 +46,7 @@
                                 @endif
                             </td>
                             <td><span class="badge badge-neutral">{{ \App\Models\UatFinding::SEVERITIES[$severity] }}</span></td>
+                            <td><span class="badge badge-neutral">{{ \App\Models\UatFinding::PRIORITIES[$priority] }}</span></td>
                             <td><span class="badge badge-neutral">{{ \App\Models\UatFinding::STATUSES[$status] }}</span></td>
                             <td class="cell-muted">{{ $row['test_id'] ?: '—' }}</td>
                             <td class="cell-muted">{{ $row['project'] ?: '—' }}</td>

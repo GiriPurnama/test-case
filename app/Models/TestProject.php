@@ -13,6 +13,7 @@ class TestProject extends Model
     public const PROJECT_ROLES = [
         'viewer' => 'Viewer',
         'tester' => 'Tester',
+        'developer' => 'Developer',
         'approver' => 'Approver',
         'admin' => 'Admin Proyek',
     ];
@@ -133,5 +134,31 @@ class TestProject extends Model
     public function testCases(): HasMany
     {
         return $this->hasMany(TestCase::class);
+    }
+
+    public function phases(): HasMany
+    {
+        return $this->hasMany(ProjectPhase::class)->orderBy('sort_order')->orderBy('start_date');
+    }
+
+    /**
+     * Temuan yang tercatat pada proyek ini, termasuk temuan lewat test case.
+     */
+    public function findings(): HasMany
+    {
+        return $this->hasMany(UatFinding::class, 'test_project_id');
+    }
+
+    /**
+     * Total mandays yang direncanakan pada seluruh fase proyek.
+     */
+    public function totalMandays(): float
+    {
+        return (float) $this->phases()->sum('mandays');
+    }
+
+    public function isMember(User $user): bool
+    {
+        return $this->members()->whereKey($user->id)->exists();
     }
 }

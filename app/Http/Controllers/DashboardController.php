@@ -132,13 +132,12 @@ class DashboardController extends Controller
      */
     private function findingStats(): array
     {
-        $open = UatFinding::query()->open();
+        $open = UatFinding::query()->visibleTo(auth()->user())->open();
 
         return [
             'open' => (clone $open)->count(),
             'overdue' => (clone $open)->whereNotNull('due_date')->whereDate('due_date', '<', now())->count(),
-            'by_severity' => UatFinding::query()->open()
-                ->select('severity', DB::raw('count(*) as total'))
+            'by_severity' => (clone $open)->select('severity', DB::raw('count(*) as total'))
                 ->groupBy('severity')
                 ->pluck('total', 'severity'),
             'oldest' => (clone $open)->orderBy('created_at')->first(),
@@ -151,6 +150,7 @@ class DashboardController extends Controller
     private function findingModuleStats(): Collection
     {
         return UatFinding::query()
+            ->visibleTo(auth()->user())
             ->open()
             ->join('test_cases', 'test_cases.id', '=', 'uat_findings.test_case_id')
             ->select('test_cases.module', DB::raw('count(*) as total'))
@@ -168,7 +168,7 @@ class DashboardController extends Controller
     {
         $aging = ['0-7 hari' => 0, '8-30 hari' => 0, '>30 hari' => 0];
 
-        UatFinding::query()->open()->get(['created_at'])->each(function (UatFinding $finding) use (&$aging) {
+        UatFinding::query()->visibleTo(auth()->user())->open()->get(['created_at'])->each(function (UatFinding $finding) use (&$aging) {
             $age = $finding->ageInDays();
 
             if ($age <= 7) {

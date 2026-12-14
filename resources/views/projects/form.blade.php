@@ -16,6 +16,9 @@
         </div>
         <div class="page-actions">
             <a href="{{ route('projects.index') }}" class="btn btn-secondary">Kembali</a>
+            @if ($isEdit)
+                <a href="{{ route('projects.gantt', $project) }}" class="btn btn-secondary">Gantt Chart</a>
+            @endif
         </div>
     </div>
 
@@ -172,6 +175,7 @@
                 <div class="form-section">
                     <div class="form-section-title"><span class="dot"></span> Anggota Proyek</div>
                     <div class="small muted mt-2">Kosongkan untuk membuka proyek ke semua pengguna. Bila diisi, hanya anggota dan administrator yang dapat melihat temuan dan manual guide proyek ini.</div>
+                    <div class="small muted mt-2">Developer yang menerima penugasan temuan otomatis ditambahkan ke daftar anggota proyek ini.</div>
 
                     <div class="form-grid mt-2">
                         @forelse ($users as $user)
@@ -183,7 +187,7 @@
                                 <div class="flex" style="gap:8px;align-items:center">
                                     <label class="checkbox" style="flex:1">
                                         <input type="checkbox" name="members[]" value="{{ $user->id }}" @checked($isMember)>
-                                        {{ $user->name }}
+                                        {{ $user->name }}@if ($user->isDeveloper()) (Developer)@endif
                                     </label>
                                     <select name="member_roles[{{ $user->id }}]" class="select" style="max-width:150px">
                                         @foreach (\App\Models\TestProject::PROJECT_ROLES as $roleValue => $roleLabel)

@@ -8,8 +8,9 @@
         <div>
             <div class="flex" style="gap:10px;flex-wrap:wrap">
                 <h2>{{ $finding->title }}</h2>
+                <span class="badge {{ $finding->priority === 'blocker' ? 'badge-failed' : ($finding->priority === 'high' ? 'badge-blocked' : 'badge-neutral') }}">{{ $finding->priorityLabel() }}</span>
                 <span class="badge {{ $finding->severity === 'kritis' ? 'badge-failed' : ($finding->severity === 'tinggi' ? 'badge-blocked' : 'badge-neutral') }}">{{ $finding->severityLabel() }}</span>
-                <span class="badge {{ $finding->status === 'ditutup' || $finding->status === 'selesai' ? 'badge-passed' : 'badge-neutral' }}">{{ $finding->statusLabel() }}</span>
+                <span class="badge {{ $finding->status === 'ditutup' || $finding->status === 'selesai' ? 'badge-passed' : ($finding->status === 'siap_uji' ? 'badge-type' : 'badge-neutral') }}">{{ $finding->statusLabel() }}</span>
             </div>
             <p>Dibuat {{ $finding->created_at?->format('d/m/Y H:i') }} · umur {{ $finding->ageInDays() }} hari</p>
         </div>
@@ -35,6 +36,43 @@
             </form>
         </div>
     </div>
+
+    @if (! empty($allowedStatuses))
+        <div class="card mt-3">
+            <div class="card-header">
+                <div>
+                    <h2>Alur Pengerjaan</h2>
+                    @if (auth()->user()->isDeveloper())
+                        <p>Tandaikan temuan sebagai "Siap Diuji" setelah perbaikan selesai. Tester atau admin akan melakukan pengecekan ulang.</p>
+                    @else
+                        <p>Verifikasi ulang temuan yang berstatus "Siap Diuji", lalu tutup atau kembalikan ke developer.</p>
+                    @endif
+                </div>
+            </div>
+            <div class="card-body">
+                @error('status')<div class="error-text" style="margin-bottom:8px">{{ $message }}</div>@enderror
+
+                <div class="flex" style="gap:8px;flex-wrap:wrap">
+                    @foreach ($allowedStatuses as $status)
+                        <form method="POST" action="{{ route('findings.status', $finding) }}">
+                            @csrf
+                            @method('PATCH')
+                            <input type="hidden" name="status" value="{{ $status }}">
+                            <button type="submit" class="btn {{ $status === 'siap_uji' ? 'btn-primary' : 'btn-secondary' }}">
+                                {{ \App\Models\UatFinding::STATUSES[$status] }}
+                            </button>
+                        </form>
+                    @endforeach
+                </div>
+
+                @if ($finding->isReadyForTest())
+                    <div class="alert alert-success mt-3" style="margin-bottom:0">
+                        <div>Menunggu pengecekan ulang tester/admin sejak {{ $finding->ready_at?->format('d/m/Y H:i') }}.</div>
+                    </div>
+                @endif
+            </div>
+        </div>
+    @endif
 
     @error('tracker')
         <div class="alert alert-danger">{{ $message }}</div>
@@ -67,7 +105,7 @@
                     <div class="meta-item">
                         <div class="label">Test Case</div>
                         <div class="value">
-                            @if ($finding->testCase)
+    @if ($finding->testCase && ! auth()->user()->isDeveloper())
                                 <a href="{{ route('test-cases.show', $finding->testCase) }}">{{ $finding->testCase->test_id ?: 'TC-'.$finding->testCase->id }}</a>
                                 <div class="small muted">{{ $finding->testCase->module }}</div>
                             @else
@@ -80,8 +118,25 @@
                         <div class="value">{{ $finding->assignee?->name ?? '—' }}</div>
                     </div>
                     <div class="meta-item">
-                        <div class="label">Target Penyelesaian</div>
-                        <div class="value">{{ $finding->due_date?->format('d/m/Y') ?? '—' }}</div>
+                        <div class="label">Prioritas</div>
+                        <div class="value">
+                            <span class="badge {{ $finding->priority === 'blocker' ? 'badge-failed' : ($finding->priority === 'high' ? 'badge-blocked' : 'badge-neutral') }}">{{ $finding->priorityLabel() }}</span>
+                        </div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Estimasi Waktu Pengerjaan</div>
+                        <div class="value">{{ $finding->estimated_mandays ? number_format($finding->estimated_mandays, 1, ',', '.').' man days' : '—' }}</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Batas Timeline (Target)</div>
+                        <div class="value">
+                            {{ $finding->due_date?->format('d/m/Y') ?? '—' }}
+                            @if ($finding->isOpen() && $finding->remainingDays() !== null)
+                                <div class="small muted">
+                                    {{ $finding->remainingDays() >= 0 ? 'Sisa '.$finding->remainingDays().' hari' : 'Terlambat '.-$finding->remainingDays().' hari' }}
+                                </div>
+                            @endif
+                        </div>
                     </div>
                     <div class="meta-item">
                         <div class="label">Proyek</div>

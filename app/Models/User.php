@@ -18,6 +18,17 @@ class User extends Authenticatable
 
     public const ROLE_TESTER = 'tester';
 
+    public const ROLE_DEVELOPER = 'developer';
+
+    /**
+     * @var list<string>
+     */
+    public const ROLES = [
+        self::ROLE_ADMIN,
+        self::ROLE_TESTER,
+        self::ROLE_DEVELOPER,
+    ];
+
     /**
      * @var list<string>
      */
@@ -43,6 +54,15 @@ class User extends Authenticatable
     ];
 
     /**
+     * Nilai bawaan agar role selalu terbaca pada model yang baru dibuat.
+     *
+     * @var array<string, string>
+     */
+    protected $attributes = [
+        'role' => self::ROLE_TESTER,
+    ];
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
@@ -62,6 +82,34 @@ class User extends Authenticatable
     public function isAdmin(): bool
     {
         return $this->role === self::ROLE_ADMIN;
+    }
+
+    public function isDeveloper(): bool
+    {
+        return $this->role === self::ROLE_DEVELOPER;
+    }
+
+    public function isTester(): bool
+    {
+        return $this->role === self::ROLE_TESTER;
+    }
+
+    /**
+     * Peran yang boleh menerima penugasan perbaikan temuan.
+     */
+    public function canReceiveAssignments(): bool
+    {
+        return in_array($this->role, [self::ROLE_ADMIN, self::ROLE_TESTER, self::ROLE_DEVELOPER], true);
+    }
+
+    public function roleLabel(): string
+    {
+        return match ($this->role) {
+            self::ROLE_ADMIN => 'Admin',
+            self::ROLE_TESTER => 'Tester',
+            self::ROLE_DEVELOPER => 'Developer',
+            default => ucfirst((string) $this->role),
+        };
     }
 
     public function appNotifications(): HasMany
@@ -98,6 +146,11 @@ class User extends Authenticatable
     public function belongsToManyProjects(): BelongsToMany
     {
         return $this->belongsToMany(TestProject::class, 'test_project_user')->withPivot('role')->withTimestamps();
+    }
+
+    public function isMemberOf(int $projectId): bool
+    {
+        return $this->belongsToManyProjects()->whereKey($projectId)->exists();
     }
 
     public function hasTwoFactorEnabled(): bool

@@ -13,6 +13,7 @@ class NotificationService
     public const TYPES = [
         'mention' => 'Sebutan pada komentar',
         'status' => 'Perubahan status temuan',
+        'ready_to_test' => 'Temuan siap diuji',
         'approval' => 'Approval & versi manual guide',
         'share_expiry' => 'Link publik kedaluwarsa',
         'critical' => 'Temuan kritis/tinggi',

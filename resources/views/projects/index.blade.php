@@ -65,6 +65,7 @@
                             </td>
                             <td>
                                 <div class="actions">
+                                    <a href="{{ route('projects.gantt', $project) }}" class="btn btn-secondary btn-sm">Gantt</a>
                                     <a href="{{ route('projects.edit', $project) }}" class="btn btn-secondary btn-sm">Edit</a>
                                     <form method="POST" action="{{ route('projects.destroy', $project) }}" data-confirm="Hapus proyek {{ $project->name }}?">
                                         @csrf

@@ -6,9 +6,9 @@ use Illuminate\Support\Carbon;
 
 class SlaCalculator
 {
-    public static function dueDate(string $severity, ?Carbon $from = null): ?Carbon
+    public static function dueDate(string $severity, ?Carbon $from = null, ?int $days = null): ?Carbon
     {
-        $days = (int) config('uat.sla_days.'.$severity, 0);
+        $days = $days ?? (int) config('uat.sla_days.'.$severity, 0);
 
         if ($days <= 0) {
             return null;

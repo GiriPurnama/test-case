@@ -30,11 +30,14 @@
                     <div>
                         Kolom yang dikenali:
                         <span class="code-inline">title</span> (wajib), <span class="code-inline">description</span>,
-                        <span class="code-inline">severity</span>, <span class="code-inline">status</span>,
+                        <span class="code-inline">severity</span>, <span class="code-inline">priority</span>,
+                        <span class="code-inline">status</span>,
                         <span class="code-inline">test_id</span>, <span class="code-inline">project</span>,
-                        <span class="code-inline">assignee_email</span>, <span class="code-inline">due_date</span>.
+                        <span class="code-inline">assignee_email</span>, <span class="code-inline">due_date</span>,
+                        <span class="code-inline">estimated_mandays</span>.
                         Alias Indonesia seperti <span class="code-inline">judul</span>, <span class="code-inline">deskripsi</span>,
-                        <span class="code-inline">target</span> juga diterima.
+                        <span class="code-inline">target</span>, <span class="code-inline">prioritas</span>,
+                        <span class="code-inline">mandays</span> juga diterima.
                     </div>
                 </div>
 

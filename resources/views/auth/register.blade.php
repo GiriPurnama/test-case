@@ -54,6 +54,7 @@
                             <label for="role">Role</label>
                             <select id="role" name="role" class="select" {{ auth()->user()->isAdmin() ? '' : 'disabled' }}>
                                 <option value="tester" @selected(old('role', 'tester') === 'tester')>Tester</option>
+                                <option value="developer" @selected(old('role') === 'developer')>Developer</option>
                                 @if (auth()->user()->isAdmin())
                                     <option value="admin" @selected(old('role') === 'admin')>Administrator</option>
                                 @endif
@@ -81,7 +82,7 @@
                     <div class="step">Registrasi hanya tersedia untuk pengguna yang sudah login, sesuai kebijakan keamanan aplikasi.</div>
                     <div class="step">Akun baru langsung aktif dan dapat digunakan untuk login.</div>
                     <div class="step">Gunakan email perusahaan yang valid agar memudahkan audit pengujian.</div>
-                    <div class="step">Role <strong>Tester</strong> dapat membuat dan mengubah test case. Role <strong>Administrator</strong> juga dapat membuat akun administrator lain.</div>
+                    <div class="step">Role <strong>Tester</strong> dapat membuat dan mengubah test case. Role <strong>Developer</strong> hanya melihat temuan yang ditugaskan kepadanya dan dapat menandainya siap diuji. Role <strong>Administrator</strong> juga dapat membuat akun administrator lain.</div>
                 </div>
             </div>
         </div>
