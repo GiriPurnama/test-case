@@ -38,6 +38,11 @@ Schedule::command('uat:finding-reminders')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping();
 
+Schedule::command('uat:ready-for-test-reminders')
+    ->hourlyAt(30)
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();
+
 Schedule::command('uat:weekly-report', ['--send'])
     ->weeklyOn(1, '07:30')
     ->timezone(config('app.timezone'))

@@ -125,4 +125,105 @@ class ProjectGanttTest extends TestCase
         $this->assertSame(5, $phase->durationInDays());
         $this->assertTrue($phase->isOverdue());
     }
+
+    public function test_only_project_members_can_manage_phases(): void
+    {
+        $project = TestProject::factory()->create();
+        $member = User::factory()->create(['role' => User::ROLE_TESTER]);
+        $outsider = User::factory()->create(['role' => User::ROLE_TESTER]);
+
+        $project->members()->attach($member->id, ['role' => 'tester']);
+
+        $this->actingAs($member)
+            ->post(route('projects.phases.store', $project), [
+                'name' => 'Fase oleh anggota',
+                'start_date' => '2026-01-05',
+                'end_date' => '2026-01-09',
+                'status' => 'belum_mulai',
+            ])
+            ->assertRedirect(route('projects.gantt', $project));
+
+        $this->actingAs($outsider)
+            ->post(route('projects.phases.store', $project), [
+                'name' => 'Fase oleh non anggota',
+                'start_date' => '2026-01-05',
+                'end_date' => '2026-01-09',
+                'status' => 'belum_mulai',
+            ])
+            ->assertForbidden();
+    }
+
+    public function test_gantt_shows_baseline_and_critical_phases(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $project = TestProject::factory()->create();
+
+        $project->phases()->create([
+            'name' => 'Fase Kritis',
+            'start_date' => '2026-01-05',
+            'end_date' => '2026-01-09',
+            'baseline_start_date' => '2026-01-05',
+            'baseline_end_date' => '2026-01-07',
+            'mandays' => 3,
+            'status' => 'berjalan',
+            'sort_order' => 1,
+        ]);
+
+        $project->phases()->create([
+            'name' => 'Fase Berikutnya',
+            'start_date' => '2026-01-09',
+            'end_date' => '2026-01-15',
+            'mandays' => 4,
+            'status' => 'belum_mulai',
+            'sort_order' => 2,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('projects.gantt', $project))
+            ->assertOk()
+            ->assertSee('Kritis')
+            ->assertSee('Melewati rencana')
+            ->assertSee('Rencana Awal');
+    }
+
+    public function test_gantt_can_be_exported_as_pdf(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $project = TestProject::factory()->create();
+
+        $project->phases()->create([
+            'name' => 'Fase PDF',
+            'start_date' => '2026-01-05',
+            'end_date' => '2026-01-09',
+            'mandays' => 3,
+            'status' => 'berjalan',
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('projects.gantt.export.pdf', $project));
+
+        $response->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $response->headers->get('content-type'));
+    }
+
+    public function test_phase_can_store_baseline_dates(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $project = TestProject::factory()->create();
+
+        $this->actingAs($admin)
+            ->post(route('projects.phases.store', $project), [
+                'name' => 'Fase dengan baseline',
+                'start_date' => '2026-01-05',
+                'end_date' => '2026-01-09',
+                'baseline_start_date' => '2026-01-01',
+                'baseline_end_date' => '2026-01-05',
+                'status' => 'belum_mulai',
+            ])
+            ->assertRedirect(route('projects.gantt', $project));
+
+        $phase = $project->phases()->firstOrFail();
+
+        $this->assertTrue($phase->hasBaseline());
+        $this->assertTrue($phase->isSlipped());
+    }
 }

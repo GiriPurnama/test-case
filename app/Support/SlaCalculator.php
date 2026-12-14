@@ -39,4 +39,18 @@ class SlaCalculator
 
         return $from;
     }
+
+    /**
+     * Batas timeline berdasarkan estimasi pengerjaan (man days).
+     *
+     * Satu manday dianggap satu hari kerja.
+     */
+    public static function dueDateFromMandays(float $mandays, ?Carbon $from = null): ?Carbon
+    {
+        if ($mandays <= 0) {
+            return null;
+        }
+
+        return self::dueDate('sedang', $from, (int) ceil($mandays));
+    }
 }

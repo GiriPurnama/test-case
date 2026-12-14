@@ -19,6 +19,8 @@ class ProjectPhase extends Model
         'name',
         'start_date',
         'end_date',
+        'baseline_start_date',
+        'baseline_end_date',
         'mandays',
         'status',
         'sort_order',
@@ -30,6 +32,8 @@ class ProjectPhase extends Model
         return [
             'start_date' => 'date',
             'end_date' => 'date',
+            'baseline_start_date' => 'date',
+            'baseline_end_date' => 'date',
             'mandays' => 'float',
             'sort_order' => 'integer',
         ];
@@ -56,5 +60,22 @@ class ProjectPhase extends Model
     public function isOverdue(): bool
     {
         return $this->status !== 'selesai' && $this->end_date->isPast();
+    }
+
+    /**
+     * Apakah fase sudah melewati rencana awal (baseline).
+     */
+    public function isSlipped(): bool
+    {
+        if (! $this->baseline_end_date) {
+            return false;
+        }
+
+        return $this->end_date->gt($this->baseline_end_date);
+    }
+
+    public function hasBaseline(): bool
+    {
+        return $this->baseline_start_date !== null && $this->baseline_end_date !== null;
     }
 }

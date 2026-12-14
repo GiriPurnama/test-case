@@ -9,6 +9,8 @@ Route::middleware('uat.api')->group(function () {
     Route::post('/findings', [FindingApiController::class, 'store'])->name('api.findings.store');
     Route::get('/findings/{finding}', [FindingApiController::class, 'show'])->name('api.findings.show');
     Route::patch('/findings/{finding}', [FindingApiController::class, 'update'])->name('api.findings.update');
+    Route::get('/developers', [FindingApiController::class, 'developers'])->name('api.developers.index');
+    Route::get('/developers/{email}/findings', [FindingApiController::class, 'developerFindings'])->name('api.developers.findings');
 
     Route::get('/test-cases', [TestCaseApiController::class, 'index'])->name('api.test-cases.index');
     Route::post('/test-cases', [TestCaseApiController::class, 'store'])->name('api.test-cases.store');

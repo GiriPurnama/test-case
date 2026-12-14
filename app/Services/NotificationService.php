@@ -14,6 +14,8 @@ class NotificationService
         'mention' => 'Sebutan pada komentar',
         'status' => 'Perubahan status temuan',
         'ready_to_test' => 'Temuan siap diuji',
+        'review_reminder' => 'Pengingat verifikasi ulang',
+        'review_escalation' => 'Eskalasi verifikasi ulang',
         'approval' => 'Approval & versi manual guide',
         'share_expiry' => 'Link publik kedaluwarsa',
         'critical' => 'Temuan kritis/tinggi',

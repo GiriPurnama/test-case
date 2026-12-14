@@ -13,8 +13,8 @@ use PhpOffice\PhpSpreadsheet\Style\Fill;
 class FindingsExport implements FromArray, WithEvents, WithTitle
 {
     public const HEADINGS = [
-        'No', 'Judul Temuan', 'Deskripsi', 'Severity', 'Status', 'Test Case', 'Modul',
-        'Proyek', 'PIC', 'Target Selesai', 'Dibuat', 'Umur (hari)', 'Ditutup Pada',
+        'No', 'Judul Temuan', 'Deskripsi', 'Severity', 'Prioritas', 'Status', 'Test Case', 'Modul',
+        'Proyek', 'PIC', 'Target Selesai', 'Sisa Waktu (hari)', 'Estimasi (md)', 'Dibuat', 'Umur (hari)', 'Ditutup Pada',
     ];
 
     /**
@@ -38,17 +38,22 @@ class FindingsExport implements FromArray, WithEvents, WithTitle
         ];
 
         foreach ($this->findings as $index => $finding) {
+            $remaining = $finding->isOpen() ? $finding->remainingDays() : null;
+
             $rows[] = [
                 $index + 1,
                 $finding->title,
                 $finding->description,
                 $finding->severityLabel(),
+                $finding->priorityLabel(),
                 $finding->statusLabel(),
                 $finding->testCase?->test_id ?: ($finding->test_case_id ? 'TC-'.$finding->test_case_id : '—'),
                 $finding->testCase?->module ?: '—',
                 $finding->project?->name ?: '—',
                 $finding->assignee?->name ?: '—',
                 $finding->due_date?->format('d/m/Y'),
+                $remaining,
+                $finding->estimated_mandays ? number_format($finding->estimated_mandays, 1, ',', '.') : '—',
                 $finding->created_at?->format('d/m/Y'),
                 $finding->ageInDays(),
                 $finding->closed_at?->format('d/m/Y'),
@@ -72,7 +77,7 @@ class FindingsExport implements FromArray, WithEvents, WithTitle
         return [
             AfterSheet::class => function (AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
-                $lastColumn = 'M';
+                $lastColumn = 'P';
                 $headerRow = 6;
 
                 $sheet->mergeCells("A1:{$lastColumn}1");
@@ -89,7 +94,7 @@ class FindingsExport implements FromArray, WithEvents, WithTitle
                     ],
                 ]);
 
-                foreach (['A' => 6, 'B' => 38, 'C' => 55, 'D' => 11, 'E' => 11, 'F' => 14, 'G' => 20, 'H' => 24, 'I' => 20, 'J' => 14, 'K' => 12, 'L' => 12, 'M' => 14] as $column => $width) {
+                foreach (['A' => 6, 'B' => 38, 'C' => 55, 'D' => 11, 'E' => 11, 'F' => 12, 'G' => 14, 'H' => 20, 'I' => 24, 'J' => 20, 'K' => 14, 'L' => 13, 'M' => 12, 'N' => 12, 'O' => 12, 'P' => 14] as $column => $width) {
                     $sheet->getColumnDimension($column)->setWidth($width);
                 }
 

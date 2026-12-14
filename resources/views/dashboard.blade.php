@@ -260,7 +260,7 @@
         </div>
     </div>
 
-    <div class="grid-2 mt-3">
+    <div class="grid-2 mt-3" style="align-items:stretch">
         <div class="card">
             <div class="card-header">
                 <div>
@@ -276,8 +276,16 @@
                         <div class="value" style="font-size:22px;font-weight:800">{{ number_format($findingStats['open'], 0, ',', '.') }}</div>
                     </div>
                     <div class="meta-item">
+                        <div class="label">Siap Diuji</div>
+                        <div class="value" style="font-size:22px;font-weight:800">{{ number_format($findingStats['ready'], 0, ',', '.') }}</div>
+                    </div>
+                    <div class="meta-item">
                         <div class="label">Melewati Target</div>
                         <div class="value" style="font-size:22px;font-weight:800;color:var(--red)">{{ number_format($findingStats['overdue'], 0, ',', '.') }}</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Total Temuan</div>
+                        <div class="value" style="font-size:22px;font-weight:800">{{ number_format($findingStats['total'], 0, ',', '.') }}</div>
                     </div>
                     @foreach (\App\Models\UatFinding::SEVERITIES as $value => $label)
                         <div class="meta-item">
@@ -336,7 +344,55 @@
         </div>
     </div>
 
-    <div class="grid-2 mt-3">
+    <div class="card mt-3">
+        <div class="card-header">
+            <div>
+                <h2>Beban Kerja Developer</h2>
+                <p>Issue yang ditugaskan ke setiap developer beserta prioritasnya.</p>
+            </div>
+            <a href="{{ route('findings.index') }}" class="btn btn-secondary btn-sm">Kelola Temuan</a>
+        </div>
+        <div class="card-body">
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Developer</th>
+                            <th>Total</th>
+                            <th>Dikerjakan</th>
+                            <th>Siap Diuji</th>
+                            <th>Terlambat</th>
+                            <th>Bloker</th>
+                            <th>High</th>
+                            <th>Medium</th>
+                            <th>Low</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($developerWorkload as $row)
+                            <tr>
+                                <td class="cell-title">{{ $row->developer?->name ?? 'Developer #'.$row->assignee_id }}</td>
+                                <td class="cell-muted">{{ (int) $row->total }}</td>
+                                <td class="cell-muted">{{ (int) $row->active }}</td>
+                                <td class="cell-muted">{{ (int) $row->ready }}</td>
+                                <td class="cell-muted" style="color:{{ ((int) $row->overdue) > 0 ? 'var(--red)' : 'inherit' }}">{{ (int) $row->overdue }}</td>
+                                <td class="cell-muted">{{ (int) $row->blocker }}</td>
+                                <td class="cell-muted">{{ (int) $row->high }}</td>
+                                <td class="cell-muted">{{ (int) $row->medium }}</td>
+                                <td class="cell-muted">{{ (int) $row->low }}</td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="9" class="cell-muted">Belum ada issue yang ditugaskan ke developer.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="grid-2 mt-3" style="align-items:stretch">
         <div class="card">
             <div class="card-header">
                 <div>

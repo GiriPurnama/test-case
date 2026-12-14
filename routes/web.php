@@ -73,49 +73,50 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::post('/profile/two-factor/recovery-codes', [TwoFactorController::class, 'recoveryCodes'])->name('two-factor.recovery-codes');
     Route::delete('/profile/two-factor', [TwoFactorController::class, 'disable'])->name('two-factor.disable');
 
-    Route::get('/test-cases/import', [TestCaseImportController::class, 'create'])->name('test-cases.import');
-    Route::post('/test-cases/import', [TestCaseImportController::class, 'store'])->name('test-cases.import.store');
-    Route::post('/test-cases/import/preview', [TestCaseImportController::class, 'preview'])->name('test-cases.import.preview');
-    Route::post('/test-cases/import/confirm', [TestCaseImportController::class, 'confirm'])->name('test-cases.import.confirm');
-    Route::get('/test-cases/template', [TestCaseImportController::class, 'template'])->name('test-cases.template');
-    Route::post('/test-cases/bulk-update', [TestCaseBulkController::class, 'update'])->name('test-cases.bulk-update');
-    Route::post('/test-cases/bulk-delete', [TestCaseBulkController::class, 'destroy'])->name('test-cases.bulk-delete');
-    Route::post('/test-cases/bulk-copy', [TestCaseBulkController::class, 'copy'])->name('test-cases.bulk-copy');
-    Route::post('/test-cases/bulk-assign-cycle', [TestCaseBulkController::class, 'assignCycle'])->name('test-cases.bulk-assign-cycle');
-    Route::get('/test-cases/{test_case}/copy', [TestCaseController::class, 'copy'])->name('test-cases.copy');
-    Route::patch('/test-cases/{test_case}/quick-update', [TestCaseController::class, 'quickUpdate'])->name('test-cases.quick-update');
-    Route::post('/test-cases/{test_case}/runs', [TestCaseRunController::class, 'store'])->name('test-cases.runs.store');
-    Route::get('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'index'])->name('test-case-steps.index');
-    Route::post('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'store'])->name('test-case-steps.store');
-    Route::put('/test-case-steps/{step}', [TestCaseStepController::class, 'update'])->name('test-case-steps.update');
-    Route::delete('/test-case-steps/{step}', [TestCaseStepController::class, 'destroy'])->name('test-case-steps.destroy');
-    Route::patch('/test-cases/{test_case}/assign', [TestCaseAssignmentController::class, 'update'])->name('test-cases.assign');
-    Route::post('/test-cases/{test_case}/tags', [TestCaseTagController::class, 'store'])->name('test-cases.tags.store');
-    Route::delete('/test-cases/{test_case}/tags/{tag}', [TestCaseTagController::class, 'destroy'])->name('test-cases.tags.destroy');
-    Route::post('/test-cases/{test_case}/requirements', [TestCaseRequirementController::class, 'store'])->name('test-cases.requirements.store');
-    Route::post('/test-cases/{test_case}/requirements/sync', [TestCaseRequirementController::class, 'sync'])->name('test-cases.requirements.sync');
-    Route::delete('/test-cases/{test_case}/requirements/{requirement}', [TestCaseRequirementController::class, 'destroy'])->name('test-cases.requirements.destroy');
+    Route::middleware('not.developer')->group(function () {
+        Route::get('/test-cases/import', [TestCaseImportController::class, 'create'])->name('test-cases.import');
+        Route::post('/test-cases/import', [TestCaseImportController::class, 'store'])->name('test-cases.import.store');
+        Route::post('/test-cases/import/preview', [TestCaseImportController::class, 'preview'])->name('test-cases.import.preview');
+        Route::post('/test-cases/import/confirm', [TestCaseImportController::class, 'confirm'])->name('test-cases.import.confirm');
+        Route::get('/test-cases/template', [TestCaseImportController::class, 'template'])->name('test-cases.template');
+        Route::post('/test-cases/bulk-update', [TestCaseBulkController::class, 'update'])->name('test-cases.bulk-update');
+        Route::post('/test-cases/bulk-delete', [TestCaseBulkController::class, 'destroy'])->name('test-cases.bulk-delete');
+        Route::post('/test-cases/bulk-copy', [TestCaseBulkController::class, 'copy'])->name('test-cases.bulk-copy');
+        Route::post('/test-cases/bulk-assign-cycle', [TestCaseBulkController::class, 'assignCycle'])->name('test-cases.bulk-assign-cycle');
+        Route::get('/test-cases/{test_case}/copy', [TestCaseController::class, 'copy'])->name('test-cases.copy');
+        Route::patch('/test-cases/{test_case}/quick-update', [TestCaseController::class, 'quickUpdate'])->name('test-cases.quick-update');
+        Route::post('/test-cases/{test_case}/runs', [TestCaseRunController::class, 'store'])->name('test-cases.runs.store');
+        Route::get('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'index'])->name('test-case-steps.index');
+        Route::post('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'store'])->name('test-case-steps.store');
+        Route::put('/test-case-steps/{step}', [TestCaseStepController::class, 'update'])->name('test-case-steps.update');
+        Route::delete('/test-case-steps/{step}', [TestCaseStepController::class, 'destroy'])->name('test-case-steps.destroy');
+        Route::patch('/test-cases/{test_case}/assign', [TestCaseAssignmentController::class, 'update'])->name('test-cases.assign');
+        Route::post('/test-cases/{test_case}/tags', [TestCaseTagController::class, 'store'])->name('test-cases.tags.store');
+        Route::delete('/test-cases/{test_case}/tags/{tag}', [TestCaseTagController::class, 'destroy'])->name('test-cases.tags.destroy');
+        Route::post('/test-cases/{test_case}/requirements', [TestCaseRequirementController::class, 'store'])->name('test-cases.requirements.store');
+        Route::post('/test-cases/{test_case}/requirements/sync', [TestCaseRequirementController::class, 'sync'])->name('test-cases.requirements.sync');
+        Route::delete('/test-cases/{test_case}/requirements/{requirement}', [TestCaseRequirementController::class, 'destroy'])->name('test-cases.requirements.destroy');
+        Route::post('/test-cases/{test_case}/evidence', [TestCaseEvidenceController::class, 'store'])->name('test-cases.evidence.store');
+        Route::get('/test-cases/{test_case}/evidence/zip', [TestCaseEvidenceController::class, 'downloadAll'])->name('test-cases.evidence.zip');
+        Route::get('/test-cases/{test_case}/guide-steps', [TestCaseEvidenceController::class, 'steps'])->name('test-cases.guide-steps.edit');
+        Route::put('/test-cases/{test_case}/guide-steps', [TestCaseEvidenceController::class, 'updateSteps'])->name('test-cases.guide-steps.update');
+        Route::put('/test-cases/{test_case}/evidence/{evidence}', [TestCaseEvidenceController::class, 'update'])->name('test-cases.evidence.update');
+        Route::delete('/test-cases/{test_case}/evidence/{evidence}', [TestCaseEvidenceController::class, 'destroy'])->name('test-cases.evidence.destroy');
+
+        Route::get('/export', [TestCaseExportController::class, 'index'])->name('export.index');
+        Route::get('/export/download', [TestCaseExportController::class, 'download'])->name('export.download');
+        Route::get('/export/pdf', [TestCaseExportController::class, 'downloadPdf'])->name('export.pdf');
+    });
+
+    // Tampilan baca tetap terbuka untuk developer (dibutuhkan saat mengerjakan temuan).
     Route::get('/test-cases/{test_case}/print', [TestCaseController::class, 'printable'])->name('test-cases.print');
-    Route::post('/test-cases/{test_case}/evidence', [TestCaseEvidenceController::class, 'store'])->name('test-cases.evidence.store');
-    Route::get('/test-cases/{test_case}/evidence/zip', [TestCaseEvidenceController::class, 'downloadAll'])->name('test-cases.evidence.zip');
-    Route::get('/test-cases/{test_case}/guide-steps', [TestCaseEvidenceController::class, 'steps'])->name('test-cases.guide-steps.edit');
-    Route::put('/test-cases/{test_case}/guide-steps', [TestCaseEvidenceController::class, 'updateSteps'])->name('test-cases.guide-steps.update');
     Route::get('/test-cases/{test_case}/evidence/{evidence}/download', [TestCaseEvidenceController::class, 'download'])->name('test-cases.evidence.download');
     Route::get('/test-cases/{test_case}/evidence/{evidence}/preview', [TestCaseEvidenceController::class, 'preview'])->name('test-cases.evidence.preview');
-    Route::put('/test-cases/{test_case}/evidence/{evidence}', [TestCaseEvidenceController::class, 'update'])->name('test-cases.evidence.update');
-    Route::delete('/test-cases/{test_case}/evidence/{evidence}', [TestCaseEvidenceController::class, 'destroy'])->name('test-cases.evidence.destroy');
-
-    Route::get('/export', [TestCaseExportController::class, 'index'])->name('export.index');
-    Route::get('/export/download', [TestCaseExportController::class, 'download'])->name('export.download');
-    Route::get('/export/pdf', [TestCaseExportController::class, 'downloadPdf'])->name('export.pdf');
 
     Route::get('/findings', [UatFindingController::class, 'index'])->name('findings.index');
     Route::get('/findings/board', [UatFindingController::class, 'board'])->name('findings.board');
     Route::get('/findings/board/state', [UatFindingController::class, 'boardState'])->name('findings.board.state');
     Route::get('/findings/analytics', UatFindingAnalyticsController::class)->name('findings.analytics');
-    Route::get('/findings/import', [UatFindingImportController::class, 'create'])->name('findings.import');
-    Route::post('/findings/import/preview', [UatFindingImportController::class, 'preview'])->name('findings.import.preview');
-    Route::post('/findings/import/confirm', [UatFindingImportController::class, 'confirm'])->name('findings.import.confirm');
     Route::get('/findings/export/excel', [UatFindingController::class, 'exportExcel'])->name('findings.export.excel');
     Route::get('/findings/export/pdf', [UatFindingController::class, 'exportPdf'])->name('findings.export.pdf');
     Route::post('/findings/bulk-update', [UatFindingBulkController::class, 'update'])->name('findings.bulk-update');
@@ -123,68 +124,89 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::get('/findings/create', [UatFindingController::class, 'create'])->name('findings.create');
     Route::post('/findings', [UatFindingController::class, 'store'])->name('findings.store');
     Route::patch('/findings/{finding}/status', [UatFindingController::class, 'updateStatus'])->name('findings.status');
-    Route::post('/findings/{finding}/retest', [UatFindingController::class, 'retest'])->name('findings.retest');
     Route::post('/findings/{finding}/comments', [UatFindingCommentController::class, 'store'])->name('findings.comments.store');
     Route::delete('/findings/{finding}/comments/{comment}', [UatFindingCommentController::class, 'destroy'])->name('findings.comments.destroy');
-    Route::post('/findings/{finding}/merge/{duplicate}', [UatFindingController::class, 'merge'])->name('findings.merge');
-    Route::post('/findings/{finding}/tracker', [UatFindingController::class, 'pushTracker'])->name('findings.tracker');
     Route::post('/findings/{finding}/attachments', [UatFindingAttachmentController::class, 'store'])->name('findings.attachments.store');
     Route::get('/findings/{finding}/attachments/{attachment}/download', [UatFindingAttachmentController::class, 'download'])->name('findings.attachments.download');
     Route::get('/findings/{finding}/attachments/{attachment}/preview', [UatFindingAttachmentController::class, 'preview'])->name('findings.attachments.preview');
     Route::put('/findings/{finding}/attachments/{attachment}', [UatFindingAttachmentController::class, 'update'])->name('findings.attachments.update');
     Route::delete('/findings/{finding}/attachments/{attachment}', [UatFindingAttachmentController::class, 'destroy'])->name('findings.attachments.destroy');
+    Route::middleware('not.developer')->group(function () {
+        Route::get('/findings/import', [UatFindingImportController::class, 'create'])->name('findings.import');
+        Route::post('/findings/import/preview', [UatFindingImportController::class, 'preview'])->name('findings.import.preview');
+        Route::post('/findings/import/confirm', [UatFindingImportController::class, 'confirm'])->name('findings.import.confirm');
+        Route::post('/findings/{finding}/retest', [UatFindingController::class, 'retest'])->name('findings.retest');
+        Route::post('/findings/{finding}/merge/{duplicate}', [UatFindingController::class, 'merge'])->name('findings.merge');
+        Route::post('/findings/{finding}/tracker', [UatFindingController::class, 'pushTracker'])->name('findings.tracker');
+    });
+
     Route::get('/findings/{finding}', [UatFindingController::class, 'show'])->name('findings.show');
     Route::get('/findings/{finding}/edit', [UatFindingController::class, 'edit'])->name('findings.edit');
     Route::put('/findings/{finding}', [UatFindingController::class, 'update'])->name('findings.update');
     Route::delete('/findings/{finding}', [UatFindingController::class, 'destroy'])->name('findings.destroy');
 
-    Route::get('/requirements', [RequirementController::class, 'index'])->name('requirements.index');
-    Route::get('/requirements/import', [RequirementController::class, 'importForm'])->name('requirements.import');
-    Route::post('/requirements/import', [RequirementController::class, 'importStore'])->name('requirements.import.store');
-    Route::get('/requirements/coverage/export', [RequirementController::class, 'exportCoverage'])->name('requirements.coverage.export');
-    Route::post('/requirements', [RequirementController::class, 'store'])->name('requirements.store');
-    Route::put('/requirements/{requirement}', [RequirementController::class, 'update'])->name('requirements.update');
-    Route::delete('/requirements/{requirement}', [RequirementController::class, 'destroy'])->name('requirements.destroy');
+    Route::middleware('not.developer')->group(function () {
+        Route::get('/requirements', [RequirementController::class, 'index'])->name('requirements.index');
+        Route::get('/requirements/import', [RequirementController::class, 'importForm'])->name('requirements.import');
+        Route::post('/requirements/import', [RequirementController::class, 'importStore'])->name('requirements.import.store');
+        Route::get('/requirements/coverage/export', [RequirementController::class, 'exportCoverage'])->name('requirements.coverage.export');
+        Route::post('/requirements', [RequirementController::class, 'store'])->name('requirements.store');
+        Route::put('/requirements/{requirement}', [RequirementController::class, 'update'])->name('requirements.update');
+        Route::delete('/requirements/{requirement}', [RequirementController::class, 'destroy'])->name('requirements.destroy');
 
-    Route::get('/cycles', [UatCycleController::class, 'index'])->name('cycles.index');
-    Route::get('/cycles/create', [UatCycleController::class, 'create'])->name('cycles.create');
-    Route::post('/cycles', [UatCycleController::class, 'store'])->name('cycles.store');
-    Route::get('/cycles/{cycle}/edit', [UatCycleController::class, 'edit'])->name('cycles.edit');
-    Route::put('/cycles/{cycle}', [UatCycleController::class, 'update'])->name('cycles.update');
-    Route::delete('/cycles/{cycle}', [UatCycleController::class, 'destroy'])->name('cycles.destroy');
-    Route::post('/cycles/{cycle}/assign', [UatCycleController::class, 'assign'])->name('cycles.assign');
+        Route::get('/cycles', [UatCycleController::class, 'index'])->name('cycles.index');
+        Route::get('/cycles/create', [UatCycleController::class, 'create'])->name('cycles.create');
+        Route::post('/cycles', [UatCycleController::class, 'store'])->name('cycles.store');
+        Route::get('/cycles/{cycle}/edit', [UatCycleController::class, 'edit'])->name('cycles.edit');
+        Route::put('/cycles/{cycle}', [UatCycleController::class, 'update'])->name('cycles.update');
+        Route::delete('/cycles/{cycle}', [UatCycleController::class, 'destroy'])->name('cycles.destroy');
+        Route::post('/cycles/{cycle}/assign', [UatCycleController::class, 'assign'])->name('cycles.assign');
 
-    Route::get('/approvals', [ModuleApprovalController::class, 'index'])->name('approvals.index');
-    Route::post('/approvals', [ModuleApprovalController::class, 'store'])->name('approvals.store');
-    Route::delete('/approvals/{approval}', [ModuleApprovalController::class, 'destroy'])->name('approvals.destroy');
+        Route::get('/approvals', [ModuleApprovalController::class, 'index'])->name('approvals.index');
+        Route::post('/approvals', [ModuleApprovalController::class, 'store'])->name('approvals.store');
+        Route::delete('/approvals/{approval}', [ModuleApprovalController::class, 'destroy'])->name('approvals.destroy');
+
+        Route::get('/manual-guide', [ManualGuideController::class, 'index'])->name('manual-guide.index');
+        Route::get('/manual-guide/history', [ManualGuideController::class, 'history'])->name('manual-guide.history');
+        Route::get('/manual-guide/history/compare', [ManualGuideController::class, 'compare'])->name('manual-guide.history.compare');
+        Route::post('/manual-guide/history/{export}/reexport', [ManualGuideController::class, 'reexport'])->name('manual-guide.history.reexport');
+        Route::post('/manual-guide/history/{export}/approve', [ManualGuideController::class, 'approveHistory'])->name('manual-guide.history.approve');
+        Route::put('/manual-guide/history/{export}', [ManualGuideController::class, 'updateHistory'])->name('manual-guide.history.update');
+        Route::post('/manual-guide/history/{export}/share', [ManualGuideController::class, 'shareHistory'])->name('manual-guide.history.share');
+        Route::delete('/manual-guide/history/{export}/share', [ManualGuideController::class, 'unshareHistory'])->name('manual-guide.history.unshare');
+        Route::get('/manual-guide/history/{export}/download', [ManualGuideController::class, 'downloadHistory'])->name('manual-guide.history.download');
+        Route::delete('/manual-guide/history/{export}', [ManualGuideController::class, 'destroyHistory'])->name('manual-guide.history.destroy');
+        Route::get('/manual-guide/preview', [ManualGuideController::class, 'preview'])->name('manual-guide.preview');
+        Route::get('/manual-guide/download', [ManualGuideController::class, 'download'])->name('manual-guide.download');
+
+        Route::get('/tags', [TagController::class, 'index'])->name('tags.index');
+        Route::put('/tags/{tag}', [TagController::class, 'update'])->name('tags.update');
+        Route::post('/tags/{tag}/merge', [TagController::class, 'merge'])->name('tags.merge');
+        Route::delete('/tags/{tag}', [TagController::class, 'destroy'])->name('tags.destroy');
+
+        Route::get('/users/create', [RegisterUserController::class, 'create'])->name('users.create');
+        Route::post('/users', [RegisterUserController::class, 'store'])->name('users.store');
+    });
 
     Route::post('/saved-filters', [SavedFilterController::class, 'store'])->name('saved-filters.store');
     Route::delete('/saved-filters/{saved_filter}', [SavedFilterController::class, 'destroy'])->name('saved-filters.destroy');
     Route::post('/saved-finding-views', [SavedFindingViewController::class, 'store'])->name('saved-finding-views.store');
     Route::delete('/saved-finding-views/{view}', [SavedFindingViewController::class, 'destroy'])->name('saved-finding-views.destroy');
 
-    Route::get('/manual-guide', [ManualGuideController::class, 'index'])->name('manual-guide.index');
-    Route::get('/manual-guide/history', [ManualGuideController::class, 'history'])->name('manual-guide.history');
-    Route::get('/manual-guide/history/compare', [ManualGuideController::class, 'compare'])->name('manual-guide.history.compare');
-    Route::post('/manual-guide/history/{export}/reexport', [ManualGuideController::class, 'reexport'])->name('manual-guide.history.reexport');
-    Route::post('/manual-guide/history/{export}/approve', [ManualGuideController::class, 'approveHistory'])->name('manual-guide.history.approve');
-    Route::put('/manual-guide/history/{export}', [ManualGuideController::class, 'updateHistory'])->name('manual-guide.history.update');
-    Route::post('/manual-guide/history/{export}/share', [ManualGuideController::class, 'shareHistory'])->name('manual-guide.history.share');
-    Route::delete('/manual-guide/history/{export}/share', [ManualGuideController::class, 'unshareHistory'])->name('manual-guide.history.unshare');
-    Route::get('/manual-guide/history/{export}/download', [ManualGuideController::class, 'downloadHistory'])->name('manual-guide.history.download');
-    Route::delete('/manual-guide/history/{export}', [ManualGuideController::class, 'destroyHistory'])->name('manual-guide.history.destroy');
-    Route::get('/manual-guide/preview', [ManualGuideController::class, 'preview'])->name('manual-guide.preview');
-    Route::get('/manual-guide/download', [ManualGuideController::class, 'download'])->name('manual-guide.download');
-
-    Route::resource('projects', TestProjectController::class)->except(['show']);
-
+    Route::get('/projects', [TestProjectController::class, 'index'])->name('projects.index');
     Route::get('/projects/{project}/gantt', ProjectGanttController::class)->name('projects.gantt');
-    Route::post('/projects/{project}/phases', [ProjectPhaseController::class, 'store'])->name('projects.phases.store');
-    Route::put('/projects/{project}/phases/{phase}', [ProjectPhaseController::class, 'update'])->name('projects.phases.update');
-    Route::delete('/projects/{project}/phases/{phase}', [ProjectPhaseController::class, 'destroy'])->name('projects.phases.destroy');
+    Route::get('/projects/{project}/gantt/export/pdf', [ProjectGanttController::class, 'exportPdf'])->name('projects.gantt.export.pdf');
 
-    Route::get('/users/create', [RegisterUserController::class, 'create'])->name('users.create');
-    Route::post('/users', [RegisterUserController::class, 'store'])->name('users.store');
+    Route::middleware('not.developer')->group(function () {
+        Route::get('/projects/create', [TestProjectController::class, 'create'])->name('projects.create');
+        Route::post('/projects', [TestProjectController::class, 'store'])->name('projects.store');
+        Route::get('/projects/{project}/edit', [TestProjectController::class, 'edit'])->name('projects.edit');
+        Route::put('/projects/{project}', [TestProjectController::class, 'update'])->name('projects.update');
+        Route::delete('/projects/{project}', [TestProjectController::class, 'destroy'])->name('projects.destroy');
+        Route::post('/projects/{project}/phases', [ProjectPhaseController::class, 'store'])->name('projects.phases.store');
+        Route::put('/projects/{project}/phases/{phase}', [ProjectPhaseController::class, 'update'])->name('projects.phases.update');
+        Route::delete('/projects/{project}/phases/{phase}', [ProjectPhaseController::class, 'destroy'])->name('projects.phases.destroy');
+    });
 
     Route::middleware('admin')->group(function () {
         Route::get('/users', [UserManagementController::class, 'index'])->name('users.index');
@@ -198,10 +220,17 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::post('/settings/integrations/test', [IntegrationSettingsController::class, 'test'])->name('settings.integrations.test');
     });
 
-    Route::get('/tags', [TagController::class, 'index'])->name('tags.index');
-    Route::put('/tags/{tag}', [TagController::class, 'update'])->name('tags.update');
-    Route::post('/tags/{tag}/merge', [TagController::class, 'merge'])->name('tags.merge');
-    Route::delete('/tags/{tag}', [TagController::class, 'destroy'])->name('tags.destroy');
+    Route::middleware('not.developer')->group(function () {
+        Route::get('/test-cases/create', [TestCaseController::class, 'create'])->name('test-cases.create');
+        Route::post('/test-cases', [TestCaseController::class, 'store'])->name('test-cases.store');
+    });
 
-    Route::resource('test-cases', TestCaseController::class);
+    Route::get('/test-cases', [TestCaseController::class, 'index'])->name('test-cases.index');
+    Route::get('/test-cases/{test_case}', [TestCaseController::class, 'show'])->name('test-cases.show');
+
+    Route::middleware('not.developer')->group(function () {
+        Route::get('/test-cases/{test_case}/edit', [TestCaseController::class, 'edit'])->name('test-cases.edit');
+        Route::put('/test-cases/{test_case}', [TestCaseController::class, 'update'])->name('test-cases.update');
+        Route::delete('/test-cases/{test_case}', [TestCaseController::class, 'destroy'])->name('test-cases.destroy');
+    });
 });

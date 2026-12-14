@@ -154,15 +154,18 @@
         <table class="data">
             <thead>
                 <tr>
-                    <th style="width:4%">No</th>
-                    <th style="width:20%">Judul Temuan</th>
-                    <th style="width:26%">Deskripsi</th>
-                    <th style="width:8%">Severity</th>
-                    <th style="width:8%">Status</th>
-                    <th style="width:10%">Test Case</th>
-                    <th style="width:10%">PIC</th>
+                    <th style="width:3%">No</th>
+                    <th style="width:17%">Judul Temuan</th>
+                    <th style="width:21%">Deskripsi</th>
+                    <th style="width:6%">Severity</th>
+                    <th style="width:6%">Prioritas</th>
+                    <th style="width:7%">Status</th>
+                    <th style="width:8%">Test Case</th>
+                    <th style="width:8%">PIC</th>
                     <th style="width:7%">Target</th>
-                    <th style="width:7%">Dibuat</th>
+                    <th style="width:6%">Sisa</th>
+                    <th style="width:5%">Est. (md)</th>
+                    <th style="width:6%">Dibuat</th>
                 </tr>
             </thead>
             <tbody>
@@ -172,6 +175,7 @@
                         <td>{{ $finding->title }}</td>
                         <td>{{ $finding->description ?: '—' }}</td>
                         <td>{{ $finding->severityLabel() }}</td>
+                        <td>{{ $finding->priorityLabel() }}</td>
                         <td>{{ $finding->statusLabel() }}</td>
                         <td>
                             {{ $finding->testCase?->test_id ?: ($finding->test_case_id ? 'TC-'.$finding->test_case_id : '—') }}
@@ -181,6 +185,14 @@
                         </td>
                         <td>{{ $finding->assignee?->name ?? '—' }}</td>
                         <td>{{ $finding->due_date?->format('d/m/Y') ?? '—' }}</td>
+                        <td>
+                            @if ($finding->isOpen() && $finding->remainingDays() !== null)
+                                {{ $finding->remainingDays() >= 0 ? $finding->remainingDays().' hr' : 'terlambat '.-$finding->remainingDays().' hr' }}
+                            @else
+                                —
+                            @endif
+                        </td>
+                        <td>{{ $finding->estimated_mandays ? number_format($finding->estimated_mandays, 1, ',', '.') : '—' }}</td>
                         <td>{{ $finding->created_at?->format('d/m/Y') }}</td>
                     </tr>
                 @endforeach

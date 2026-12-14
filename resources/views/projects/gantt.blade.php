@@ -15,7 +15,10 @@
         </div>
         <div class="page-actions">
             <a href="{{ route('projects.index') }}" class="btn btn-secondary">Daftar Proyek</a>
-            <a href="{{ route('projects.edit', $project) }}" class="btn btn-secondary">Edit Proyek</a>
+            <a href="{{ route('projects.gantt.export.pdf', $project) }}" class="btn btn-secondary">Export PDF</a>
+            @if (! auth()->user()->isDeveloper())
+                <a href="{{ route('projects.edit', $project) }}" class="btn btn-secondary">Edit Proyek</a>
+            @endif
             <a href="{{ route('findings.index', ['project_id' => $project->id]) }}" class="btn btn-secondary">Daftar Temuan</a>
         </div>
     </div>
@@ -32,12 +35,24 @@
                     <div class="value"><strong>{{ $stats['completed_phases'] }}</strong> ({{ $stats['progress'] }}%)</div>
                 </div>
                 <div class="field col-3">
+                    <div class="label">Jalur Kritis</div>
+                    <div class="value"><strong>{{ $stats['critical_phases'] }}</strong> fase tanpa cadangan waktu</div>
+                </div>
+                <div class="field col-3">
                     <div class="label">Mandays Fase</div>
                     <div class="value"><strong>{{ number_format($stats['phase_mandays'], 1, ',', '.') }}</strong> md</div>
                 </div>
                 <div class="field col-3">
                     <div class="label">Mandays Issue</div>
                     <div class="value"><strong>{{ number_format($stats['issue_mandays'], 1, ',', '.') }}</strong> md</div>
+                </div>
+                <div class="field col-3">
+                    <div class="label">Issue</div>
+                    <div class="value"><strong>{{ $stats['issues'] }}</strong> ({{ $stats['open_issues'] }} terbuka)</div>
+                </div>
+                <div class="field col-3">
+                    <div class="label">Siap Diuji</div>
+                    <div class="value"><strong>{{ $stats['ready_issues'] }}</strong> menunggu verifikasi</div>
                 </div>
             </div>
 
@@ -53,6 +68,9 @@
             <div>
                 <h2>Gantt Chart</h2>
                 <p>Bar batang menampilkan rentang waktu tiap fase dan issue. Semakin ke kanan berarti semakin akhir.</p>
+                @if ($canManage)
+                    <p class="gantt-drag-hint">Seret batang fase untuk menggeser tanggal rencana.</p>
+                @endif
             </div>
         </div>
         <div class="card-body">
@@ -70,17 +88,43 @@
                     @foreach ($phaseRows as $row)
                         <div class="gantt-row">
                             <div class="gantt-label">
-                                <div class="cell-title">{{ $row['phase']->name }}</div>
+                                <div class="cell-title">
+                                    {{ $row['phase']->name }}
+                                    @if ($row['critical'])
+                                        <span class="badge badge-failed">Kritis</span>
+                                    @endif
+                                    @if ($row['slipped'])
+                                        <span class="badge badge-blocked">Melewati rencana</span>
+                                    @endif
+                                </div>
                                 <div class="cell-sub">
                                     {{ $row['label'] }} · {{ number_format($row['phase']->mandays, 1, ',', '.') }} md · {{ $row['phase']->statusLabel() }}
+                                    @if ($row['float'] !== null)
+                                        · cadangan {{ $row['float'] }} hari
+                                    @endif
                                 </div>
                             </div>
                             <div class="gantt-track">
-                                <div class="gantt-bar gantt-bar-phase phase-{{ $row['phase']->status }}"
+                                @if ($row['baseline'])
+                                    <div class="gantt-bar gantt-bar-baseline"
+                                        style="left: {{ $row['baseline']['left'] }}%; width: {{ $row['baseline']['width'] }}%"
+                                        title="Rencana awal: {{ $row['baseline']['label'] }}"></div>
+                                @endif
+                                <div class="gantt-bar gantt-bar-phase phase-{{ $row['phase']->status }} @if ($row['critical']) is-critical @endif"
                                     style="left: {{ $row['left'] }}%; width: {{ $row['width'] }}%"
-                                    title="{{ $row['phase']->name }} · {{ $row['label'] }} · {{ number_format($row['phase']->mandays, 1, ',', '.') }} mandays">
-                                    <span>{{ number_format($row['phase']->mandays, 1, ',', '.') }} md</span>
-                                </div>
+                                    @if ($canManage)
+                                        data-phase-drag="1"
+                                        data-url="{{ route('projects.phases.update', [$project, $row['phase']]) }}"
+                                        data-name="{{ $row['phase']->name }}"
+                                        data-start="{{ $row['phase']->start_date->format('Y-m-d') }}"
+                                        data-end="{{ $row['phase']->end_date->format('Y-m-d') }}"
+                                        data-mandays="{{ $row['phase']->mandays }}"
+                                        data-status="{{ $row['phase']->status }}"
+                                        title="{{ $row['phase']->name }} · {{ $row['label'] }} · {{ number_format($row['phase']->mandays, 1, ',', '.') }} mandays. Seret untuk menggeser tanggal."
+                                    @else
+                                        title="{{ $row['phase']->name }} · {{ $row['label'] }} · {{ number_format($row['phase']->mandays, 1, ',', '.') }} mandays"
+                                    @endif
+                                ><span>{{ number_format($row['phase']->mandays, 1, ',', '.') }} md</span></div>
                             </div>
                         </div>
                     @endforeach
@@ -123,6 +167,8 @@
                 <span class="legend-item"><i class="legend-dot phase-berjalan"></i> Berjalan</span>
                 <span class="legend-item"><i class="legend-dot phase-selesai"></i> Selesai</span>
                 <span class="legend-item"><i class="legend-dot phase-tertunda"></i> Tertunda</span>
+                <span class="legend-item"><i class="legend-dot legend-baseline"></i> Rencana Awal (Baseline)</span>
+                <span class="legend-item"><i class="legend-dot legend-critical"></i> Jalur Kritis</span>
                 <span class="legend-item"><i class="legend-dot priority-blocker"></i> Bloker</span>
                 <span class="legend-item"><i class="legend-dot priority-high"></i> High</span>
                 <span class="legend-item"><i class="legend-dot priority-medium"></i> Medium</span>
@@ -170,8 +216,19 @@
                             @endforeach
                         </select>
                     </div>
+                    <div class="field col-4">
+                        <label for="phase_baseline_start">Rencana Awal (Baseline)</label>
+                        <input id="phase_baseline_start" type="date" name="baseline_start_date" class="input @error('baseline_start_date') is-invalid @enderror">
+                        @error('baseline_start_date')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="field col-4">
+                        <label for="phase_baseline_end">Rencana Awal Selesai</label>
+                        <input id="phase_baseline_end" type="date" name="baseline_end_date" class="input @error('baseline_end_date') is-invalid @enderror">
+                        @error('baseline_end_date')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
                     <div class="field col-12">
                         <button type="submit" class="btn btn-primary">Tambah Fase</button>
+                        <span class="hint" style="margin-left:10px">Isi baseline untuk membandingkan rencana awal dengan realisasi (jalur kritis & keterlambatan).</span>
                     </div>
                 </form>
 
@@ -221,6 +278,8 @@
                                             'name' => $row['phase']->name,
                                             'start_date' => $row['phase']->start_date->format('Y-m-d'),
                                             'end_date' => $row['phase']->end_date->format('Y-m-d'),
+                                            'baseline_start_date' => $row['phase']->baseline_start_date?->format('Y-m-d'),
+                                            'baseline_end_date' => $row['phase']->baseline_end_date?->format('Y-m-d'),
                                             'mandays' => $row['phase']->mandays,
                                             'status' => $row['phase']->status,
                                             'notes' => $row['phase']->notes,
@@ -340,6 +399,14 @@
                                 @endforeach
                             </select>
                         </div>
+                        <div class="field col-4">
+                            <label for="edit_phase_baseline_start">Rencana Awal (Baseline)</label>
+                            <input id="edit_phase_baseline_start" type="date" name="baseline_start_date" class="input">
+                        </div>
+                        <div class="field col-4">
+                            <label for="edit_phase_baseline_end">Rencana Awal Selesai</label>
+                            <input id="edit_phase_baseline_end" type="date" name="baseline_end_date" class="input">
+                        </div>
                         <div class="field col-12">
                             <label for="edit_phase_notes">Catatan</label>
                             <input id="edit_phase_notes" type="text" name="notes" class="input" maxlength="2000">
@@ -374,6 +441,11 @@
         .gantt-bar-phase.phase-berjalan { background: #1d4ed8; }
         .gantt-bar-phase.phase-selesai { background: #15803d; }
         .gantt-bar-phase.phase-tertunda { background: #b91c1c; }
+        .gantt-bar-phase.is-critical { box-shadow: 0 0 0 2px #b91c1c; }
+        .gantt-bar-baseline { top: 4px; height: 8px; background: #cbd5e1; border-radius: 3px; box-shadow: none; }
+        .gantt-bar-phase[data-phase-drag] { cursor: ew-resize; }
+        .gantt-bar-phase.dragging { opacity: .7; }
+        .gantt-drag-hint { font-size: 11px; color: #64748b; }
         .gantt-bar-issue.priority-low { background: #64748b; }
         .gantt-bar-issue.priority-medium { background: #0f766e; }
         .gantt-bar-issue.priority-high { background: #c2410c; }
@@ -388,6 +460,8 @@
         .legend-dot.phase-selesai { background: #15803d; }
         .legend-dot.phase-tertunda { background: #b91c1c; }
         .legend-dot.priority-low { background: #64748b; }
+        .legend-dot.legend-baseline { background: #cbd5e1; }
+        .legend-dot.legend-critical { background: #b91c1c; }
         .legend-dot.priority-medium { background: #0f766e; }
         .legend-dot.priority-high { background: #c2410c; }
         .legend-dot.priority-blocker { background: #991b1b; }
@@ -405,34 +479,137 @@
             var card = document.getElementById('phaseEditCard');
             var form = document.getElementById('phaseEditForm');
 
-            if (! card || ! form) {
-                return;
+            if (card && form) {
+                document.querySelectorAll('[data-phase-edit]').forEach(function (button) {
+                    button.addEventListener('click', function () {
+                        var data = JSON.parse(button.getAttribute('data-phase-edit'));
+
+                        form.action = '{{ route('projects.phases.update', [$project, ':phase']) }}'.replace(':phase', data.id);
+                        form.querySelector('#edit_phase_name').value = data.name || '';
+                        form.querySelector('#edit_phase_start').value = data.start_date || '';
+                        form.querySelector('#edit_phase_end').value = data.end_date || '';
+                        form.querySelector('#edit_phase_mandays').value = data.mandays || 0;
+                        form.querySelector('#edit_phase_status').value = data.status || 'belum_mulai';
+                        form.querySelector('#edit_phase_baseline_start').value = data.baseline_start_date || '';
+                        form.querySelector('#edit_phase_baseline_end').value = data.baseline_end_date || '';
+                        form.querySelector('#edit_phase_notes').value = data.notes || '';
+
+                        card.style.display = '';
+                        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    });
+                });
+
+                var cancel = document.getElementById('phaseEditCancel');
+
+                if (cancel) {
+                    cancel.addEventListener('click', function () {
+                        card.style.display = 'none';
+                    });
+                }
             }
 
-            document.querySelectorAll('[data-phase-edit]').forEach(function (button) {
-                button.addEventListener('click', function () {
-                    var data = JSON.parse(button.getAttribute('data-phase-edit'));
+            // Seret batang fase untuk menggeser tanggal rencana.
+            var totalDays = {{ $timeline->totalDays }};
+            var dragging = null;
 
-                    form.action = '{{ route('projects.phases.update', [$project, ':phase']) }}'.replace(':phase', data.id);
-                    form.querySelector('#edit_phase_name').value = data.name || '';
-                    form.querySelector('#edit_phase_start').value = data.start_date || '';
-                    form.querySelector('#edit_phase_end').value = data.end_date || '';
-                    form.querySelector('#edit_phase_mandays').value = data.mandays || 0;
-                    form.querySelector('#edit_phase_status').value = data.status || 'belum_mulai';
-                    form.querySelector('#edit_phase_notes').value = data.notes || '';
+            function parseDate(value) {
+                var parts = value.split('-');
+                return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            }
 
-                    card.style.display = '';
-                    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            function formatDate(date) {
+                var month = String(date.getMonth() + 1).padStart(2, '0');
+                var day = String(date.getDate()).padStart(2, '0');
+                return date.getFullYear() + '-' + month + '-' + day;
+            }
+
+            function shiftDays(value, days) {
+                var date = parseDate(value);
+                date.setDate(date.getDate() + days);
+                return formatDate(date);
+            }
+
+            document.querySelectorAll('[data-phase-drag]').forEach(function (bar) {
+                bar.addEventListener('mousedown', function (event) {
+                    event.preventDefault();
+                    dragging = {
+                        bar: bar,
+                        startX: event.clientX,
+                        start: bar.getAttribute('data-start'),
+                        end: bar.getAttribute('data-end'),
+                        left: parseFloat(bar.style.left) || 0,
+                        width: parseFloat(bar.style.width) || 0,
+                        moved: false
+                    };
+
+                    bar.classList.add('dragging');
                 });
             });
 
-            var cancel = document.getElementById('phaseEditCancel');
+            document.addEventListener('mousemove', function (event) {
+                if (! dragging) {
+                    return;
+                }
 
-            if (cancel) {
-                cancel.addEventListener('click', function () {
-                    card.style.display = 'none';
+                var track = dragging.bar.parentElement;
+                var pixelsPerDay = track.clientWidth / totalDays;
+
+                if (! pixelsPerDay) {
+                    return;
+                }
+
+                var delta = Math.round((event.clientX - dragging.startX) / pixelsPerDay);
+
+                if (delta === 0) {
+                    return;
+                }
+
+                dragging.moved = true;
+                dragging.delta = delta;
+
+                dragging.bar.style.left = Math.max(0, dragging.left + (delta / totalDays) * 100) + '%';
+            });
+
+            document.addEventListener('mouseup', function () {
+                if (! dragging) {
+                    return;
+                }
+
+                var current = dragging;
+                dragging = null;
+
+                current.bar.classList.remove('dragging');
+
+                if (! current.moved || ! current.delta) {
+                    return;
+                }
+
+                var payload = {
+                    name: current.bar.getAttribute('data-name'),
+                    start_date: shiftDays(current.start, current.delta),
+                    end_date: shiftDays(current.end, current.delta),
+                    mandays: current.bar.getAttribute('data-mandays'),
+                    status: current.bar.getAttribute('data-status')
+                };
+
+                fetch(current.bar.getAttribute('data-url'), {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                    },
+                    body: JSON.stringify(payload)
+                }).then(function (response) {
+                    if (response.ok) {
+                        window.location.reload();
+                    } else {
+                        alert('Tanggal fase gagal diperbarui.');
+                    }
+                }).catch(function () {
+                    alert('Tanggal fase gagal diperbarui.');
                 });
-            }
+            });
         });
     </script>
 @endpush

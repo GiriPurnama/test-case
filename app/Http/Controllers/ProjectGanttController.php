@@ -6,7 +6,10 @@ use App\Models\ProjectPhase;
 use App\Models\TestProject;
 use App\Models\UatFinding;
 use App\Support\GanttTimeline;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 class ProjectGanttController extends Controller
@@ -15,6 +18,66 @@ class ProjectGanttController extends Controller
     {
         abort_if(! $project->isVisibleTo($request->user()), 403);
 
+        [$phases, $findings, $timeline] = $this->data($request, $project);
+
+        $phaseRows = $this->phaseRows($phases, $timeline);
+
+        return view('projects.gantt', [
+            'project' => $project,
+            'phaseRows' => $phaseRows,
+            'issueRows' => $this->issueRows($findings, $timeline),
+            'timeline' => $timeline,
+            'stats' => $this->stats($phaseRows, $findings),
+            'canManage' => $this->canManage($request, $project),
+        ]);
+    }
+
+    /**
+     * Unduh Gantt chart proyek dalam format PDF.
+     */
+    public function exportPdf(Request $request, TestProject $project)
+    {
+        abort_if(! $project->isVisibleTo($request->user()), 403);
+
+        [$phases, $findings, $timeline] = $this->data($request, $project);
+
+        $phaseRows = $this->phaseRows($phases, $timeline);
+
+        $pdf = Pdf::loadView('projects.gantt-pdf', [
+            'project' => $project,
+            'phaseRows' => $phaseRows,
+            'issueRows' => $this->issueRows($findings, $timeline),
+            'timeline' => $timeline,
+            'stats' => $this->stats($phaseRows, $findings),
+            'generatedAt' => Carbon::now(),
+        ])->setPaper('a4', 'landscape');
+
+        $pdf->render();
+
+        $dompdf = $pdf->getDomPDF();
+        $dompdf->getCanvas()->page_text(
+            760,
+            540,
+            'Halaman {PAGE_NUM} dari {PAGE_COUNT}',
+            $dompdf->getFontMetrics()->getFont('DejaVu Sans', 'normal'),
+            7,
+            [0.58, 0.64, 0.72],
+        );
+
+        return response()->streamDownload(
+            fn () => print ($pdf->output()),
+            'gantt-'.str($project->name)->slug().'-'.Carbon::now()->format('Y-m-d').'.pdf',
+            ['Content-Type' => 'application/pdf'],
+        );
+    }
+
+    /**
+     * Data timeline proyek: fase, temuan, dan rentang waktu.
+     *
+     * @return array{0: Collection<int, ProjectPhase>, 1: Collection<int, UatFinding>, 2: GanttTimeline}
+     */
+    private function data(Request $request, TestProject $project): array
+    {
         $phases = $project->phases()->get();
 
         $findings = UatFinding::query()
@@ -28,20 +91,62 @@ class ProjectGanttController extends Controller
             ->orderBy('due_date')
             ->get();
 
-        $timeline = GanttTimeline::build($phases, $findings);
+        return [$phases, $findings, GanttTimeline::build($phases, $findings)];
+    }
 
-        $phaseRows = $phases->map(function (ProjectPhase $phase) use ($timeline) {
+    /**
+     * Baris Gantt untuk setiap fase, lengkap dengan baseline dan jalur kritis.
+     *
+     * @param  Collection<int, ProjectPhase>  $phases
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function phaseRows($phases, GanttTimeline $timeline)
+    {
+        $sorted = $phases->sortBy(fn (ProjectPhase $phase) => $phase->start_date->timestamp)->values();
+
+        return $sorted->map(function (ProjectPhase $phase, int $index) use ($sorted, $timeline) {
             $span = $timeline->span($phase->start_date, $phase->end_date);
+            $next = $sorted->get($index + 1);
+
+            // Jarak (float) menuju fase berikutnya: 0 berarti tidak ada cadangan waktu.
+            $float = $next
+                ? (int) $phase->end_date->diffInDays($next->start_date)
+                : null;
+
+            $baseline = null;
+
+            if ($phase->hasBaseline()) {
+                $baselineSpan = $timeline->span($phase->baseline_start_date, $phase->baseline_end_date);
+
+                $baseline = [
+                    'left' => $baselineSpan['left'],
+                    'width' => $baselineSpan['width'],
+                    'label' => $phase->baseline_start_date->format('d/m').' - '.$phase->baseline_end_date->format('d/m/Y'),
+                ];
+            }
 
             return [
                 'phase' => $phase,
                 'left' => $span['left'],
                 'width' => $span['width'],
                 'label' => $phase->start_date->format('d/m').' - '.$phase->end_date->format('d/m/Y'),
+                'baseline' => $baseline,
+                'float' => $float,
+                'critical' => $float !== null && $float <= 0,
+                'slipped' => $phase->isSlipped(),
             ];
         });
+    }
 
-        $issueRows = $findings->map(function (UatFinding $finding) use ($timeline) {
+    /**
+     * Baris Gantt untuk setiap temuan.
+     *
+     * @param  Collection<int, UatFinding>  $findings
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function issueRows($findings, GanttTimeline $timeline)
+    {
+        return $findings->map(function (UatFinding $finding) use ($timeline) {
             $start = $finding->created_at?->copy()->startOfDay() ?? $timeline->start->copy();
             $end = $finding->closed_at?->copy()->startOfDay()
                 ?? $finding->due_date?->copy()->startOfDay()
@@ -57,26 +162,46 @@ class ProjectGanttController extends Controller
                 'label' => $start->format('d/m').' - '.$end->format('d/m/Y'),
             ];
         });
+    }
 
-        $totalMandays = (float) $phases->sum('mandays');
-        $issueMandays = (float) $findings->sum('estimated_mandays');
+    /**
+     * @param  Collection<int, array<string, mixed>>  $phaseRows
+     * @param  Collection<int, UatFinding>  $findings
+     * @return array<string, mixed>
+     */
+    private function stats($phaseRows, $findings): array
+    {
+        $phases = $phaseRows->pluck('phase');
         $completedPhases = $phases->where('status', 'selesai')->count();
 
-        return view('projects.gantt', [
-            'project' => $project,
-            'phaseRows' => $phaseRows,
-            'issueRows' => $issueRows,
-            'timeline' => $timeline,
-            'stats' => [
-                'phases' => $phases->count(),
-                'completed_phases' => $completedPhases,
-                'phase_mandays' => $totalMandays,
-                'issue_mandays' => $issueMandays,
-                'issues' => $findings->count(),
-                'open_issues' => $findings->filter(fn (UatFinding $finding) => $finding->isOpen())->count(),
-                'progress' => $phases->count() > 0 ? round($completedPhases / $phases->count() * 100, 1) : 0.0,
-            ],
-            'canManage' => ! $request->user()->isDeveloper(),
-        ]);
+        return [
+            'phases' => $phases->count(),
+            'completed_phases' => $completedPhases,
+            'phase_mandays' => (float) $phases->sum('mandays'),
+            'issue_mandays' => (float) $findings->sum('estimated_mandays'),
+            'issues' => $findings->count(),
+            'open_issues' => $findings->filter(fn (UatFinding $finding) => $finding->isOpen())->count(),
+            'ready_issues' => $findings->filter(fn (UatFinding $finding) => $finding->isReadyForTest())->count(),
+            'critical_phases' => $phaseRows->where('critical', true)->count(),
+            'progress' => $phases->count() > 0 ? round($completedPhases / $phases->count() * 100, 1) : 0.0,
+        ];
+    }
+
+    /**
+     * Apakah pengguna boleh mengelola timeline proyek.
+     */
+    private function canManage(Request $request, TestProject $project): bool
+    {
+        $user = $request->user();
+
+        if ($user->isDeveloper()) {
+            return false;
+        }
+
+        if ($user->isAdmin() || $project->isMember($user)) {
+            return true;
+        }
+
+        return ! $project->members()->exists();
     }
 }

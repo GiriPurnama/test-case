@@ -8,6 +8,7 @@ use App\Models\TestProject;
 use App\Models\UatCycle;
 use App\Models\UatFinding;
 use App\Models\User;
+use App\Services\DeveloperWorkloadService;
 use App\Support\TestCaseFilters;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -90,6 +91,7 @@ class DashboardController extends Controller
             'findingAging' => $this->findingAging(),
             'guideReadiness' => $this->guideReadiness($filters),
             'testerWorkload' => $this->testerWorkload(),
+            'developerWorkload' => $this->developerWorkload(),
             'activeCycles' => $this->activeCycles(),
         ]);
     }
@@ -136,7 +138,9 @@ class DashboardController extends Controller
 
         return [
             'open' => (clone $open)->count(),
+            'ready' => UatFinding::query()->visibleTo(auth()->user())->where('status', 'siap_uji')->count(),
             'overdue' => (clone $open)->whereNotNull('due_date')->whereDate('due_date', '<', now())->count(),
+            'total' => UatFinding::query()->visibleTo(auth()->user())->count(),
             'by_severity' => (clone $open)->select('severity', DB::raw('count(*) as total'))
                 ->groupBy('severity')
                 ->pluck('total', 'severity'),
@@ -230,6 +234,16 @@ class DashboardController extends Controller
 
                 return $row;
             });
+    }
+
+    /**
+     * Beban kerja per developer: temuan aktif, siap diuji, dan yang terlambat.
+     *
+     * @return Collection<int, object>
+     */
+    private function developerWorkload(): Collection
+    {
+        return app(DeveloperWorkloadService::class)->forViewer(auth()->user());
     }
 
     /**

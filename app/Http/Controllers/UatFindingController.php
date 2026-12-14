@@ -13,6 +13,7 @@ use App\Models\UatFindingAudit;
 use App\Models\User;
 use App\Services\ChatNotifier;
 use App\Services\FindingIssueTracker;
+use App\Services\FindingReviewNotifier;
 use App\Services\FindingWebhook;
 use App\Services\NotificationService;
 use App\Services\TestCaseRunRecorder;
@@ -129,12 +130,12 @@ class UatFindingController extends Controller
         $data['priority'] = $data['priority'] ?? 'medium';
         $data['estimated_mandays'] = $data['estimated_mandays'] ?? null;
 
-        if (empty($data['due_date'])) {
-            $dueDate = $this->defaultDueDate($data['severity'], $data['priority']);
+        $data['due_date'] = $this->resolveDueDate($data)?->toDateString();
 
-            if ($dueDate) {
-                $data['due_date'] = $dueDate->toDateString();
-            }
+        if (empty($data['due_date'])) {
+            throw ValidationException::withMessages([
+                'due_date' => 'Batas timeline wajib diisi. Isi manual atau lengkapi prioritas/estimasi mandays.',
+            ]);
         }
 
         $data['created_by'] = $request->user()->id;
@@ -354,6 +355,10 @@ class UatFindingController extends Controller
 
         $data['priority'] = $data['priority'] ?? $finding->priority;
 
+        if (empty($data['due_date'])) {
+            $data['due_date'] = $this->resolveDueDate($data, $finding)?->toDateString();
+        }
+
         FindingWorkflow::assertCanTransition($request->user(), $finding, $data['status']);
 
         $data['updated_by'] = $request->user()->id;
@@ -548,37 +553,7 @@ class UatFindingController extends Controller
      */
     private function notifyReadyForTest(UatFinding $finding, int $actorId, NotificationService $notifications): void
     {
-        $project = $finding->project ?: $finding->testCase?->project;
-
-        $recipients = User::query()
-            ->where('role', User::ROLE_ADMIN)
-            ->where('is_active', true)
-            ->get();
-
-        if ($project) {
-            $recipients = $recipients->merge(
-                $project->members()
-                    ->wherePivotIn('role', ['tester', 'approver', 'admin'])
-                    ->where('users.is_active', true)
-                    ->get()
-            );
-        }
-
-        if ($finding->created_by) {
-            $recipients = $recipients->merge(User::query()->whereKey($finding->created_by)->where('is_active', true)->get());
-        }
-
-        $recipients = $recipients->filter(fn (User $user) => $user->id !== $actorId)->unique('id')->values();
-
-        $notifications->notifyMany(
-            $recipients,
-            'ready_to_test',
-            'Temuan siap diuji: '.$finding->title,
-            'Prioritas '.$finding->priorityLabel().' · PIC '.$finding->assignee?->name
-                .' · Target '.($finding->due_date?->format('d/m/Y') ?? '—')
-                .' · Mohon lakukan pengecekan ulang.',
-            route('findings.show', $finding),
-        );
+        app(FindingReviewNotifier::class)->notifyReady($finding, $actorId);
     }
 
     private function authorizeProject(UatFinding $finding): void
@@ -627,7 +602,7 @@ class UatFindingController extends Controller
     }
 
     /**
-     * Batas timeline otomatis: prioritas lebih didahulukan, lalu severity.
+     * Batas timeline otomatis: urutan prioritas, estimasi mandays, lalu severity.
      */
     private function defaultDueDate(string $severity, string $priority): ?Carbon
     {
@@ -638,6 +613,37 @@ class UatFindingController extends Controller
         }
 
         return SlaCalculator::dueDate($severity);
+    }
+
+    /**
+     * Tentukan batas timeline temuan: nilai manual, estimasi mandays, atau SLA prioritas.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function resolveDueDate(array $data, ?UatFinding $finding = null): ?Carbon
+    {
+        if (! empty($data['due_date'])) {
+            try {
+                return Carbon::parse((string) $data['due_date']);
+            } catch (\Throwable) {
+                return null;
+            }
+        }
+
+        $mandays = $data['estimated_mandays'] ?? $finding?->estimated_mandays;
+
+        if ($mandays) {
+            $fromMandays = SlaCalculator::dueDateFromMandays((float) $mandays);
+
+            if ($fromMandays) {
+                return $fromMandays;
+            }
+        }
+
+        return $this->defaultDueDate(
+            $data['severity'] ?? $finding?->severity ?? 'sedang',
+            $data['priority'] ?? $finding?->priority ?? 'medium'
+        );
     }
 
     /**
@@ -703,7 +709,7 @@ class UatFindingController extends Controller
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return array{total: int, open: int, overdue: int}
+     * @return array{total: int, open: int, overdue: int, ready: int}
      */
     private function stats(array $filters): array
     {
@@ -711,6 +717,7 @@ class UatFindingController extends Controller
             'total' => $this->query($filters)->count(),
             'open' => $this->query($filters)->open()->count(),
             'overdue' => $this->query($filters)->open()->whereNotNull('due_date')->whereDate('due_date', '<', now())->count(),
+            'ready' => $this->query($filters)->where('status', 'siap_uji')->count(),
         ];
     }
 
@@ -762,7 +769,7 @@ class UatFindingController extends Controller
             'filter_label' => $labels === [] ? 'Semua temuan' : implode(' · ', $labels),
             'exported_at' => Carbon::now()->format('d/m/Y H:i'),
             'exported_by' => $request->user()->name,
-            'summary' => $stats['total'].' temuan · '.$stats['open'].' terbuka · '.$stats['overdue'].' melewati target',
+            'summary' => $stats['total'].' temuan · '.$stats['open'].' terbuka · '.$stats['ready'].' siap diuji · '.$stats['overdue'].' melewati target',
         ]];
     }
 

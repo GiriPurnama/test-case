@@ -119,7 +119,7 @@
                     <div class="field col-4">
                         <label for="due_date">Batas Timeline (Target)</label>
                         <input id="due_date" type="date" name="due_date" value="{{ old('due_date', $finding->due_date?->format('Y-m-d')) }}" class="input @error('due_date') is-invalid @enderror">
-                        <div class="hint">Kosongkan untuk SLA otomatis: Bloker {{ config('uat.priority_sla_days.blocker') }} hari, High {{ config('uat.priority_sla_days.high') }} hari, Medium {{ config('uat.priority_sla_days.medium') }} hari, Low {{ config('uat.priority_sla_days.low') }} hari.</div>
+                        <div class="hint">Kosongkan untuk hitung otomatis: dari estimasi mandays (1 manday = 1 hari kerja), lalu SLA prioritas — Bloker {{ config('uat.priority_sla_days.blocker') }} hari, High {{ config('uat.priority_sla_days.high') }} hari, Medium {{ config('uat.priority_sla_days.medium') }} hari, Low {{ config('uat.priority_sla_days.low') }} hari.</div>
                         @error('due_date')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
 
