@@ -9,6 +9,10 @@
             <h2>Requirement &amp; Coverage</h2>
             <p>{{ number_format($coverage['total'], 0, ',', '.') }} requirement · {{ number_format($coverage['covered'], 0, ',', '.') }} sudah punya test case · {{ number_format($coverage['uncovered'], 0, ',', '.') }} belum teruji.</p>
         </div>
+        <div class="flex" style="gap:8px;flex-wrap:wrap">
+            <a href="{{ route('requirements.coverage.export') }}" class="btn btn-secondary btn-sm">Export Coverage</a>
+            <a href="{{ route('requirements.import') }}" class="btn btn-primary btn-sm">Import Requirement</a>
+        </div>
     </div>
 
     <div class="grid-2">

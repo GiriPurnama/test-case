@@ -13,6 +13,7 @@ class SavedFilterController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
+            'shared' => ['nullable', 'boolean'],
         ]);
 
         $filters = TestCaseFilters::fromRequest($request);
@@ -20,7 +21,7 @@ class SavedFilterController extends Controller
 
         SavedFilter::updateOrCreate(
             ['user_id' => $request->user()->id, 'name' => $data['name']],
-            ['payload' => $payload]
+            ['payload' => $payload, 'is_shared' => $request->boolean('shared')]
         );
 
         return back()->with('status', 'Filter tersimpan "'.$data['name'].'" berhasil disimpan.');

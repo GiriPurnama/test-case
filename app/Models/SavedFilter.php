@@ -11,12 +11,14 @@ class SavedFilter extends Model
         'user_id',
         'name',
         'payload',
+        'is_shared',
     ];
 
     protected function casts(): array
     {
         return [
             'payload' => 'array',
+            'is_shared' => 'boolean',
         ];
     }
 

@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Imports\RequirementsImport;
 use App\Models\Requirement;
 use App\Models\TestProject;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Maatwebsite\Excel\Facades\Excel;
 
 class RequirementController extends Controller
 {
@@ -66,6 +68,85 @@ class RequirementController extends Controller
 
         return redirect()->route('requirements.index')
             ->with('status', 'Requirement berhasil diperbarui.');
+    }
+
+    public function importForm(): View
+    {
+        return view('requirements.import', [
+            'projects' => TestProject::orderBy('name')->get(),
+        ]);
+    }
+
+    public function importStore(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'file' => ['required', 'file', 'mimes:csv,txt,xlsx,xls', 'max:10240'],
+            'test_project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
+        ], [
+            'file.mimes' => 'File harus berupa CSV, XLS, atau XLSX.',
+        ]);
+
+        $sheets = Excel::toArray(new RequirementsImport, $request->file('file'));
+        $rows = $sheets[0] ?? [];
+        $created = 0;
+        $updated = 0;
+        $skipped = 0;
+
+        foreach ($rows as $row) {
+            $code = trim((string) ($row['kode'] ?? $row['code'] ?? ''));
+            $title = trim((string) ($row['judul'] ?? $row['title'] ?? ''));
+
+            if ($code === '' || $title === '') {
+                $skipped++;
+                continue;
+            }
+
+            $requirement = Requirement::firstOrNew(['code' => $code]);
+            $requirement->fill([
+                'test_project_id' => $data['test_project_id'] ?? null,
+                'title' => $title,
+                'description' => $row['deskripsi'] ?? $row['description'] ?? null,
+                'source' => $row['sumber'] ?? $row['source'] ?? null,
+                'created_by' => $requirement->exists ? $requirement->created_by : $request->user()->id,
+            ]);
+
+            $requirement->exists ? $updated++ : $created++;
+            $requirement->save();
+        }
+
+        return redirect()->route('requirements.index')
+            ->with('status', "Import selesai: {$created} baru, {$updated} diperbarui, {$skipped} baris dilewati.");
+    }
+
+    public function exportCoverage()
+    {
+        $requirements = Requirement::query()
+            ->with(['project', 'testCases:id,test_id,module,result'])
+            ->orderBy('code')
+            ->get();
+
+        $filename = 'requirement-coverage-'.now()->format('Ymd-His').'.csv';
+
+        return response()->streamDownload(function () use ($requirements) {
+            $handle = fopen('php://output', 'w');
+            fwrite($handle, "\xEF\xBB\xBF");
+
+            fputcsv($handle, ['Kode', 'Judul', 'Sumber', 'Proyek', 'Jumlah Test Case', 'Test ID', 'Status Uji']);
+
+            foreach ($requirements as $requirement) {
+                fputcsv($handle, [
+                    $requirement->code,
+                    $requirement->title,
+                    $requirement->source,
+                    $requirement->project?->name,
+                    $requirement->testCases->count(),
+                    $requirement->testCases->pluck('test_id')->filter()->implode(', '),
+                    $requirement->testCases->pluck('result')->filter()->unique()->implode(', '),
+                ]);
+            }
+
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function destroy(Requirement $requirement): RedirectResponse

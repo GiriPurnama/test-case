@@ -10,8 +10,13 @@ use App\Models\TestProject;
 use App\Models\UatFinding;
 use App\Models\UatFindingAudit;
 use App\Models\User;
+use App\Models\TestCaseAudit;
 use App\Services\ChatNotifier;
 use App\Services\FindingIssueTracker;
+use App\Services\FindingWebhook;
+use App\Services\TestCaseRunRecorder;
+use App\Services\TestCaseWebhook;
+use App\Support\TestCaseAuditLogger;
 use App\Services\NotificationService;
 use App\Support\SlaCalculator;
 use App\Support\UatFindingAuditLogger;
@@ -156,6 +161,8 @@ class UatFindingController extends Controller
 
         FindingActivity::dispatch($finding, 'created');
 
+        app(FindingWebhook::class)->notify($finding, 'finding.created');
+
         if ($request->input('return') === 'case' && $finding->test_case_id) {
             return redirect()->route('test-cases.show', $finding->test_case_id)
                 ->with('status', 'Temuan berhasil dicatat.');
@@ -285,6 +292,7 @@ class UatFindingController extends Controller
             UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, $changes, $request->user());
             $this->notifyStatus($finding, $request->user()->id, $notifications);
             FindingActivity::dispatch($finding, 'status');
+            app(FindingWebhook::class)->notify($finding, 'finding.status');
         }
 
         if ($request->expectsJson()) {
@@ -337,6 +345,10 @@ class UatFindingController extends Controller
 
         $this->storeAttachments($request, $finding);
 
+        if ($changes !== []) {
+            app(FindingWebhook::class)->notify($finding, 'finding.updated');
+        }
+
         if ($statusChanged) {
             $this->notifyStatus($finding, $request->user()->id, $notifications);
             FindingActivity::dispatch($finding, 'status');
@@ -349,6 +361,59 @@ class UatFindingController extends Controller
 
         return redirect()->route('findings.show', $finding)
             ->with('status', 'Temuan berhasil diperbarui.');
+    }
+
+    /**
+     * Catat uji ulang langsung dari halaman temuan.
+     */
+    public function retest(Request $request, UatFinding $finding): RedirectResponse
+    {
+        $this->authorizeProject($finding);
+
+        $data = $request->validate([
+            'result' => ['required', Rule::in(TestCase::RESULTS)],
+            'test_date' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $testCase = $finding->testCase;
+
+        if (! $testCase) {
+            return back()->withErrors(['retest' => 'Temuan ini tidak tertaut ke test case.']);
+        }
+
+        $updates = [
+            'result' => $data['result'],
+            'test_date' => $data['test_date'] ?? now()->toDateString(),
+        ];
+
+        app(TestCaseRunRecorder::class)->record($testCase, $updates + ['notes' => $data['notes'] ?? null], $request->user());
+
+        $changes = TestCaseAuditLogger::diff($testCase, $updates);
+
+        if ($changes !== []) {
+            $testCase->update($updates + ['updated_by' => $request->user()->id]);
+            TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, $changes);
+        }
+
+        app(TestCaseWebhook::class)->notify($testCase->fresh(), 'test_case.run');
+
+        if ($data['result'] === TestCase::RESULT_PASSED && $finding->isOpen()) {
+            $oldStatus = $finding->status;
+            $finding->update([
+                'status' => 'selesai',
+                'closed_at' => $finding->closed_at ?? now(),
+                'updated_by' => $request->user()->id,
+            ]);
+
+            UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, [
+                'Status' => ['old' => UatFinding::STATUSES[$oldStatus] ?? $oldStatus, 'new' => UatFinding::STATUSES['selesai']],
+            ], $request->user());
+        }
+
+        app(FindingWebhook::class)->notify($finding->fresh(), 'finding.retested');
+
+        return back()->with('status', 'Uji ulang tercatat untuk '.($testCase->test_id ?: 'test case #'.$testCase->id).'.');
     }
 
     public function destroy(UatFinding $finding): RedirectResponse

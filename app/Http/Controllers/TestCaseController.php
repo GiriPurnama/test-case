@@ -44,7 +44,11 @@ class TestCaseController extends Controller
             'tags' => Tag::query()->orderBy('name')->get(),
             'cycles' => UatCycle::query()->orderByDesc('id')->get(),
             'savedFilters' => SavedFilter::query()
-                ->where('user_id', $request->user()->id)
+                ->with('user:id,name')
+                ->where(function ($query) use ($request) {
+                    $query->where('user_id', $request->user()->id)
+                        ->orWhere('is_shared', true);
+                })
                 ->orderBy('name')
                 ->get(),
         ]);

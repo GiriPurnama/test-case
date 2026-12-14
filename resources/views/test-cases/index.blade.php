@@ -132,11 +132,16 @@
                     @forelse ($savedFilters as $savedFilter)
                         <span class="badge badge-neutral">
                             <a href="{{ route('test-cases.index', $savedFilter->queryParams()) }}" style="color:inherit;text-decoration:none">{{ $savedFilter->name }}</a>
-                            <form method="POST" action="{{ route('saved-filters.destroy', $savedFilter) }}" style="display:inline">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" title="Hapus filter tersimpan" style="border:0;background:none;cursor:pointer;color:inherit">×</button>
-                            </form>
+                            @if ($savedFilter->is_shared)
+                                <span class="small muted" title="Dibagikan oleh {{ $savedFilter->user?->name }}">· dibagikan</span>
+                            @endif
+                            @if ($savedFilter->user_id === auth()->id())
+                                <form method="POST" action="{{ route('saved-filters.destroy', $savedFilter) }}" style="display:inline">
+                                    @csrf
+                                    @method('DELETE')
+                                    <button type="submit" title="Hapus filter tersimpan" style="border:0;background:none;cursor:pointer;color:inherit">×</button>
+                                </form>
+                            @endif
                         </span>
                     @empty
                         <span class="small muted">Belum ada filter tersimpan.</span>
@@ -151,6 +156,9 @@
                         @endif
                     @endforeach
                     <input type="text" name="name" class="input" placeholder="Simpan filter sebagai…" maxlength="100" style="width:220px">
+                    <label class="small muted" style="display:flex;align-items:center;gap:4px">
+                        <input type="checkbox" name="shared" value="1"> Bagikan
+                    </label>
                     <button type="submit" class="btn btn-secondary btn-sm">Simpan Filter</button>
                 </form>
             </div>
