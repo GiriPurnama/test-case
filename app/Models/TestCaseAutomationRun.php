@@ -15,6 +15,7 @@ class TestCaseAutomationRun extends Model
 
     protected $fillable = [
         'test_case_id',
+        'batch_id',
         'status',
         'message',
         'duration_ms',
@@ -40,6 +41,11 @@ class TestCaseAutomationRun extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(TestCaseAutomationBatch::class, 'batch_id');
     }
 
     public function isRunning(): bool

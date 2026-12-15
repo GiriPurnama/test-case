@@ -104,6 +104,13 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::post('/test-cases/{test_case}/automation/run', [TestCaseAutomationController::class, 'run'])->name('test-cases.automation.run');
         Route::get('/test-cases/{test_case}/automation/status', [TestCaseAutomationController::class, 'status'])->name('test-cases.automation.status');
         Route::delete('/test-cases/{test_case}/automation/recording', [TestCaseAutomationController::class, 'reset'])->name('test-cases.automation.reset');
+        Route::put('/test-cases/{test_case}/automation/assertions', [TestCaseAutomationController::class, 'updateAssertions'])->name('test-cases.automation.assertions.update');
+        Route::post('/test-cases/{test_case}/automation/steps', [TestCaseAutomationController::class, 'storeStep'])->name('test-cases.automation.steps.store');
+        Route::put('/test-cases/{test_case}/automation/steps/{index}', [TestCaseAutomationController::class, 'updateStep'])->name('test-cases.automation.steps.update');
+        Route::delete('/test-cases/{test_case}/automation/steps/{index}', [TestCaseAutomationController::class, 'destroyStep'])->name('test-cases.automation.steps.destroy');
+        Route::get('/automation', [TestCaseAutomationController::class, 'batchIndex'])->name('automation.batch.index');
+        Route::post('/automation/run', [TestCaseAutomationController::class, 'batchRun'])->name('automation.batch.run');
+        Route::get('/automation/status', [TestCaseAutomationController::class, 'batchStatus'])->name('automation.batch.status');
         Route::get('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'index'])->name('test-case-steps.index');
         Route::post('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'store'])->name('test-case-steps.store');
         Route::post('/test-cases/{test_case}/steps/from-template', [TestCaseStepController::class, 'applyTemplate'])->name('test-case-steps.from-template');

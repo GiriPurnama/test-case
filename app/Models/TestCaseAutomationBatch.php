@@ -1,0 +1,43 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class TestCaseAutomationBatch extends Model
+{
+    public const STATUS_RUNNING = 'running';
+
+    public const STATUS_COMPLETED = 'completed';
+
+    protected $fillable = [
+        'token',
+        'status',
+        'total',
+        'created_by',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'total' => 'integer',
+        ];
+    }
+
+    public function runs(): HasMany
+    {
+        return $this->hasMany(TestCaseAutomationRun::class, 'batch_id')->orderBy('id');
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function isRunning(): bool
+    {
+        return $this->status === self::STATUS_RUNNING;
+    }
+}

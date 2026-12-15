@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\TestCaseAutomationBatch;
 use App\Models\TestCaseRecording;
 use App\Services\TestCaseAutomationService;
 use Illuminate\Http\JsonResponse;
@@ -10,7 +11,7 @@ use Illuminate\Http\Request;
 
 /**
  * Endpoint internal untuk skrip Playwright (perekam & penjalan ulang).
- * Akses memakai token acak per rekaman, bukan sesi login.
+ * Akses memakai token acak per rekaman/batch, bukan sesi login.
  */
 class TestCaseAutomationApiController extends Controller
 {
@@ -31,15 +32,31 @@ class TestCaseAutomationApiController extends Controller
             'step.key' => ['nullable', 'string', 'max:30'],
             'step.text' => ['nullable', 'string', 'max:120'],
             'step.url' => ['nullable', 'string', 'max:2048'],
+            'step.secret' => ['nullable', 'boolean'],
         ])['step'];
 
+        // Isian pada kolom password selalu disimpan sebagai rahasia (terenkripsi).
+        $isPasswordField = ($step['action'] ?? '') === 'fill'
+            && preg_match('/type\s*=\s*\\\\?["\']?password/i', (string) ($step['selector'] ?? '')) === 1;
+
+        $secret = filter_var($step['secret'] ?? false, FILTER_VALIDATE_BOOLEAN) || $isPasswordField;
+
+        if ($secret) {
+            $step['secret'] = true;
+            if (isset($step['value']) && $step['value'] !== '') {
+                $step['value'] = TestCaseRecording::encryptValue((string) $step['value']);
+            }
+        } else {
+            unset($step['secret']);
+        }
+
         if ($recording->isRecording()) {
-            $steps = $recording->stepList();
+            $steps = $recording->rawSteps();
             $steps[] = $step;
             $recording->update(['steps' => $steps, 'error' => null]);
         }
 
-        return response()->json(['count' => count($recording->stepList())]);
+        return response()->json(['count' => count($recording->rawSteps())]);
     }
 
     public function finish(Request $request, string $token): JsonResponse
@@ -55,7 +72,7 @@ class TestCaseAutomationApiController extends Controller
             'error' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $hasSteps = $recording->stepList() !== [];
+        $hasSteps = $recording->rawSteps() !== [];
 
         $recording->update([
             'status' => $data['status'] === 'recorded' && $hasSteps
@@ -81,7 +98,40 @@ class TestCaseAutomationApiController extends Controller
         return response()->json([
             'start_url' => $recording->start_url,
             'expected_text' => $recording->expected_text,
+            'expected_url' => $recording->expected_url,
+            'expected_selector' => $recording->expected_selector,
+            'expected_value_selector' => $recording->expected_value_selector,
+            'expected_value' => $recording->expected_value,
             'steps' => $recording->stepList(),
+        ]);
+    }
+
+    /**
+     * Daftar rekaman yang harus dijalankan oleh skrip uji massal.
+     */
+    public function batchConfig(string $token): JsonResponse
+    {
+        if (strlen($token) < 20) {
+            return response()->json(['message' => 'Batch tidak ditemukan.'], 404);
+        }
+
+        $batch = TestCaseAutomationBatch::query()->where('token', $token)->first();
+
+        if (! $batch) {
+            return response()->json(['message' => 'Batch tidak ditemukan.'], 404);
+        }
+
+        $recordings = $batch->runs()
+            ->with('testCase.recording')
+            ->get()
+            ->map(fn ($run) => $run->testCase?->recording?->token)
+            ->filter()
+            ->values()
+            ->map(fn (string $recordingToken) => ['token' => $recordingToken]);
+
+        return response()->json([
+            'status' => $batch->status,
+            'recordings' => $recordings,
         ]);
     }
 

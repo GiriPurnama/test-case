@@ -26,3 +26,5 @@ Route::prefix('automation/recordings/{token}')->group(function () {
     Route::get('/config', [TestCaseAutomationApiController::class, 'config'])->name('api.automation.config');
     Route::post('/result', [TestCaseAutomationApiController::class, 'result'])->name('api.automation.result');
 });
+
+Route::get('/automation/batches/{token}', [TestCaseAutomationApiController::class, 'batchConfig'])->name('api.automation.batches.config');

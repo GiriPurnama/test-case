@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\TestCase;
+use App\Models\TestCaseAutomationBatch;
+use App\Models\TestCaseAutomationRun;
 use App\Models\TestCaseRecording;
 use App\Services\TestCaseAutomationService;
 use Illuminate\Http\JsonResponse;
@@ -73,17 +75,101 @@ class TestCaseAutomationController extends Controller
             ->with('status', 'Uji otomatis dijalankan. Status akan diperbarui otomatis.');
     }
 
+    public function updateAssertions(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $data = $request->validate([
+            'expected_text' => ['nullable', 'string', 'max:255'],
+            'expected_url' => ['nullable', 'string', 'max:500'],
+            'expected_selector' => ['nullable', 'string', 'max:1000'],
+            'expected_value_selector' => ['nullable', 'string', 'max:1000'],
+            'expected_value' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        try {
+            $this->automation->updateAssertions($testCase, $data);
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Pengecekan hasil disimpan.');
+    }
+
+    public function storeStep(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $data = $request->validate([
+            'duration' => ['required', 'integer', 'min:100', 'max:60000'],
+        ], [
+            'duration.required' => 'Lama tunggu (milidetik) wajib diisi.',
+            'duration.min' => 'Lama tunggu minimal 100 milidetik.',
+            'duration.max' => 'Lama tunggu maksimal 60000 milidetik (60 detik).',
+        ]);
+
+        try {
+            $this->automation->addWaitStep($testCase, (int) $data['duration']);
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Langkah tunggu ditambahkan.');
+    }
+
+    public function updateStep(Request $request, TestCase $testCase, int $index): RedirectResponse
+    {
+        $data = $request->validate([
+            'selector' => ['nullable', 'string', 'max:1000'],
+            'value' => ['nullable', 'string', 'max:5000'],
+            'key' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        try {
+            $this->automation->updateStep($testCase, $index, $data);
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Langkah '.(string) ($index + 1).' diperbarui.');
+    }
+
+    public function destroyStep(TestCase $testCase, int $index): RedirectResponse
+    {
+        try {
+            $this->automation->deleteStep($testCase, $index);
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Langkah dihapus.');
+    }
+
     public function status(TestCase $testCase): JsonResponse
     {
         $recording = $testCase->recording()->first();
         $run = $testCase->automationRuns()->orderByDesc('id')->first();
 
+        $steps = $recording ? $recording->displaySteps() : [];
+
         return response()->json([
             'recording' => $recording ? [
                 'status' => $recording->status,
                 'error' => $recording->error,
-                'steps' => $recording->stepList(),
-                'step_count' => count($recording->stepList()),
+                'steps' => $steps,
+                'step_count' => count($steps),
                 'recorded_at' => $recording->recorded_at?->toDateTimeString(),
             ] : null,
             'latest_run' => $run ? [
@@ -91,6 +177,78 @@ class TestCaseAutomationController extends Controller
                 'status' => $run->status,
                 'message' => $run->message,
                 'duration_ms' => $run->duration_ms,
+            ] : null,
+        ]);
+    }
+
+    public function batchIndex(): View
+    {
+        $recordings = TestCaseRecording::query()
+            ->where('status', TestCaseRecording::STATUS_RECORDED)
+            ->with('testCase')
+            ->orderByDesc('recorded_at')
+            ->get()
+            ->filter(fn (TestCaseRecording $recording) => $recording->testCase !== null && $recording->isRecorded())
+            ->values();
+
+        $batches = TestCaseAutomationBatch::query()
+            ->with('creator')
+            ->withCount([
+                'runs as passed_count' => fn ($query) => $query->where('status', TestCaseAutomationRun::STATUS_PASSED),
+                'runs as failed_count' => fn ($query) => $query->where('status', TestCaseAutomationRun::STATUS_FAILED),
+                'runs as running_count' => fn ($query) => $query->where('status', TestCaseAutomationRun::STATUS_RUNNING),
+            ])
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get();
+
+        $latest = TestCaseAutomationBatch::query()
+            ->with(['runs.testCase'])
+            ->orderByDesc('id')
+            ->first();
+
+        return view('test-cases.automation-batch', [
+            'recordings' => $recordings,
+            'batches' => $batches,
+            'latest' => $latest,
+            'activeBatch' => $batches->firstWhere('status', TestCaseAutomationBatch::STATUS_RUNNING),
+        ]);
+    }
+
+    public function batchRun(Request $request): RedirectResponse
+    {
+        try {
+            $batch = $this->automation->startBatch($request->user());
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('automation.batch.index')
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('automation.batch.index')
+            ->with('status', 'Uji otomatis massal dijalankan untuk '.$batch->total.' test case.');
+    }
+
+    public function batchStatus(): JsonResponse
+    {
+        $batch = TestCaseAutomationBatch::query()
+            ->withCount([
+                'runs as passed_count' => fn ($query) => $query->where('status', TestCaseAutomationRun::STATUS_PASSED),
+                'runs as failed_count' => fn ($query) => $query->where('status', TestCaseAutomationRun::STATUS_FAILED),
+                'runs as running_count' => fn ($query) => $query->where('status', TestCaseAutomationRun::STATUS_RUNNING),
+            ])
+            ->orderByDesc('id')
+            ->first();
+
+        return response()->json([
+            'batch' => $batch ? [
+                'id' => $batch->id,
+                'status' => $batch->status,
+                'total' => $batch->total,
+                'passed' => $batch->passed_count,
+                'failed' => $batch->failed_count,
+                'running' => $batch->running_count,
             ] : null,
         ]);
     }

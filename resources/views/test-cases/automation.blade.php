@@ -13,6 +13,7 @@
             <p>{{ $testCase->function_name ?: $testCase->module }} · {{ $testCase->module }}</p>
         </div>
         <div class="page-actions">
+            <a href="{{ route('automation.batch.index') }}" class="btn btn-secondary">Uji Massal</a>
             <a href="{{ route('test-cases.show', $testCase) }}" class="btn btn-secondary">Kembali ke Detail</a>
         </div>
     </div>
@@ -28,7 +29,8 @@
                     <p class="small muted" style="margin-top:0">
                         Isi URL aplikasi yang diuji, lalu klik <strong>Mulai Rekam</strong>. Jendela browser terbuka —
                         lakukan pengujian seperti biasa (ketik email/username, klik tombol, dan seterusnya). Sistem
-                        merekam setiap klik, isian, pilihan, dan tombol Enter. Setelah selesai, klik
+                        merekam setiap klik, isian, pilihan, dan tombol Enter. Isian pada kolom password disimpan
+                        terenkripsi dan disamarkan di halaman ini. Setelah selesai, klik
                         <strong>Selesai Rekam</strong> di pojok kanan bawah jendela perekam.
                     </p>
 
@@ -40,13 +42,6 @@
                                    placeholder="https://aplikasi-anda.example/login"
                                    value="{{ old('start_url', $recording?->start_url) }}">
                             <div class="hint">Halaman pertama yang dibuka saat merekam dan saat dijalankan ulang.</div>
-                        </div>
-                        <div class="field" style="flex:1;min-width:220px">
-                            <label for="expected_text">Teks yang Diharapkan (opsional)</label>
-                            <input type="text" id="expected_text" name="expected_text" maxlength="255"
-                                   placeholder="mis. Dashboard"
-                                   value="{{ old('expected_text', $recording?->expected_text) }}">
-                            <div class="hint">Uji dinyatakan lulus bila teks ini tampil di halaman akhir.</div>
                         </div>
                         <div class="field">
                             <button type="submit" class="btn btn-primary" @disabled($recording?->isRecording())>
@@ -62,6 +57,57 @@
                 </div>
             </div>
 
+            @if ($recording)
+                <div class="card" id="assertionsCard">
+                    <div class="card-header">
+                        <h2>Pengecekan Hasil</h2>
+                        <span class="small muted">Opsional — kosongkan yang tidak dipakai</span>
+                    </div>
+                    <div class="card-body">
+                        <p class="small muted" style="margin-top:0">
+                            Uji dinyatakan lulus bila semua pengecekan yang diisi terpenuhi setelah langkah terakhir.
+                        </p>
+                        <form method="POST" action="{{ route('test-cases.automation.assertions.update', $testCase) }}" style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+                            @csrf
+                            @method('PUT')
+                            <div class="field">
+                                <label for="expected_text">Teks tampil di halaman</label>
+                                <input type="text" id="expected_text" name="expected_text" maxlength="255"
+                                       placeholder="mis. Dashboard"
+                                       value="{{ old('expected_text', $recording->expected_text) }}">
+                            </div>
+                            <div class="field">
+                                <label for="expected_url">URL halaman memuat</label>
+                                <input type="text" id="expected_url" name="expected_url" maxlength="500"
+                                       placeholder="mis. /dashboard"
+                                       value="{{ old('expected_url', $recording->expected_url) }}">
+                            </div>
+                            <div class="field">
+                                <label for="expected_selector">Elemen tampil (selector)</label>
+                                <input type="text" id="expected_selector" name="expected_selector" maxlength="1000"
+                                       placeholder="mis. #dashboard atau h1:has-text(&quot;Beranda&quot;)"
+                                       value="{{ old('expected_selector', $recording->expected_selector) }}">
+                            </div>
+                            <div class="field">
+                                <label for="expected_value_selector">Selector kolom input</label>
+                                <input type="text" id="expected_value_selector" name="expected_value_selector" maxlength="1000"
+                                       placeholder="mis. #email"
+                                       value="{{ old('expected_value_selector', $recording->expected_value_selector) }}">
+                            </div>
+                            <div class="field">
+                                <label for="expected_value">Nilai input yang diharapkan</label>
+                                <input type="text" id="expected_value" name="expected_value" maxlength="255"
+                                       placeholder="mis. tester@example.com"
+                                       value="{{ old('expected_value', $recording->expected_value) }}">
+                            </div>
+                            <div class="field" style="align-self:end">
+                                <button type="submit" class="btn btn-primary" @disabled($recording->isRecording())>Simpan Pengecekan</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            @endif
+
             <div class="card" id="recordingCard">
                 <div class="card-header">
                     <h2>Langkah Terekam</h2>
@@ -69,11 +115,11 @@
                         @if (! $recording)
                             Belum ada rekaman
                         @elseif ($recording->isRecording())
-                            Merekam... <span id="liveCount">{{ count($recording->stepList()) }}</span> langkah
+                            Merekam... <span id="liveCount">{{ count($recording->displaySteps()) }}</span> langkah
                         @elseif ($recording->status === \App\Models\TestCaseRecording::STATUS_FAILED)
                             Gagal
                         @else
-                            {{ count($recording->stepList()) }} langkah
+                            {{ count($recording->displaySteps()) }} langkah
                         @endif
                     </span>
                 </div>
@@ -93,7 +139,7 @@
                         </div>
                     @endif
 
-                    @if ($recording && $recording->stepList() !== [])
+                    @if ($recording && $recording->displaySteps() !== [])
                         <div style="overflow-x:auto">
                             <table class="data" id="stepsTable">
                                 <thead>
@@ -102,16 +148,22 @@
                                         <th style="width:90px">Aksi</th>
                                         <th>Target</th>
                                         <th>Nilai</th>
+                                        <th style="width:120px">Ubah</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach ($recording->stepList() as $i => $step)
+                                    @foreach ($recording->displaySteps() as $i => $step)
+                                        @php($action = $step['action'] ?? '-')
                                         <tr>
                                             <td>{{ $i + 1 }}</td>
-                                            <td><span class="badge badge-blocked">{{ $step['action'] ?? '-' }}</span></td>
-                                            <td class="mono small">{{ $step['selector'] ?? '-' }}</td>
+                                            <td><span class="badge badge-blocked">{{ $action }}</span></td>
+                                            <td class="mono small">{{ $step['selector'] ?? '—' }}</td>
                                             <td class="small">
-                                                @if (! empty($step['value']))
+                                                @if ($action === 'wait')
+                                                    {{ $step['value'] ?? '' }} ms
+                                                @elseif (! empty($step['secret']))
+                                                    <span class="mono" title="Nilai rahasia (terenkripsi)">{{ $step['value'] ?: '—' }}</span>
+                                                @elseif (! empty($step['value']))
                                                     {{ $step['value'] }}
                                                 @elseif (! empty($step['key']))
                                                     {{ $step['key'] }}
@@ -121,15 +173,60 @@
                                                     —
                                                 @endif
                                             </td>
+                                            <td>
+                                                @if (! $recording->isRecording())
+                                                    <details>
+                                                        <summary class="btn btn-secondary btn-sm">Edit</summary>
+                                                        <div style="margin-top:8px;min-width:220px">
+                                                            <form method="POST" action="{{ route('test-cases.automation.steps.update', [$testCase, $i]) }}" style="display:grid;gap:4px;margin-bottom:6px;min-width:220px">
+                                                                @csrf
+                                                                @method('PUT')
+                                                                @if ($action !== 'wait')
+                                                                    <label class="small muted" style="display:block">Selector</label>
+                                                                    <input type="text" name="selector" value="{{ $step['selector'] ?? '' }}" style="width:100%;box-sizing:border-box;margin-bottom:6px">
+                                                                @endif
+                                                                @if ($action === 'press' || ! empty($step['key']))
+                                                                    <label class="small muted" style="display:block">Tombol</label>
+                                                                    <input type="text" name="key" value="{{ $step['key'] ?? '' }}" style="width:100%;box-sizing:border-box;margin-bottom:6px">
+                                                                @endif
+                                                                @if (in_array($action, ['fill', 'select', 'wait', 'press'], true))
+                                                                    <label class="small muted" style="display:block">{{ $action === 'wait' ? 'Lama tunggu (ms)' : 'Nilai' }}</label>
+                                                                    <input type="text" name="value"
+                                                                           value="{{ $action === 'wait' || empty($step['secret']) ? ($step['value'] ?? '') : '' }}"
+                                                                           placeholder="{{ ! empty($step['secret']) ? 'Kosongkan untuk tidak mengubah' : '' }}"
+                                                                           style="width:100%;box-sizing:border-box;margin-bottom:6px">
+                                                                @endif
+                                                                <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+                                                            </form>
+                                                            <form method="POST" action="{{ route('test-cases.automation.steps.destroy', [$testCase, $i]) }}" data-confirm="Hapus langkah {{ $i + 1 }}?" style="margin-top:6px">
+                                                                @csrf
+                                                                @method('DELETE')
+                                                                <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                                                            </form>
+                                                        </div>
+                                                    </details>
+                                                @endif
+                                            </td>
                                         </tr>
                                     @endforeach
                                 </tbody>
                             </table>
                         </div>
-                    @elseif ($recording?->isRecorded() === false && $recording?->isRecording())
+                    @elseif ($recording?->isRecording())
                         <div class="small muted">Belum ada langkah. Lakukan aksi di jendela perekam.</div>
                     @else
                         <div class="small muted">Belum ada langkah terekam. Mulai rekam di panel atas.</div>
+                    @endif
+
+                    @if ($recording && ! $recording->isRecording() && $recording->displaySteps() !== [])
+                        <form method="POST" action="{{ route('test-cases.automation.steps.store', $testCase) }}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:14px">
+                            @csrf
+                            <div class="field">
+                                <label for="duration">Tambah langkah tunggu (milidetik)</label>
+                                <input type="number" id="duration" name="duration" min="100" max="60000" step="100" value="1000" required>
+                            </div>
+                            <button type="submit" class="btn btn-secondary">Tambah Tunggu</button>
+                        </form>
                     @endif
 
                     @if ($recording)

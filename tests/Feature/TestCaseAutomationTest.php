@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\TestCase;
+use App\Models\TestCaseAutomationBatch;
 use App\Models\TestCaseAutomationRun;
 use App\Models\TestCaseEvidence;
 use App\Models\TestCaseRecording;
@@ -253,5 +254,255 @@ class TestCaseAutomationTest extends BaseTestCase
 
         $this->assertInstanceOf(TestCaseAutomationRun::class, $run->fresh());
         $this->assertSame(TestCaseAutomationRun::STATUS_FAILED, $run->status);
+    }
+
+    public function test_password_steps_are_encrypted_and_masked(): void
+    {
+        $user = User::factory()->create();
+        $case = TestCase::factory()->create();
+        $recording = $this->makeRecording($case);
+        $stepUrl = '/api/automation/recordings/'.$recording->token.'/steps';
+
+        $this->postJson($stepUrl, [
+            'step' => ['action' => 'fill', 'selector' => 'input[name="password"][type="password"]', 'value' => 'rahasia-123'],
+        ])->assertOk();
+
+        $this->postJson($stepUrl, [
+            'step' => ['action' => 'fill', 'selector' => '#pin', 'value' => '9876', 'secret' => true],
+        ])->assertOk();
+
+        $raw = $recording->fresh()->rawSteps();
+        $this->assertCount(2, $raw);
+        $this->assertTrue($raw[0]['secret']);
+        $this->assertNotSame('rahasia-123', $raw[0]['value']);
+        $this->assertTrue($raw[1]['secret']);
+        $this->assertNotSame('9876', $raw[1]['value']);
+
+        $this->getJson('/api/automation/recordings/'.$recording->token.'/config')
+            ->assertOk()
+            ->assertJsonPath('steps.0.value', 'rahasia-123')
+            ->assertJsonPath('steps.1.value', '9876');
+
+        $status = $this->actingAs($user)
+            ->getJson(route('test-cases.automation.status', $case))
+            ->assertOk()
+            ->json();
+
+        $this->assertSame(TestCaseRecording::SECRET_MASK, $status['recording']['steps'][0]['value']);
+        $this->assertSame(TestCaseRecording::SECRET_MASK, $status['recording']['steps'][1]['value']);
+
+        $this->actingAs($user)
+            ->get(route('test-cases.automation.show', $case))
+            ->assertOk()
+            ->assertDontSee('rahasia-123')
+            ->assertDontSee('9876');
+    }
+
+    public function test_steps_can_be_edited_deleted_and_wait_added(): void
+    {
+        $user = User::factory()->create();
+        $case = TestCase::factory()->create();
+        $recording = $this->makeRecording($case, [
+            'status' => TestCaseRecording::STATUS_RECORDED,
+            'steps' => [
+                ['action' => 'fill', 'selector' => '#email', 'value' => 'lama@example.com'],
+                ['action' => 'click', 'selector' => '#login'],
+            ],
+        ]);
+
+        $this->actingAs($user)
+            ->put(route('test-cases.automation.steps.update', [$case, 0]), [
+                'selector' => '#email',
+                'value' => 'baru@example.com',
+            ])
+            ->assertRedirect(route('test-cases.automation.show', $case))
+            ->assertSessionHas('status');
+
+        $this->actingAs($user)
+            ->post(route('test-cases.automation.steps.store', $case), ['duration' => 1500])
+            ->assertRedirect(route('test-cases.automation.show', $case));
+
+        $steps = $recording->fresh()->rawSteps();
+        $this->assertCount(3, $steps);
+        $this->assertSame('baru@example.com', $steps[0]['value']);
+        $this->assertSame('wait', $steps[2]['action']);
+        $this->assertSame('1500', $steps[2]['value']);
+
+        $this->actingAs($user)
+            ->delete(route('test-cases.automation.steps.destroy', [$case, 1]))
+            ->assertRedirect(route('test-cases.automation.show', $case));
+
+        $steps = $recording->fresh()->rawSteps();
+        $this->assertCount(2, $steps);
+        $this->assertSame('fill', $steps[0]['action']);
+        $this->assertSame('wait', $steps[1]['action']);
+    }
+
+    public function test_step_edit_keeps_secret_value_when_left_empty(): void
+    {
+        $user = User::factory()->create();
+        $case = TestCase::factory()->create();
+        $recording = $this->makeRecording($case, [
+            'status' => TestCaseRecording::STATUS_RECORDED,
+            'steps' => [
+                ['action' => 'fill', 'selector' => '#password', 'value' => TestCaseRecording::encryptValue('rahasia'), 'secret' => true],
+            ],
+        ]);
+
+        $this->actingAs($user)
+            ->put(route('test-cases.automation.steps.update', [$case, 0]), [
+                'selector' => '#kata-sandi',
+                'value' => '',
+            ])
+            ->assertRedirect(route('test-cases.automation.show', $case));
+
+        $step = $recording->fresh()->stepList()[0];
+        $this->assertSame('#kata-sandi', $step['selector']);
+        $this->assertSame('rahasia', $step['value']);
+
+        $this->actingAs($user)
+            ->put(route('test-cases.automation.steps.update', [$case, 0]), [
+                'selector' => '#kata-sandi',
+                'value' => 'sandi-baru',
+            ]);
+
+        $raw = $recording->fresh()->rawSteps()[0];
+        $this->assertNotSame('sandi-baru', $raw['value']);
+        $this->assertSame('sandi-baru', $recording->fresh()->stepList()[0]['value']);
+    }
+
+    public function test_assertions_can_be_saved_and_are_returned_in_config(): void
+    {
+        $user = User::factory()->create();
+        $case = TestCase::factory()->create();
+        $recording = $this->makeRecording($case, [
+            'status' => TestCaseRecording::STATUS_RECORDED,
+            'steps' => [['action' => 'click', 'selector' => '#login']],
+        ]);
+
+        $this->actingAs($user)
+            ->put(route('test-cases.automation.assertions.update', $case), [
+                'expected_text' => 'Dashboard',
+                'expected_url' => '/dashboard',
+                'expected_selector' => '#grafik',
+                'expected_value_selector' => '#email',
+                'expected_value' => 'admin@testcase.test',
+            ])
+            ->assertRedirect(route('test-cases.automation.show', $case))
+            ->assertSessionHas('status');
+
+        $recording->refresh();
+        $this->assertSame('Dashboard', $recording->expected_text);
+        $this->assertSame('/dashboard', $recording->expected_url);
+        $this->assertSame('#grafik', $recording->expected_selector);
+        $this->assertSame('#email', $recording->expected_value_selector);
+        $this->assertSame('admin@testcase.test', $recording->expected_value);
+
+        $this->getJson('/api/automation/recordings/'.$recording->token.'/config')
+            ->assertOk()
+            ->assertJsonPath('expected_url', '/dashboard')
+            ->assertJsonPath('expected_selector', '#grafik')
+            ->assertJsonPath('expected_value_selector', '#email')
+            ->assertJsonPath('expected_value', 'admin@testcase.test');
+
+        $this->actingAs($user)
+            ->put(route('test-cases.automation.assertions.update', $case), [
+                'expected_text' => '  ',
+                'expected_url' => '',
+                'expected_selector' => '',
+                'expected_value_selector' => '',
+                'expected_value' => '',
+            ]);
+
+        $recording->refresh();
+        $this->assertNull($recording->expected_text);
+        $this->assertNull($recording->expected_url);
+        $this->assertNull($recording->expected_selector);
+        $this->assertNull($recording->expected_value_selector);
+        $this->assertNull($recording->expected_value);
+    }
+
+    public function test_batch_run_creates_runs_and_completes_after_results(): void
+    {
+        Storage::fake('local');
+
+        $this->partialMock(TestCaseAutomationService::class, function ($mock) {
+            $mock->shouldAllowMockingProtectedMethods();
+            $mock->shouldReceive('launch')->andReturnNull();
+        });
+
+        $user = User::factory()->create();
+        $caseA = TestCase::factory()->create(['result' => TestCase::RESULT_NOT_RUN]);
+        $caseB = TestCase::factory()->create(['result' => TestCase::RESULT_NOT_RUN]);
+        TestCase::factory()->create();
+
+        $recordingA = $this->makeRecording($caseA, [
+            'token' => str_repeat('a', 48),
+            'status' => TestCaseRecording::STATUS_RECORDED,
+            'steps' => [['action' => 'click', 'selector' => '#login']],
+        ]);
+        $recordingB = $this->makeRecording($caseB, [
+            'token' => str_repeat('b', 48),
+            'status' => TestCaseRecording::STATUS_RECORDED,
+            'steps' => [['action' => 'click', 'selector' => '#masuk']],
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('automation.batch.run'))
+            ->assertRedirect(route('automation.batch.index'))
+            ->assertSessionHas('status');
+
+        $batch = TestCaseAutomationBatch::firstOrFail();
+        $this->assertSame(TestCaseAutomationBatch::STATUS_RUNNING, $batch->status);
+        $this->assertSame(2, $batch->total);
+        $this->assertSame(2, TestCaseAutomationRun::where('batch_id', $batch->id)->where('status', TestCaseAutomationRun::STATUS_RUNNING)->count());
+
+        $this->getJson('/api/automation/batches/'.$batch->token)
+            ->assertOk()
+            ->assertJsonCount(2, 'recordings')
+            ->assertJsonPath('recordings.0.token', $recordingA->token)
+            ->assertJsonPath('recordings.1.token', $recordingB->token);
+
+        $this->post('/api/automation/recordings/'.$recordingA->token.'/result', [
+            'status' => 'passed',
+            'message' => 'OK',
+            'steps_total' => 1,
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        $this->assertSame(TestCaseAutomationBatch::STATUS_RUNNING, $batch->fresh()->status);
+
+        $this->post('/api/automation/recordings/'.$recordingB->token.'/result', [
+            'status' => 'failed',
+            'message' => 'Gagal',
+            'steps_total' => 1,
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        $this->assertSame(TestCaseAutomationBatch::STATUS_COMPLETED, $batch->fresh()->status);
+
+        $this->actingAs($user)
+            ->getJson(route('automation.batch.status'))
+            ->assertOk()
+            ->assertJsonPath('batch.status', TestCaseAutomationBatch::STATUS_COMPLETED)
+            ->assertJsonPath('batch.passed', 1)
+            ->assertJsonPath('batch.failed', 1)
+            ->assertJsonPath('batch.running', 0);
+
+        $this->actingAs($user)
+            ->get(route('automation.batch.index'))
+            ->assertOk()
+            ->assertSee('Uji Otomatis Massal')
+            ->assertSee('Hasil Uji Massal Terakhir');
+    }
+
+    public function test_batch_run_fails_without_recordings(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->post(route('automation.batch.run'))
+            ->assertRedirect(route('automation.batch.index'))
+            ->assertSessionHas('error');
+
+        $this->assertSame(0, TestCaseAutomationBatch::count());
     }
 }

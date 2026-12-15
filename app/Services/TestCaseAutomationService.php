@@ -4,13 +4,13 @@ namespace App\Services;
 
 use App\Models\TestCase;
 use App\Models\TestCaseAudit;
+use App\Models\TestCaseAutomationBatch;
 use App\Models\TestCaseAutomationRun;
 use App\Models\TestCaseEvidence;
 use App\Models\TestCaseRecording;
 use App\Models\User;
 use App\Support\TestCaseAuditLogger;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -26,7 +26,6 @@ class TestCaseAutomationService
         $recording->fill([
             'token' => Str::random(48),
             'start_url' => $startUrl,
-            'expected_text' => $expectedText ?: null,
             'steps' => [],
             'status' => TestCaseRecording::STATUS_RECORDING,
             'error' => null,
@@ -34,6 +33,11 @@ class TestCaseAutomationService
             'recorded_at' => null,
         ]);
         $recording->test_case_id = $testCase->id;
+
+        if ($expectedText !== null && $expectedText !== '') {
+            $recording->expected_text = $expectedText;
+        }
+
         $recording->save();
 
         try {
@@ -94,6 +98,169 @@ class TestCaseAutomationService
     }
 
     /**
+     * Jalankan semua test case yang punya rekaman langkah, satu per satu.
+     */
+    public function startBatch(?User $user): TestCaseAutomationBatch
+    {
+        if (TestCaseAutomationBatch::query()->where('status', TestCaseAutomationBatch::STATUS_RUNNING)->exists()) {
+            throw new RuntimeException('Uji otomatis massal masih berjalan. Tunggu sampai selesai.');
+        }
+
+        $recordings = TestCaseRecording::query()
+            ->where('status', TestCaseRecording::STATUS_RECORDED)
+            ->with('testCase')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (TestCaseRecording $recording) => $recording->testCase !== null && $recording->isRecorded())
+            ->reject(fn (TestCaseRecording $recording) => $recording->testCase->automationRuns()
+                ->where('status', TestCaseAutomationRun::STATUS_RUNNING)
+                ->exists())
+            ->values();
+
+        if ($recordings->isEmpty()) {
+            throw new RuntimeException('Belum ada test case dengan rekaman langkah yang siap dijalankan.');
+        }
+
+        $batch = TestCaseAutomationBatch::create([
+            'token' => Str::random(48),
+            'status' => TestCaseAutomationBatch::STATUS_RUNNING,
+            'total' => $recordings->count(),
+            'created_by' => $user?->id,
+        ]);
+
+        foreach ($recordings as $recording) {
+            $recording->testCase->automationRuns()->create([
+                'batch_id' => $batch->id,
+                'status' => TestCaseAutomationRun::STATUS_RUNNING,
+                'message' => 'Menunggu giliran...',
+                'steps_total' => count($recording->stepList()),
+                'created_by' => $user?->id,
+            ]);
+        }
+
+        try {
+            $this->launch([
+                $this->nodeBinary(),
+                base_path('scripts/automation/run-batch.mjs'),
+                '--token='.$batch->token,
+                '--api='.rtrim(url('/'), '/'),
+            ]);
+        } catch (\Throwable $e) {
+            $message = 'Tidak dapat menjalankan browser otomatis: '.$e->getMessage();
+            $batch->runs()->where('status', TestCaseAutomationRun::STATUS_RUNNING)->update([
+                'status' => TestCaseAutomationRun::STATUS_FAILED,
+                'message' => $message,
+            ]);
+            $batch->update(['status' => TestCaseAutomationBatch::STATUS_COMPLETED]);
+
+            throw new RuntimeException($message);
+        }
+
+        return $batch->fresh();
+    }
+
+    /**
+     * Simpan pengecekan hasil tambahan (teks, URL, elemen, nilai input).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateAssertions(TestCase $testCase, array $data): TestCaseRecording
+    {
+        $recording = $this->editableRecording($testCase);
+
+        $recording->update([
+            'expected_text' => $this->nullableTrim($data['expected_text'] ?? null),
+            'expected_url' => $this->nullableTrim($data['expected_url'] ?? null),
+            'expected_selector' => $this->nullableTrim($data['expected_selector'] ?? null),
+            'expected_value_selector' => $this->nullableTrim($data['expected_value_selector'] ?? null),
+            'expected_value' => $this->nullableTrim($data['expected_value'] ?? null),
+        ]);
+
+        return $recording->fresh();
+    }
+
+    /**
+     * Tambahkan langkah tunggu (milidetik) di akhir rekaman.
+     */
+    public function addWaitStep(TestCase $testCase, int $milliseconds): TestCaseRecording
+    {
+        $recording = $this->editableRecording($testCase);
+        $steps = $recording->rawSteps();
+        $steps[] = [
+            'action' => 'wait',
+            'value' => (string) max(0, min(60000, $milliseconds)),
+        ];
+
+        $recording->update(['steps' => $steps]);
+
+        return $recording->fresh();
+    }
+
+    /**
+     * Ubah selector, nilai, atau tombol pada satu langkah.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function updateStep(TestCase $testCase, int $index, array $data): TestCaseRecording
+    {
+        $recording = $this->editableRecording($testCase);
+        $steps = $recording->rawSteps();
+
+        if (! array_key_exists($index, $steps)) {
+            throw new RuntimeException('Langkah tidak ditemukan.');
+        }
+
+        $step = $steps[$index];
+
+        if (array_key_exists('selector', $data)) {
+            $selector = trim((string) ($data['selector'] ?? ''));
+            $step['selector'] = $selector !== '' ? $selector : null;
+        }
+
+        if (array_key_exists('key', $data)) {
+            $key = trim((string) ($data['key'] ?? ''));
+            if ($key !== '') {
+                $step['key'] = $key;
+            }
+        }
+
+        if (array_key_exists('value', $data)) {
+            $value = $data['value'];
+            if (! empty($step['secret'])) {
+                // Nilai rahasia hanya diganti bila kolomnya diisi.
+                if ($value !== null && $value !== '') {
+                    $step['value'] = TestCaseRecording::encryptValue((string) $value);
+                }
+            } else {
+                $step['value'] = $value === null ? null : (string) $value;
+            }
+        }
+
+        $steps[$index] = $step;
+        $recording->update(['steps' => array_values($steps)]);
+
+        return $recording->fresh();
+    }
+
+    /**
+     * Hapus satu langkah dari rekaman.
+     */
+    public function deleteStep(TestCase $testCase, int $index): TestCaseRecording
+    {
+        $recording = $this->editableRecording($testCase);
+        $steps = $recording->rawSteps();
+
+        if (! array_key_exists($index, $steps)) {
+            throw new RuntimeException('Langkah tidak ditemukan.');
+        }
+
+        unset($steps[$index]);
+        $recording->update(['steps' => array_values($steps)]);
+
+        return $recording->fresh();
+    }
+
+    /**
      * Terima hasil uji otomatis dari skrip Node: perbarui run, evidence, dan hasil test case.
      *
      * @param  array<string, mixed>  $data
@@ -141,7 +308,40 @@ class TestCaseAutomationService
 
         $this->syncTestCaseResult($testCase, $passed, $run->message);
 
+        if ($run->batch_id) {
+            $batch = $run->batch;
+            if ($batch && $batch->isRunning() && ! $batch->runs()->where('status', TestCaseAutomationRun::STATUS_RUNNING)->exists()) {
+                $batch->update(['status' => TestCaseAutomationBatch::STATUS_COMPLETED]);
+            }
+        }
+
         return $run->fresh();
+    }
+
+    private function editableRecording(TestCase $testCase): TestCaseRecording
+    {
+        $recording = $testCase->recording;
+
+        if (! $recording) {
+            throw new RuntimeException('Belum ada rekaman langkah untuk test case ini.');
+        }
+
+        if ($recording->isRecording()) {
+            throw new RuntimeException('Selesaikan perekaman terlebih dahulu sebelum mengubah langkah.');
+        }
+
+        return $recording;
+    }
+
+    private function nullableTrim(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $trimmed = trim($value);
+
+        return $trimmed === '' ? null : $trimmed;
     }
 
     private function syncTestCaseResult(TestCase $testCase, bool $passed, string $message): void

@@ -134,7 +134,13 @@
                     'input:not([type="file"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea'
                 )
             ) {
-                send({ action: 'fill', selector: selectorFor(element), value: element.value });
+                const secret = element.matches('input[type="password"]');
+                send({
+                    action: 'fill',
+                    selector: selectorFor(element),
+                    value: element.value,
+                    ...(secret ? { secret: true } : {}),
+                });
             }
         },
         true
