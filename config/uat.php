@@ -262,4 +262,15 @@ return [
 
     'dashboard_cache_minutes' => (int) env('UAT_DASHBOARD_CACHE_MINUTES', 5),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Uji Otomatis (Playwright)
+    |--------------------------------------------------------------------------
+    |
+    | Lokasi biner Node.js untuk merekam dan menjalankan ulang langkah uji.
+    |
+    */
+
+    'automation_node' => env('AUTOMATION_NODE_BINARY', 'node'),
+
 ];

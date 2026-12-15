@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class TestCase extends Model
@@ -102,6 +103,16 @@ class TestCase extends Model
     public function runs(): HasMany
     {
         return $this->hasMany(TestCaseRun::class)->orderByDesc('attempt')->orderByDesc('id');
+    }
+
+    public function recording(): HasOne
+    {
+        return $this->hasOne(TestCaseRecording::class);
+    }
+
+    public function automationRuns(): HasMany
+    {
+        return $this->hasMany(TestCaseAutomationRun::class)->orderByDesc('id');
     }
 
     public function findings(): HasMany

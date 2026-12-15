@@ -59,6 +59,7 @@ Aplikasi manajemen test case UAT harian berbasis **Laravel 12** dan **PostgreSQL
 53. **Import requirement & export coverage** — requirement dapat diimpor dari CSV/Excel (kolom `kode`, `judul`, `deskripsi`, `sumber`; baris dengan kode sama diperbarui) dan matriks coverage dapat diunduh sebagai CSV.
 54. **Kelola Tag** — halaman **Kelola Tag** untuk mengganti nama, warna, menggabungkan dua tag, dan menghapus tag dari semua test case.
 55. **Filter tersimpan dibagikan** — filter tersimpan dapat ditandai **dibagikan** agar terlihat oleh pengguna lain.
+56. **Uji otomatis per test case (rekam & jalankan ulang)** — tombol **Uji Otomatis** di detail test case membuka jendela browser Playwright untuk merekam aksi manual (klik, isi input, pilih dropdown, centang, Enter). Rekaman disimpan per test case dan dapat dijalankan ulang kapan saja dengan satu klik; hasilnya memperbarui hasil test case, riwayat eksekusi, dan menambah screenshot sebagai evidence.
 
 ## Stack
 
@@ -262,3 +263,13 @@ npm run test:e2e
 ```
 
 Playwright menjalankan server `php artisan serve` secara otomatis. Akun login default mengikuti seeder (`admin@testcase.test` / `password`) dan dapat dioverride lewat `E2E_EMAIL`, `E2E_PASSWORD`, atau `E2E_BASE_URL` (untuk memakai server yang sudah berjalan).
+
+## Uji Otomatis per Test Case (Rekam & Jalankan Ulang)
+
+1. Buka detail test case, lalu klik **Uji Otomatis**.
+2. Isi **URL Awal Aplikasi** (halaman login aplikasi yang diuji) dan opsional **Teks yang Diharapkan** (mis. `Dashboard`).
+3. Klik **Mulai Rekam**. Jendela Chromium terbuka di komputer server. Lakukan pengujian manual seperti biasa (ketik email/username, klik tombol, dan seterusnya); setiap aksi tercatat.
+4. Klik **Selesai Rekam** di pojok kanan bawah jendela perekam. Daftar langkah muncul di halaman Uji Otomatis.
+5. Klik **Jalankan Otomatis** untuk mengulang seluruh langkah tanpa interaksi manual. Sistem menandai hasil *Passed*/*Failed*, memperbarui hasil test case, dan melampirkan screenshot sebagai evidence.
+
+Kebutuhan di komputer server: Node.js, `npm install`, dan `npx playwright install chromium`. Log proses otomatis ditulis ke `storage/logs/automation.log`; lokasi biner Node dapat diatur lewat `AUTOMATION_NODE_BINARY` (default `node`).

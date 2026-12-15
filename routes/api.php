@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\FindingApiController;
 use App\Http\Controllers\Api\TestCaseApiController;
+use App\Http\Controllers\Api\TestCaseAutomationApiController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['uat.api', 'throttle:uat-api'])->group(function () {
@@ -16,4 +17,12 @@ Route::middleware(['uat.api', 'throttle:uat-api'])->group(function () {
     Route::post('/test-cases', [TestCaseApiController::class, 'store'])->name('api.test-cases.store');
     Route::get('/test-cases/{test_case}', [TestCaseApiController::class, 'show'])->name('api.test-cases.show');
     Route::patch('/test-cases/{test_case}', [TestCaseApiController::class, 'update'])->name('api.test-cases.update');
+});
+
+// Endpoint internal untuk skrip perekam/penjalan Playwright (token per rekaman).
+Route::prefix('automation/recordings/{token}')->group(function () {
+    Route::post('/steps', [TestCaseAutomationApiController::class, 'appendStep'])->name('api.automation.steps');
+    Route::post('/finish', [TestCaseAutomationApiController::class, 'finish'])->name('api.automation.finish');
+    Route::get('/config', [TestCaseAutomationApiController::class, 'config'])->name('api.automation.config');
+    Route::post('/result', [TestCaseAutomationApiController::class, 'result'])->name('api.automation.result');
 });
