@@ -8,10 +8,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class TestCase extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     public const RESULT_PASSED = 'Passed';
 
@@ -41,6 +42,9 @@ class TestCase extends Model
         'function_name',
         'test_id',
         'reference',
+        'build_version',
+        'environment',
+        'version',
         'type',
         'script_test',
         'procedure_test',
@@ -63,12 +67,21 @@ class TestCase extends Model
         return [
             'test_date' => 'date',
             'assigned_at' => 'datetime',
+            'version' => 'integer',
         ];
     }
 
     public function project(): BelongsTo
     {
         return $this->belongsTo(TestProject::class, 'test_project_id');
+    }
+
+    /**
+     * Proyek efektif: langsung dari test case, atau lewat test case yang terhubung.
+     */
+    public function effectiveProject(): ?TestProject
+    {
+        return $this->project ?: $this->testCase?->project;
     }
 
     public function creator(): BelongsTo
@@ -116,11 +129,99 @@ class TestCase extends Model
         return $this->belongsToMany(UatCycle::class, 'cycle_test_case');
     }
 
+    /**
+     * Apakah test case tergabung dalam ronde UAT yang sudah ditutup?
+     */
+    public function hasClosedCycle(): bool
+    {
+        return $this->cycles()->whereNotNull('closed_at')->exists();
+    }
+
     public function evidences(): HasMany
     {
         return $this->hasMany(TestCaseEvidence::class)
             ->orderBy('guide_order')
             ->orderBy('id');
+    }
+
+    public function comments(): HasMany
+    {
+        return $this->hasMany(TestCaseComment::class)->latest();
+    }
+
+    public function versions(): HasMany
+    {
+        return $this->hasMany(TestCaseVersion::class)->orderByDesc('version');
+    }
+
+    /**
+     * Riwayat hasil eksekusi (run) secara kronologis (terlama → terbaru).
+     *
+     * @return array<int, string>
+     */
+    public function recentRunResults(int $limit = 10): array
+    {
+        return $this->runs()
+            ->reorder()
+            ->orderBy('id')
+            ->pluck('result')
+            ->slice(-$limit)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Deteksi flaky test: dalam jendela run terakhir terdapat hasil lulus
+     * sekaligus gagal (hasil tidak konsisten).
+     */
+    public function isFlaky(int $window = 5): bool
+    {
+        $results = collect($this->recentRunResults($window))->filter();
+        $passed = $results->filter(fn ($r) => $r === self::RESULT_PASSED)->count();
+        $failed = $results->filter(fn ($r) => $r === self::RESULT_FAILED)->count();
+
+        return $passed > 0 && $failed > 0;
+    }
+
+    /**
+     * Deteksi regresi: hasil terakhir gagal padahal sebelumnya pernah lulus.
+     */
+    public function hasRegression(): bool
+    {
+        $results = collect($this->recentRunResults(20));
+
+        if ($results->isEmpty() || $results->last() !== self::RESULT_FAILED) {
+            return false;
+        }
+
+        return $results->slice(0, -1)->contains(self::RESULT_PASSED);
+    }
+
+    /**
+     * Snapshot data test case untuk penyimpanan versi.
+     *
+     * @return array<string, mixed>
+     */
+    public function snapshot(): array
+    {
+        return [
+            'no' => $this->no,
+            'module' => $this->module,
+            'feature_code' => $this->feature_code,
+            'function_name' => $this->function_name,
+            'test_id' => $this->test_id,
+            'reference' => $this->reference,
+            'build_version' => $this->build_version,
+            'environment' => $this->environment,
+            'type' => $this->type,
+            'script_test' => $this->script_test,
+            'procedure_test' => $this->procedure_test,
+            'expected_result' => $this->expected_result,
+            'steps' => $this->steps->map(fn (TestCaseStep $step) => [
+                'step' => $step->step,
+                'expected' => $step->expected,
+            ])->all(),
+        ];
     }
 
     /**
@@ -143,6 +244,24 @@ class TestCase extends Model
     public function hasEvidenceFile(): bool
     {
         return $this->evidences()->exists();
+    }
+
+    /**
+     * Test case yang boleh dilihat pengguna.
+     *
+     * Admin melihat seluruh test case, sedangkan pengguna lain hanya melihat
+     * test case pada proyek yang dianggotanya (atau proyek tanpa anggota).
+     */
+    public function scopeVisibleTo(Builder $query, User $user): Builder
+    {
+        if ($user->isAdmin()) {
+            return $query;
+        }
+
+        return $query->where(function (Builder $inner) use ($user) {
+            $inner->whereNull('test_cases.test_project_id')
+                ->orWhereHas('project', fn (Builder $project) => $project->visibleTo($user));
+        });
     }
 
     public function scopeFilter(Builder $query, array $filters): Builder

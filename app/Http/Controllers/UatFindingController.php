@@ -4,16 +4,22 @@ namespace App\Http\Controllers;
 
 use App\Events\FindingActivity;
 use App\Exports\FindingsExport;
+use App\Http\Requests\StoreFindingRequest;
+use App\Http\Requests\UpdateFindingRequest;
+use App\Models\ProjectPhase;
+use App\Models\Requirement;
 use App\Models\SavedFindingView;
+use App\Models\Tag;
 use App\Models\TestCase;
 use App\Models\TestCaseAudit;
 use App\Models\TestProject;
+use App\Models\UatCycle;
 use App\Models\UatFinding;
 use App\Models\UatFindingAudit;
 use App\Models\User;
 use App\Services\ChatNotifier;
 use App\Services\FindingIssueTracker;
-use App\Services\FindingReviewNotifier;
+use App\Services\FindingStateService;
 use App\Services\FindingWebhook;
 use App\Services\NotificationService;
 use App\Services\TestCaseRunRecorder;
@@ -53,6 +59,8 @@ class UatFindingController extends Controller
             'users' => User::query()->where('is_active', true)->orderBy('name')->get(),
             'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
             'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+            'cycles' => UatCycle::query()->orderByDesc('id')->get(),
+            'tags' => Tag::query()->orderBy('name')->get(),
             'stats' => $this->stats($filters),
         ]);
     }
@@ -108,18 +116,22 @@ class UatFindingController extends Controller
                 'status' => 'terbuka',
             ]),
             'testCaseId' => $request->integer('test_case_id') ?: null,
-            'testCases' => TestCase::query()->orderBy('no')->limit(500)->get(['id', 'no', 'test_id', 'module']),
+            'testCases' => TestCase::query()->visibleTo($request->user())->orderBy('no')->limit(500)->get(['id', 'no', 'test_id', 'module']),
             'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
             'users' => User::query()->where('is_active', true)->orderBy('name')->get(),
+            'tags' => Tag::query()->orderBy('name')->get(),
+            'cycles' => UatCycle::query()->orderByDesc('id')->get(),
+            'requirements' => Requirement::query()->orderBy('code')->get(),
+            'phases' => ProjectPhase::query()->orderBy('name')->get(),
             'allowedStatuses' => $request->user()->isDeveloper()
                 ? ['terbuka']
                 : array_keys(UatFinding::STATUSES),
         ]);
     }
 
-    public function store(Request $request, NotificationService $notifications, ChatNotifier $chat): RedirectResponse
+    public function store(StoreFindingRequest $request, NotificationService $notifications, ChatNotifier $chat): RedirectResponse
     {
-        $data = $this->validated($request);
+        $data = $request->validated();
 
         if ($request->user()->isDeveloper()) {
             // Developer membuat temuan terbuka dan hanya boleh menugaskan dirinya sendiri.
@@ -141,6 +153,10 @@ class UatFindingController extends Controller
         $data['created_by'] = $request->user()->id;
         $data['updated_by'] = $request->user()->id;
 
+        // Snapshot SLA saat temuan dibuat (target = batas timeline + durasi SLA).
+        $data['sla_days'] = $this->slaDaysFor($data['severity'], $data['priority']);
+        $data['sla_due_date'] = $data['due_date'];
+
         if (in_array($data['status'], UatFinding::CLOSED_STATUSES, true) && empty($data['closed_at'])) {
             $data['closed_at'] = now();
         }
@@ -150,6 +166,7 @@ class UatFindingController extends Controller
         UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_CREATED, null, $request->user());
 
         $this->storeAttachments($request, $finding);
+        $this->syncTagsAndWatchers($request, $finding);
 
         if (in_array($finding->severity, ['kritis', 'tinggi'], true)) {
             $finding->loadMissing(['assignee', 'testCase']);
@@ -190,7 +207,7 @@ class UatFindingController extends Controller
         $this->authorizeProject($finding);
         $this->authorizeFindingAccess($finding);
 
-        $finding->load(['testCase', 'assignee', 'project.members', 'attachments.uploader', 'audits.user', 'comments.user']);
+        $finding->load(['testCase', 'assignee', 'project.members', 'attachments.uploader', 'audits.user', 'comments.user', 'tags', 'watchers']);
 
         $duplicates = UatFinding::query()
             ->whereKeyNot($finding->id)
@@ -208,11 +225,11 @@ class UatFindingController extends Controller
         return view('findings.show', [
             'finding' => $finding,
             'duplicates' => $duplicates,
-            'fieldDefinitions' => $finding->project?->findingFieldDefinitions()
-                ?: $finding->testCase?->project?->findingFieldDefinitions()
-                ?: [],
+            'fieldDefinitions' => $finding->effectiveProject()?->findingFieldDefinitions() ?: [],
             'trackerReady' => app(FindingIssueTracker::class)->isConfigured(),
             'allowedStatuses' => FindingWorkflow::allowedStatuses(request()->user(), $finding),
+            'allTags' => Tag::query()->orderBy('name')->get(),
+            'allUsers' => User::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);
     }
 
@@ -234,7 +251,7 @@ class UatFindingController extends Controller
         $duplicate->delete();
 
         UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, [
-            'Digabung' => ['old' => '—', 'new' => $duplicateTitle],
+            'Digabung' => ['old' => 'â€”', 'new' => $duplicateTitle],
         ], $request->user());
 
         FindingActivity::dispatch($finding, 'merged');
@@ -287,33 +304,32 @@ class UatFindingController extends Controller
     /**
      * Ubah status temuan dari papan kanban.
      */
-    public function updateStatus(Request $request, UatFinding $finding, NotificationService $notifications): JsonResponse|RedirectResponse
+    public function updateStatus(Request $request, UatFinding $finding, NotificationService $notifications, FindingStateService $states): JsonResponse|RedirectResponse
     {
         $this->authorizeProject($finding);
         $this->authorizeFindingAccess($finding);
 
         $data = $request->validate([
             'status' => ['required', Rule::in(array_keys(UatFinding::STATUSES))],
+            'rejection_reason' => ['nullable', 'string', 'max:2000'],
+            'retest_date' => ['nullable', 'date'],
+        ], [
+            'rejection_reason.required' => 'Alasan penolakan wajib diisi saat temuan dikembalikan ke developer.',
         ]);
 
         FindingWorkflow::assertCanTransition($request->user(), $finding, $data['status']);
 
-        $updates = [
-            'status' => $data['status'],
-            'closed_at' => in_array($data['status'], UatFinding::CLOSED_STATUSES, true) ? ($finding->closed_at ?? now()) : null,
-            'ready_at' => $data['status'] === 'siap_uji' ? ($finding->ready_at ?? now()) : null,
-            'updated_by' => $request->user()->id,
-        ];
-
-        $changes = UatFindingAuditLogger::diff($finding, $updates);
-        $finding->update($updates);
-
-        if ($changes !== []) {
-            UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, $changes, $request->user());
-            $this->notifyStatus($finding, $request->user()->id, $notifications);
-            FindingActivity::dispatch($finding, 'status');
-            app(FindingWebhook::class)->notify($finding, 'finding.status');
+        if ($data['status'] === 'perlu_diperbaiki' && blank($data['rejection_reason'] ?? null)) {
+            return back()->withErrors(['rejection_reason' => 'Alasan penolakan wajib diisi saat temuan dikembalikan ke developer.']);
         }
+
+        $finding = $states->changeStatus($finding, $data['status'], $request->user(), [
+            'rejection_reason' => $data['rejection_reason'] ?? null,
+            'retest_date' => $data['retest_date'] ?? null,
+        ]);
+
+        FindingActivity::dispatch($finding, 'status');
+        app(FindingWebhook::class)->notify($finding, 'finding.status');
 
         if ($request->expectsJson()) {
             return response()->json(['ok' => true, 'status' => $finding->status]);
@@ -322,32 +338,91 @@ class UatFindingController extends Controller
         return back()->with('status', 'Status temuan diperbarui.');
     }
 
+    /**
+     * Triase temuan: tetapkan severity & prioritas beserta jejak auditnya.
+     */
+    public function triage(Request $request, UatFinding $finding, FindingStateService $states): RedirectResponse
+    {
+        $this->authorizeProject($finding);
+
+        $user = $request->user();
+
+        abort_if($user->isDeveloper(), 403, 'Triase hanya dapat dilakukan tester atau admin.');
+
+        $data = $request->validate([
+            'severity' => ['required', Rule::in(array_keys(UatFinding::SEVERITIES))],
+            'priority' => ['required', Rule::in(array_keys(UatFinding::PRIORITIES))],
+        ]);
+
+        $states->triage($finding, $data['severity'], $data['priority'], $user);
+
+        return redirect()->route('findings.show', $finding)
+            ->with('status', 'Triase temuan berhasil disimpan.');
+    }
+
+    /**
+     * Sinkronkan tag temuan.
+     */
+    public function syncTags(Request $request, UatFinding $finding): RedirectResponse
+    {
+        $this->authorizeProject($finding);
+
+        $data = $request->validate([
+            'tag_ids' => ['nullable', 'array'],
+            'tag_ids.*' => ['integer', 'exists:tags,id'],
+        ]);
+
+        $finding->tags()->sync(array_map('intval', $data['tag_ids'] ?? []));
+
+        return back()->with('status', 'Tag temuan berhasil diperbarui.');
+    }
+
+    /**
+     * Sinkronkan pengamat (CC) temuan.
+     */
+    public function syncWatchers(Request $request, UatFinding $finding): RedirectResponse
+    {
+        $this->authorizeProject($finding);
+
+        $data = $request->validate([
+            'watcher_ids' => ['nullable', 'array'],
+            'watcher_ids.*' => ['integer', 'exists:users,id'],
+        ]);
+
+        $finding->watchers()->sync(array_map('intval', $data['watcher_ids'] ?? []));
+
+        return back()->with('status', 'Pengamat temuan berhasil diperbarui.');
+    }
+
     public function edit(UatFinding $finding): View
     {
         $this->authorizeProject($finding);
         $this->authorizeFindingAccess($finding);
 
-        $definitions = $finding->project?->findingFieldDefinitions()
-            ?: $finding->testCase?->project?->findingFieldDefinitions()
+        $definitions = $finding->effectiveProject()?->findingFieldDefinitions()
             ?: $this->allFieldDefinitions();
 
         return view('findings.form', [
             'fieldDefinitions' => $definitions,
             'finding' => $finding,
             'testCaseId' => $finding->test_case_id,
-            'testCases' => TestCase::query()->orderBy('no')->limit(500)->get(['id', 'no', 'test_id', 'module']),
+            'testCases' => TestCase::query()->visibleTo(request()->user())->orderBy('no')->limit(500)->get(['id', 'no', 'test_id', 'module']),
             'projects' => TestProject::query()->visibleTo(request()->user())->orderBy('name')->get(),
             'users' => User::query()->where('is_active', true)->orderBy('name')->get(),
+            'tags' => Tag::query()->orderBy('name')->get(),
+            'cycles' => UatCycle::query()->orderByDesc('id')->get(),
+            'requirements' => Requirement::query()->orderBy('code')->get(),
+            'phases' => ProjectPhase::query()->orderBy('name')->get(),
             'allowedStatuses' => FindingWorkflow::allowedStatuses(request()->user(), $finding),
         ]);
     }
 
-    public function update(Request $request, UatFinding $finding, NotificationService $notifications): RedirectResponse
+    public function update(UpdateFindingRequest $request, UatFinding $finding, NotificationService $notifications, FindingStateService $states): RedirectResponse
     {
         $this->authorizeProject($finding);
         $this->authorizeFindingAccess($finding);
 
-        $data = $this->validated($request);
+        $data = $request->validated();
 
         if ($request->user()->isDeveloper()) {
             $this->guardDeveloperFields($finding, $data);
@@ -359,20 +434,23 @@ class UatFindingController extends Controller
             $data['due_date'] = $this->resolveDueDate($data, $finding)?->toDateString();
         }
 
+        // Snapshot SLA: target yang disepakati saat dibuat tidak ikut berubah
+        // bila prioritas diubah, tetapi tetap dicatat untuk audit.
+        if (! $finding->sla_days) {
+            $data['sla_days'] = $this->slaDaysFor($data['severity'], $data['priority']);
+            $data['sla_due_date'] = $data['due_date'];
+        }
+
         FindingWorkflow::assertCanTransition($request->user(), $finding, $data['status']);
 
         $data['updated_by'] = $request->user()->id;
 
-        if (in_array($data['status'], UatFinding::CLOSED_STATUSES, true)) {
-            $data['closed_at'] = $finding->closed_at ?? now();
-        } else {
-            $data['closed_at'] = null;
-        }
-
-        $data['ready_at'] = $data['status'] === 'siap_uji' ? ($finding->ready_at ?? now()) : null;
-
         $changes = UatFindingAuditLogger::diff($finding, $data);
         $statusChanged = (bool) ($changes['status'] ?? $changes['Status'] ?? false);
+
+        // Status diurus service (efek samping: notifikasi, reopen, retest).
+        $status = $data['status'];
+        unset($data['status'], $data['closed_at'], $data['ready_at']);
 
         $finding->update($data);
 
@@ -380,14 +458,20 @@ class UatFindingController extends Controller
             UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, $changes, $request->user());
         }
 
+        if ($statusChanged) {
+            $states->changeStatus($finding, $status, $request->user(), [
+                'rejection_reason' => $request->input('rejection_reason'),
+            ]);
+        }
+
         $this->storeAttachments($request, $finding);
+        $this->syncTagsAndWatchers($request, $finding);
 
         if ($changes !== []) {
-            app(FindingWebhook::class)->notify($finding, 'finding.updated');
+            app(FindingWebhook::class)->notify($finding->fresh(), 'finding.updated');
         }
 
         if ($statusChanged) {
-            $this->notifyStatus($finding, $request->user()->id, $notifications);
             FindingActivity::dispatch($finding, 'status');
         }
 
@@ -503,8 +587,8 @@ class UatFindingController extends Controller
         ]);
 
         UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_TRACKER_PUSHED, [
-            'Issue Key' => ['old' => '—', 'new' => $key ?: '—'],
-            'Issue URL' => ['old' => '—', 'new' => $url ?: '—'],
+            'Issue Key' => ['old' => 'â€”', 'new' => $key ?: 'â€”'],
+            'Issue URL' => ['old' => 'â€”', 'new' => $url ?: 'â€”'],
         ], $request->user());
 
         return redirect()->route('findings.show', $finding)
@@ -525,40 +609,9 @@ class UatFindingController extends Controller
             ->all();
     }
 
-    private function notifyStatus(UatFinding $finding, int $actorId, NotificationService $notifications): void
-    {
-        if ($finding->isReadyForTest()) {
-            $this->notifyReadyForTest($finding, $actorId, $notifications);
-
-            return;
-        }
-
-        $recipients = User::query()
-            ->whereIn('id', array_filter([$finding->assignee_id, $finding->created_by]))
-            ->where('id', '!=', $actorId)
-            ->get();
-
-        $notifications->notifyMany(
-            $recipients,
-            'status',
-            'Status temuan diperbarui: '.$finding->title,
-            'Status baru: '.$finding->statusLabel(),
-            route('findings.show', $finding),
-        );
-    }
-
-    /**
-     * Teruskan temuan berstatus "Siap Diuji" ke tester dan admin proyek
-     * agar dilakukan pengecekan ulang.
-     */
-    private function notifyReadyForTest(UatFinding $finding, int $actorId, NotificationService $notifications): void
-    {
-        app(FindingReviewNotifier::class)->notifyReady($finding, $actorId);
-    }
-
     private function authorizeProject(UatFinding $finding): void
     {
-        $project = $finding->project ?: $finding->testCase?->project;
+        $project = $finding->effectiveProject();
 
         abort_if($project && ! $project->isVisibleTo(request()->user()), 403);
     }
@@ -598,6 +651,40 @@ class UatFindingController extends Controller
 
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
+        }
+    }
+
+    /**
+     * Jumlah hari SLA berdasarkan prioritas (dipertahankan sebagai snapshot).
+     */
+    private function slaDaysFor(string $severity, string $priority): ?int
+    {
+        $days = (int) config('uat.priority_sla_days.'.$priority, 0);
+
+        if ($days > 0) {
+            return $days;
+        }
+
+        $days = (int) config('uat.sla_days.'.$severity, 0);
+
+        return $days > 0 ? $days : null;
+    }
+
+    /**
+     * Sinkronkan tag dan pengamat (CC) temuan.
+     */
+    private function syncTagsAndWatchers(Request $request, UatFinding $finding): void
+    {
+        if ($request->has('tag_ids')) {
+            $tagIds = array_filter(array_map('intval', (array) $request->input('tag_ids', [])));
+
+            $finding->tags()->sync($tagIds);
+        }
+
+        if ($request->has('watcher_ids')) {
+            $watcherIds = array_filter(array_map('intval', (array) $request->input('watcher_ids', [])));
+
+            $finding->watchers()->sync($watcherIds);
         }
     }
 
@@ -647,8 +734,8 @@ class UatFindingController extends Controller
     }
 
     /**
-     * Urutan daftar temuan. Developer melihat urutan prioritas → estimasi
-     * waktu pengerjaan → deadline.
+     * Urutan daftar temuan. Developer melihat urutan prioritas â†’ estimasi
+     * waktu pengerjaan â†’ deadline.
      */
     private function ordered(Builder $query, User $user): Builder
     {
@@ -670,9 +757,12 @@ class UatFindingController extends Controller
         return [
             'status' => in_array($request->query('status'), array_keys(UatFinding::STATUSES), true) ? $request->query('status') : null,
             'severity' => in_array($request->query('severity'), array_keys(UatFinding::SEVERITIES), true) ? $request->query('severity') : null,
+            'priority' => in_array($request->query('priority'), array_keys(UatFinding::PRIORITIES), true) ? $request->query('priority') : null,
             'assignee_id' => $request->filled('assignee_id') ? (int) $request->query('assignee_id') : null,
             'project_id' => $request->filled('project_id') ? (int) $request->query('project_id') : null,
             'module' => $request->filled('module') ? trim((string) $request->query('module')) : null,
+            'cycle_id' => $request->filled('cycle_id') ? (int) $request->query('cycle_id') : null,
+            'overdue' => $request->boolean('overdue'),
             'from' => $request->filled('from') ? (string) $request->query('from') : null,
             'to' => $request->filled('to') ? (string) $request->query('to') : null,
             'q' => $request->filled('q') ? trim((string) $request->query('q')) : null,
@@ -680,7 +770,7 @@ class UatFindingController extends Controller
     }
 
     /**
-     * @param  array{status: ?string, severity: ?string, assignee_id: ?int, project_id: ?int, module: ?string, from: ?string, to: ?string, q: ?string}  $filters
+     * @param  array<string, mixed>  $filters
      */
     private function query(array $filters): Builder
     {
@@ -688,14 +778,19 @@ class UatFindingController extends Controller
             ->visibleTo(auth()->user())
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->when($filters['severity'] ?? null, fn ($query, $severity) => $query->where('severity', $severity))
+            ->when($filters['priority'] ?? null, fn ($query, $priority) => $query->where('priority', $priority))
             ->when($filters['assignee_id'] ?? null, fn ($query, $id) => $query->where('assignee_id', $id))
             ->when($filters['project_id'] ?? null, fn ($query, $id) => $query->where('test_project_id', $id))
+            ->when($filters['cycle_id'] ?? null, fn ($query, $id) => $query->where('uat_cycle_id', $id))
+            ->when($filters['overdue'] ?? false, fn ($query) => $query->open()
+                ->whereNotNull('uat_findings.due_date')
+                ->whereDate('uat_findings.due_date', '<', now()))
             ->when($filters['module'] ?? null, fn ($query, $module) => $query->whereHas(
                 'testCase',
                 fn ($inner) => $inner->where('module', $module)
             ))
-            ->when($filters['from'] ?? null, fn ($query, $from) => $query->whereDate('created_at', '>=', $from))
-            ->when($filters['to'] ?? null, fn ($query, $to) => $query->whereDate('created_at', '<=', $to))
+            ->when($filters['from'] ?? null, fn ($query, $from) => $query->where('uat_findings.created_at', '>=', $from.' 00:00:00'))
+            ->when($filters['to'] ?? null, fn ($query, $to) => $query->where('uat_findings.created_at', '<=', $to.' 23:59:59'))
             ->when($filters['q'] ?? null, function ($query, $term) {
                 $operator = $query->getConnection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
                 $like = '%'.$term.'%';
@@ -756,7 +851,7 @@ class UatFindingController extends Controller
         }
 
         if ($filters['from'] || $filters['to']) {
-            $labels[] = 'Dibuat: '.($filters['from'] ?: '…').' s.d. '.($filters['to'] ?: '…');
+            $labels[] = 'Dibuat: '.($filters['from'] ?: 'â€¦').' s.d. '.($filters['to'] ?: 'â€¦');
         }
 
         if ($filters['q']) {
@@ -766,10 +861,10 @@ class UatFindingController extends Controller
         $stats = $this->stats($filters);
 
         return [$findings, [
-            'filter_label' => $labels === [] ? 'Semua temuan' : implode(' · ', $labels),
+            'filter_label' => $labels === [] ? 'Semua temuan' : implode(' Â· ', $labels),
             'exported_at' => Carbon::now()->format('d/m/Y H:i'),
             'exported_by' => $request->user()->name,
-            'summary' => $stats['total'].' temuan · '.$stats['open'].' terbuka · '.$stats['ready'].' siap diuji · '.$stats['overdue'].' melewati target',
+            'summary' => $stats['total'].' temuan Â· '.$stats['open'].' terbuka Â· '.$stats['ready'].' siap diuji Â· '.$stats['overdue'].' melewati target',
         ]];
     }
 
@@ -793,62 +888,8 @@ class UatFindingController extends Controller
             ]);
 
             UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_ATTACHMENT_ADDED, [
-                'Lampiran' => ['old' => '—', 'new' => $attachment->original_name],
+                'Lampiran' => ['old' => 'â€”', 'new' => $attachment->original_name],
             ], $request->user());
         }
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function validated(Request $request): array
-    {
-        $data = $request->validate([
-            'test_case_id' => ['nullable', 'integer', 'exists:test_cases,id'],
-            'test_project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
-            'title' => ['required', 'string', 'max:200'],
-            'description' => ['nullable', 'string', 'max:5000'],
-            'severity' => ['required', Rule::in(array_keys(UatFinding::SEVERITIES))],
-            'priority' => ['nullable', Rule::in(array_keys(UatFinding::PRIORITIES))],
-            'status' => ['required', Rule::in(array_keys(UatFinding::STATUSES))],
-            'assignee_id' => ['nullable', 'integer', 'exists:users,id'],
-            'due_date' => ['nullable', 'date'],
-            'estimated_mandays' => ['nullable', 'numeric', 'min:0', 'max:999'],
-            'custom_fields' => ['nullable', 'array'],
-            'custom_fields.*' => ['nullable', 'string', 'max:500'],
-            'attachments' => ['nullable', 'array', 'max:10'],
-            'attachments.*' => [
-                'file',
-                'max:35840',
-                'mimes:jpg,jpeg,png,webp,gif,webm,mp4,pdf,doc,docx,xls,xlsx,txt,zip,log',
-                function ($attribute, $value, $fail) {
-                    $isVideo = in_array(strtolower($value->getClientOriginalExtension()), ['webm', 'mp4'], true);
-                    $limit = ($isVideo ? 35840 : 5120) * 1024;
-
-                    if ($value->getSize() > $limit) {
-                        $fail($isVideo
-                            ? 'Ukuran file rekaman layar maksimal 35 MB.'
-                            : 'Ukuran setiap file bukti maksimal 5 MB.');
-                    }
-                },
-            ],
-        ], [
-            'attachments.max' => 'Maksimal 10 file bukti dalam sekali simpan.',
-            'attachments.*.mimes' => 'File bukti harus berupa gambar, rekaman layar (WebM/MP4), PDF, Word, Excel, teks, ZIP, atau log.',
-        ]);
-
-        unset($data['attachments']);
-
-        $data['custom_fields'] = array_filter(
-            $data['custom_fields'] ?? [],
-            fn ($value) => $value !== null && trim((string) $value) !== ''
-        );
-        $data['custom_fields'] = $data['custom_fields'] === [] ? null : $data['custom_fields'];
-
-        if (isset($data['estimated_mandays']) && $data['estimated_mandays'] !== '') {
-            $data['estimated_mandays'] = (float) $data['estimated_mandays'];
-        }
-
-        return $data;
     }
 }

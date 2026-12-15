@@ -48,6 +48,15 @@
                         </select>
                     </div>
                     <div class="field col-3">
+                        <label for="priority">Prioritas</label>
+                        <select id="priority" name="priority" class="select">
+                            <option value="">Semua prioritas</option>
+                            @foreach (\App\Models\UatFinding::PRIORITIES as $value => $label)
+                                <option value="{{ $value }}" @selected($filters['priority'] === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-3">
                         <label for="assignee_id">PIC</label>
                         <select id="assignee_id" name="assignee_id" class="select">
                             <option value="">Semua PIC</option>
@@ -73,6 +82,22 @@
                                 <option value="{{ $module }}" @selected($filters['module'] === $module)>{{ $module }}</option>
                             @endforeach
                         </select>
+                    </div>
+                    <div class="field col-3">
+                        <label for="cycle_id">Ronde UAT</label>
+                        <select id="cycle_id" name="cycle_id" class="select">
+                            <option value="">Semua ronde</option>
+                            @foreach ($cycles as $cycle)
+                                <option value="{{ $cycle->id }}" @selected((int) $filters['cycle_id'] === $cycle->id)>{{ $cycle->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-3">
+                        <label for="overdue">Keterlambatan</label>
+                        <label class="checkbox-inline">
+                            <input id="overdue" type="checkbox" name="overdue" value="1" @checked($filters['overdue'])>
+                            Hanya yang lewat tenggat
+                        </label>
                     </div>
                     <div class="field col-2">
                         <label for="from">Dibuat Dari</label>
@@ -147,16 +172,16 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th style="width:36px"><input type="checkbox" id="findingCheckAll" aria-label="Pilih semua"></th>
-                        <th style="width:52px">No</th>
-                        <th>Temuan</th>
-                        <th>Test Case</th>
-                        <th>Prioritas</th>
-                        <th>Severity</th>
-                        <th>Status</th>
-                        <th>PIC</th>
-                        <th>Target</th>
-                        <th style="width:120px"></th>
+                        <th scope="col" style="width:36px"><input type="checkbox" id="findingCheckAll" aria-label="Pilih semua"></th>
+                        <th scope="col" style="width:52px">No</th>
+                        <th scope="col">Temuan</th>
+                        <th scope="col">Test Case</th>
+                        <th scope="col">Prioritas</th>
+                        <th scope="col">Severity</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">PIC</th>
+                        <th scope="col">Target</th>
+                        <th scope="col" style="width:120px"></th>
                     </tr>
                 </thead>
                 <tbody>

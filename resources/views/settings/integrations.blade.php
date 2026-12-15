@@ -29,10 +29,10 @@
                 <table class="data">
                     <thead>
                         <tr>
-                            <th>Integrasi</th>
-                            <th>Status</th>
-                            <th>Nilai Aktif</th>
-                            <th></th>
+                            <th scope="col">Integrasi</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Nilai Aktif</th>
+                            <th scope="col"></th>
                         </tr>
                     </thead>
                     <tbody>

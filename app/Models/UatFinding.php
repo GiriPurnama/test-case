@@ -6,10 +6,14 @@ use App\Services\FindingAssignmentService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class UatFinding extends Model
 {
+    use SoftDeletes;
+
     public const SEVERITIES = [
         'rendah' => 'Rendah',
         'sedang' => 'Sedang',
@@ -41,19 +45,50 @@ class UatFinding extends Model
         'terbuka' => 'Terbuka',
         'proses' => 'Proses',
         'siap_uji' => 'Siap Diuji',
+        'perlu_diperbaiki' => 'Perlu Diperbaiki',
+        'ditunda' => 'Ditunda',
         'selesai' => 'Selesai',
         'ditutup' => 'Ditutup',
     ];
 
-    public const OPEN_STATUSES = ['terbuka', 'proses', 'siap_uji'];
+    /**
+     * Status yang masih membutuhkan tindak lanjut (open).
+     */
+    public const OPEN_STATUSES = ['terbuka', 'proses', 'siap_uji', 'perlu_diperbaiki', 'ditunda'];
 
+    /**
+     * Status terminal (tidak boleh dibuka kembali kecuali oleh admin).
+     */
     public const CLOSED_STATUSES = ['selesai', 'ditutup'];
+
+    /**
+     * Kode penyelesaian standar (root cause analysis).
+     */
+    public const RESOLUTION_CODES = [
+        'perbaiki_kode' => 'Perbaikan Kode',
+        'perbaiki_konfigurasi' => 'Perbaikan Konfigurasi',
+        'perbaiki_data' => 'Perbaikan Data',
+        'kebutuhan_bisnis' => 'Kebutuhan Bisnis',
+        'duplikat' => 'Duplikat Temuan',
+        'bukan_cacat' => 'Bukan Cacat',
+        'tidak_bisa_direproduksi' => 'Tidak Bisa Direproduksi',
+        'ditunda' => 'Ditunda',
+    ];
 
     protected $fillable = [
         'test_case_id',
         'test_project_id',
+        'project_phase_id',
         'title',
         'description',
+        'reproduction_steps',
+        'expected_result',
+        'actual_result',
+        'build_version',
+        'environment',
+        'root_cause',
+        'resolution_code',
+        'reopen_count',
         'custom_fields',
         'severity',
         'priority',
@@ -61,6 +96,17 @@ class UatFinding extends Model
         'assignee_id',
         'due_date',
         'estimated_mandays',
+        'actual_mandays',
+        'sla_days',
+        'sla_due_date',
+        'triaged_at',
+        'triaged_by',
+        'rejected_at',
+        'rejection_reason',
+        'retest_scheduled_at',
+        'retest_date',
+        'uat_cycle_id',
+        'requirement_id',
         'closed_at',
         'ready_at',
         'issue_key',
@@ -74,11 +120,19 @@ class UatFinding extends Model
     {
         return [
             'due_date' => 'date',
+            'sla_due_date' => 'date',
+            'retest_date' => 'date',
             'closed_at' => 'datetime',
             'ready_at' => 'datetime',
+            'triaged_at' => 'datetime',
+            'rejected_at' => 'datetime',
+            'retest_scheduled_at' => 'datetime',
             'issue_pushed_at' => 'datetime',
             'custom_fields' => 'array',
             'estimated_mandays' => 'float',
+            'actual_mandays' => 'float',
+            'reopen_count' => 'integer',
+            'sla_days' => 'integer',
         ];
     }
 
@@ -108,6 +162,11 @@ class UatFinding extends Model
         return $this->belongsTo(TestProject::class, 'test_project_id');
     }
 
+    public function projectPhase(): BelongsTo
+    {
+        return $this->belongsTo(ProjectPhase::class, 'project_phase_id');
+    }
+
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assignee_id');
@@ -121,6 +180,41 @@ class UatFinding extends Model
     public function comments(): HasMany
     {
         return $this->hasMany(UatFindingComment::class)->oldest();
+    }
+
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class, 'uat_finding_tag')->withTimestamps();
+    }
+
+    public function watchers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'uat_finding_watcher')->withTimestamps();
+    }
+
+    public function triagedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'triaged_by');
+    }
+
+    public function cycle(): BelongsTo
+    {
+        return $this->belongsTo(UatCycle::class, 'uat_cycle_id');
+    }
+
+    public function requirement(): BelongsTo
+    {
+        return $this->belongsTo(Requirement::class, 'requirement_id');
+    }
+
+    public function createdBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function updatedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'updated_by');
     }
 
     public function audits(): HasMany
@@ -146,6 +240,26 @@ class UatFinding extends Model
     public function isReadyForTest(): bool
     {
         return $this->status === 'siap_uji';
+    }
+
+    public function isRejected(): bool
+    {
+        return $this->status === 'perlu_diperbaiki';
+    }
+
+    public function isDeferred(): bool
+    {
+        return $this->status === 'ditunda';
+    }
+
+    public function isTriaged(): bool
+    {
+        return $this->triaged_at !== null;
+    }
+
+    public function resolutionLabel(): string
+    {
+        return self::RESOLUTION_CODES[$this->resolution_code] ?? '-';
     }
 
     public function severityLabel(): string
@@ -192,6 +306,14 @@ class UatFinding extends Model
     }
 
     /**
+     * Proyek efektif: temuan bisa punya proyek sendiri atau mengikuti proyek test case.
+     */
+    public function effectiveProject(): ?TestProject
+    {
+        return $this->project ?: $this->testCase?->project;
+    }
+
+    /**
      * Findings yang boleh dilihat pengguna.
      *
      * Admin melihat seluruh temuan, tester melihat temuan proyek yang
@@ -208,16 +330,24 @@ class UatFinding extends Model
             return $query
                 ->where('uat_findings.assignee_id', $user->id)
                 ->where(function (Builder $inner) use ($user) {
-                    $inner->whereNull('uat_findings.test_project_id')
-                        ->orWhereHas('project', fn (Builder $project) => $project
+                    $inner->where(function (Builder $nullProject) {
+                        $nullProject->whereNull('uat_findings.test_project_id')
+                            ->whereNull('uat_findings.test_case_id');
+                    })->orWhereHas('project', fn (Builder $project) => $project
+                        ->whereDoesntHave('members')
+                        ->orWhereHas('members', fn (Builder $members) => $members->whereKey($user->id)))
+                        ->orWhereHas('testCase.project', fn (Builder $project) => $project
                             ->whereDoesntHave('members')
                             ->orWhereHas('members', fn (Builder $members) => $members->whereKey($user->id)));
                 });
         }
 
         return $query->where(function (Builder $inner) use ($user) {
-            $inner->whereNull('uat_findings.test_project_id')
-                ->orWhereHas('project', fn (Builder $project) => $project->visibleTo($user));
+            $inner->where(function (Builder $global) {
+                $global->whereNull('uat_findings.test_project_id')
+                    ->whereNull('uat_findings.test_case_id');
+            })->orWhereHas('project', fn (Builder $project) => $project->visibleTo($user))
+                ->orWhereHas('testCase.project', fn (Builder $project) => $project->visibleTo($user));
         });
     }
 

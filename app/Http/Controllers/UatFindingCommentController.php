@@ -76,7 +76,7 @@ class UatFindingCommentController extends Controller
 
     private function authorizeFinding(Request $request, UatFinding $finding): void
     {
-        $project = $finding->project ?: $finding->testCase?->project;
+        $project = $finding->effectiveProject();
 
         abort_if($project && ! $project->isVisibleTo($request->user()), 403);
     }

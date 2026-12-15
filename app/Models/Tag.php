@@ -16,4 +16,9 @@ class Tag extends Model
     {
         return $this->belongsToMany(TestCase::class, 'test_case_tag');
     }
+
+    public function findings(): BelongsToMany
+    {
+        return $this->belongsToMany(UatFinding::class, 'uat_finding_tag');
+    }
 }

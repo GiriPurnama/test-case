@@ -47,3 +47,8 @@ Schedule::command('uat:weekly-report', ['--send'])
     ->weeklyOn(1, '07:30')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping();
+
+Schedule::command('uat:notify-failed-jobs')
+    ->dailyAt('07:00')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();

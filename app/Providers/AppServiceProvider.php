@@ -4,7 +4,20 @@ namespace App\Providers;
 
 use App\Models\AppNotification;
 use App\Models\AppSetting;
+use App\Models\ModuleApproval;
+use App\Models\ProjectPhase;
+use App\Models\Requirement;
+use App\Models\Tag;
+use App\Models\TestCase;
+use App\Models\TestCaseStep;
+use App\Models\UatCycle;
+use App\Models\UatFinding;
+use App\Observers\AuditObserver;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -25,6 +38,12 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->applyIntegrationSettings();
+        $this->registerAuditObservers();
+
+        RateLimiter::for('uat-api', function (Request $request) {
+            return Limit::perMinute((int) config('uat.api_rate_limit', 60))
+                ->by($request->ip() ?: 'unknown');
+        });
 
         View::composer('layouts.app', function ($view) {
             $view->with(
@@ -70,6 +89,29 @@ class AppServiceProvider extends ServiceProvider
             if (! empty($settings[$settingKey])) {
                 config([$configKey => $settings[$settingKey]]);
             }
+        }
+    }
+
+    /**
+     * Daftarkan observer audit universal agar setiap mutasi model tercatat.
+     *
+     * @var array<int, class-string<Model>>
+     */
+    private const AUDITED_MODELS = [
+        ModuleApproval::class,
+        ProjectPhase::class,
+        Requirement::class,
+        Tag::class,
+        TestCase::class,
+        TestCaseStep::class,
+        UatCycle::class,
+        UatFinding::class,
+    ];
+
+    private function registerAuditObservers(): void
+    {
+        foreach (self::AUDITED_MODELS as $model) {
+            $model::observe(AuditObserver::class);
         }
     }
 }

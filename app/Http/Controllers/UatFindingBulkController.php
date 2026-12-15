@@ -3,6 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\UatFinding;
+use App\Models\UatFindingAudit;
+use App\Models\User;
+use App\Services\FindingWebhook;
+use App\Services\NotificationService;
 use App\Support\FindingWorkflow;
 use App\Support\UatFindingAuditLogger;
 use Illuminate\Http\RedirectResponse;
@@ -12,26 +16,40 @@ use Illuminate\Validation\Rule;
 
 class UatFindingBulkController extends Controller
 {
-    public function update(Request $request): RedirectResponse
+    public function update(Request $request, NotificationService $notifications): RedirectResponse
     {
         $data = $request->validate([
             'ids' => ['required', 'array', 'min:1'],
             'ids.*' => ['integer', 'exists:uat_findings,id'],
             'status' => ['nullable', Rule::in(array_keys(UatFinding::STATUSES))],
             'severity' => ['nullable', Rule::in(array_keys(UatFinding::SEVERITIES))],
+            'priority' => ['nullable', Rule::in(array_keys(UatFinding::PRIORITIES))],
             'assignee_id' => ['nullable', 'integer', 'exists:users,id'],
         ]);
 
         $updates = [];
 
-        foreach (['status', 'severity', 'assignee_id'] as $field) {
+        foreach (['status', 'severity', 'priority', 'assignee_id'] as $field) {
             if ($request->filled($field)) {
                 $updates[$field] = $data[$field];
             }
         }
 
         if ($updates === []) {
-            return back()->withErrors(['bulk' => 'Pilih minimal satu perubahan status, severity, atau PIC.']);
+            return back()->withErrors(['bulk' => 'Pilih minimal satu perubahan status, severity, prioritas, atau PIC.']);
+        }
+
+        // Developer hanya boleh mengubah status temuan miliknya sendiri.
+        if ($request->user()->isDeveloper()) {
+            foreach (['severity', 'priority', 'assignee_id'] as $field) {
+                if (isset($updates[$field])) {
+                    unset($updates[$field]);
+                }
+            }
+
+            if (! isset($updates['status'])) {
+                return back()->withErrors(['bulk' => 'Developer hanya dapat mengubah status temuan yang ditugaskan kepadanya.']);
+            }
         }
 
         if (($updates['status'] ?? null) !== null) {
@@ -60,6 +78,7 @@ class UatFindingBulkController extends Controller
 
             if ($changes !== []) {
                 UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, $changes, $request->user());
+                $this->notifyBulkChange($finding, $changes, $request, $notifications);
             }
         }
 
@@ -89,10 +108,45 @@ class UatFindingBulkController extends Controller
                 Storage::disk('local')->delete($attachment->path);
             }
 
+            UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_DELETED, [
+                'Judul' => ['old' => $finding->title, 'new' => '—'],
+            ], $request->user());
+
             $finding->delete();
         }
 
         return redirect()->route('findings.index')
             ->with('status', $findings->count().' temuan berhasil dihapus.');
+    }
+
+    /**
+     * Kabari PIC dan stakeholder mengenai perubahan massal.
+     *
+     * @param  array<string, array<string, string>>  $changes
+     */
+    private function notifyBulkChange(UatFinding $finding, array $changes, Request $request, NotificationService $notifications): void
+    {
+        $recipients = User::query()
+            ->whereIn('id', array_filter([$finding->assignee_id, $finding->created_by]))
+            ->where('id', '!=', $request->user()->id)
+            ->get();
+
+        if ($recipients->isEmpty()) {
+            return;
+        }
+
+        $ringkasan = collect($changes)
+            ->map(fn (array $change) => $change['old'].' → '.$change['new'])
+            ->implode(', ');
+
+        $notifications->notifyMany(
+            $recipients,
+            'status',
+            'Temuan diperbarui (massa): '.$finding->title,
+            $ringkasan,
+            route('findings.show', $finding),
+        );
+
+        app(FindingWebhook::class)->notify($finding->fresh(), 'finding.updated');
     }
 }

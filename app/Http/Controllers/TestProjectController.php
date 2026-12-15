@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Requirement;
+use App\Models\TestCase;
 use App\Models\TestProject;
+use App\Models\UatFinding;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -46,6 +49,122 @@ class TestProjectController extends Controller
         $this->syncMembers($request, $project);
 
         return redirect()->route('projects.index')->with('status', "Proyek {$project->name} berhasil dibuat.");
+    }
+
+    public function show(TestProject $project): View
+    {
+        abort_if(! $project->isVisibleTo(request()->user()), 403);
+
+        $project->load(['members', 'phases']);
+
+        $findings = UatFinding::query()
+            ->visibleTo(request()->user())
+            ->where(function ($query) use ($project) {
+                $query->where('test_project_id', $project->id)
+                    ->orWhereHas('testCase', fn ($inner) => $inner->where('test_project_id', $project->id));
+            })
+            ->get();
+
+        $testCases = TestCase::query()->where('test_project_id', $project->id)->get(['id', 'result', 'tester_id']);
+
+        $requirements = Requirement::query()->where('test_project_id', $project->id)->get(['id', 'title', 'code']);
+
+        $coveredRequirements = $requirements->filter(
+            fn (Requirement $requirement) => $requirement->testCases()->exists()
+        )->count();
+
+        $openFindings = $findings->filter(fn (UatFinding $finding) => $finding->isOpen());
+        $overdue = $openFindings->filter(fn (UatFinding $finding) => $finding->due_date?->isPast())->count();
+        $blockers = $openFindings->filter(fn (UatFinding $finding) => $finding->priority === 'blocker')->count();
+        $passed = $testCases->filter(fn (TestCase $case) => $case->result === TestCase::RESULT_PASSED)->count();
+
+        return view('projects.show', [
+            'project' => $project,
+            'findings' => $findings,
+            'testCases' => $testCases,
+            'requirements' => $requirements,
+            'stats' => [
+                'test_cases' => $testCases->count(),
+                'passed' => $passed,
+                'pass_rate' => $testCases->count() > 0 ? round($passed / $testCases->count() * 100, 1) : 0.0,
+                'findings' => $findings->count(),
+                'open_findings' => $openFindings->count(),
+                'overdue' => $overdue,
+                'blockers' => $blockers,
+                'ready' => $findings->filter(fn (UatFinding $finding) => $finding->isReadyForTest())->count(),
+                'requirements' => $requirements->count(),
+                'covered_requirements' => $coveredRequirements,
+                'coverage' => $requirements->count() > 0 ? round($coveredRequirements / $requirements->count() * 100, 1) : 0.0,
+                'phases' => $project->phases->count(),
+                'completed_phases' => $project->phases->where('status', 'selesai')->count(),
+                'mandays' => (float) $project->phases->sum('mandays'),
+            ],
+            'health' => $this->healthScore([
+                'open_findings' => $openFindings->count(),
+                'overdue' => $overdue,
+                'blockers' => $blockers,
+                'pass_rate' => $testCases->count() > 0 ? round($passed / $testCases->count() * 100, 1) : 0.0,
+                'coverage' => $requirements->count() > 0 ? round($coveredRequirements / $requirements->count() * 100, 1) : 0.0,
+                'phase_progress' => $project->phases->count() > 0
+                    ? round($project->phases->where('status', 'selesai')->count() / $project->phases->count() * 100, 1)
+                    : 0.0,
+            ]),
+        ]);
+    }
+
+    /**
+     * Skor kesehatan proyek (0-100) dari empat komponen: hasil uji, SLA, coverage, progres fase.
+     *
+     * @param  array<string, float|int>  $metrics
+     * @return array{score: float, label: string, tone: string, components: array<string, array{label: string, score: float, weight: float}>}
+     */
+    private function healthScore(array $metrics): array
+    {
+        $components = [
+            'pass_rate' => [
+                'label' => 'Tingkat Lulus',
+                'score' => min(100, max(0, (float) $metrics['pass_rate'])),
+                'weight' => 0.35,
+            ],
+            'sla' => [
+                'label' => 'Kepatuhan SLA',
+                'score' => $metrics['open_findings'] > 0
+                    ? max(0, 100 - ($metrics['overdue'] / $metrics['open_findings']) * 100)
+                    : 100.0,
+                'weight' => 0.25,
+            ],
+            'coverage' => [
+                'label' => 'Coverage Requirement',
+                'score' => min(100, max(0, (float) $metrics['coverage'])),
+                'weight' => 0.25,
+            ],
+            'progress' => [
+                'label' => 'Progres Fase',
+                'score' => min(100, max(0, (float) $metrics['phase_progress'])),
+                'weight' => 0.15,
+            ],
+        ];
+
+        $score = 0.0;
+
+        foreach ($components as $component) {
+            $score += $component['score'] * $component['weight'];
+        }
+
+        $score = round($score, 1);
+
+        [$label, $tone] = match (true) {
+            $score >= 85 => ['Sehat', 'passed'],
+            $score >= 65 => ['Perlu perhatian', 'blocked'],
+            default => ['Kritis', 'failed'],
+        };
+
+        return [
+            'score' => $score,
+            'label' => $label,
+            'tone' => $tone,
+            'components' => $components,
+        ];
     }
 
     public function edit(TestProject $project): View

@@ -24,11 +24,11 @@
                     <table class="data">
                         <thead>
                             <tr>
-                                <th>Modul</th>
-                                <th>Proyek</th>
-                                <th>Penyetuju</th>
-                                <th>Status</th>
-                                <th style="width:90px"></th>
+                                <th scope="col">Modul</th>
+                                <th scope="col">Proyek</th>
+                                <th scope="col">Penyetuju</th>
+                                <th scope="col">Status</th>
+                                <th scope="col" style="width:90px"></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -45,7 +45,7 @@
                                     <td>
                                         <span class="badge {{ $approval->status === 'disetujui' ? 'badge-passed' : ($approval->status === 'ditolak' ? 'badge-failed' : 'badge-neutral') }}">{{ $approval->statusLabel() }}</span>
                                         @if ($approval->approved_at)
-                                            <div class="cell-sub">{{ $approval->approved_at->format('d/m/Y') }}</div>
+                                            <div class="cell-sub">{{ $approval->approved_at->format('d/m/Y') }}@if ($approval->approver) · {{ $approval->approver->name }}@endif</div>
                                         @endif
                                     </td>
                                     <td>

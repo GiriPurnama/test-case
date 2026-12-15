@@ -104,15 +104,15 @@
     <table>
         <thead>
             <tr>
-                <th style="width:22%">Fase</th>
-                <th style="width:10%">Mulai</th>
-                <th style="width:10%">Selesai</th>
-                <th style="width:10%">Baseline</th>
-                <th style="width:7%">Durasi</th>
-                <th style="width:7%">Mandays</th>
-                <th style="width:9%">Status</th>
-                <th style="width:8%">Jalur</th>
-                <th style="width:17%">Catatan</th>
+                <th scope="col" style="width:22%">Fase</th>
+                <th scope="col" style="width:10%">Mulai</th>
+                <th scope="col" style="width:10%">Selesai</th>
+                <th scope="col" style="width:10%">Baseline</th>
+                <th scope="col" style="width:7%">Durasi</th>
+                <th scope="col" style="width:7%">Mandays</th>
+                <th scope="col" style="width:9%">Status</th>
+                <th scope="col" style="width:8%">Jalur</th>
+                <th scope="col" style="width:17%">Catatan</th>
             </tr>
         </thead>
         <tbody>
@@ -138,14 +138,14 @@
     <table>
         <thead>
             <tr>
-                <th style="width:30%">Issue</th>
-                <th style="width:9%">Prioritas</th>
-                <th style="width:9%">Status</th>
-                <th style="width:13%">PIC</th>
-                <th style="width:10%">Target</th>
-                <th style="width:8%">Estimasi</th>
-                <th style="width:11%">Test Case</th>
-                <th style="width:10%">Dibuat</th>
+                <th scope="col" style="width:30%">Issue</th>
+                <th scope="col" style="width:9%">Prioritas</th>
+                <th scope="col" style="width:9%">Status</th>
+                <th scope="col" style="width:13%">PIC</th>
+                <th scope="col" style="width:10%">Target</th>
+                <th scope="col" style="width:8%">Estimasi</th>
+                <th scope="col" style="width:11%">Test Case</th>
+                <th scope="col" style="width:10%">Dibuat</th>
             </tr>
         </thead>
         <tbody>

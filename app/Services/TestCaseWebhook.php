@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Jobs\SendTestCaseWebhook;
 use App\Models\TestCase;
+use App\Support\WebhookSigner;
 
 class TestCaseWebhook
 {
@@ -17,6 +19,6 @@ class TestCaseWebhook
             return;
         }
 
-        SendTestCaseWebhook::dispatch($testCase, $event, $url);
+        SendTestCaseWebhook::dispatch($testCase, $event, $url, WebhookSigner::eventId());
     }
 }

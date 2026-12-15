@@ -76,6 +76,25 @@ class UatCycleTest extends TestCase
             ->assertSee('66.7%');
     }
 
+    public function test_available_test_cases_are_listed_for_assignment(): void
+    {
+        $user = User::factory()->create();
+        $cycle = UatCycle::create(['name' => 'Round Assign', 'status' => 'aktif']);
+        $case = TestCaseModel::factory()->create(['test_id' => 'AVAILABLE-CASE']);
+
+        $this->actingAs($user)
+            ->get(route('cycles.index'))
+            ->assertOk()
+            ->assertSee('AVAILABLE-CASE')
+            ->assertSee(route('cycles.assign', $cycle), false);
+
+        $this->actingAs($user)
+            ->post(route('cycles.assign', $cycle), ['ids' => [$case->id]])
+            ->assertRedirect();
+
+        $this->assertTrue($cycle->fresh()->testCases->contains($case));
+    }
+
     public function test_test_case_list_can_be_filtered_by_cycle(): void
     {
         $user = User::factory()->create();
@@ -90,5 +109,49 @@ class UatCycleTest extends TestCase
             ->assertOk()
             ->assertSee('IN-CYCLE')
             ->assertDontSee('NOT-IN-CYCLE');
+    }
+
+    public function test_cycle_cannot_be_closed_while_gate_has_blockers(): void
+    {
+        $user = User::factory()->create();
+        $cycle = UatCycle::create(['name' => 'Gate', 'status' => 'aktif']);
+        $case = TestCaseModel::factory()->create(['result' => TestCaseModel::RESULT_FAILED]);
+        $cycle->testCases()->attach($case->id);
+
+        $this->actingAs($user)
+            ->post(route('cycles.close', $cycle))
+            ->assertSessionHasErrors('gate');
+
+        $this->assertSame('aktif', $cycle->fresh()->status);
+    }
+
+    public function test_cycle_can_be_closed_when_gate_is_clear(): void
+    {
+        $user = User::factory()->create();
+        $cycle = UatCycle::create(['name' => 'Gate Clear', 'status' => 'aktif']);
+        $case = TestCaseModel::factory()->create(['result' => TestCaseModel::RESULT_PASSED]);
+        $cycle->testCases()->attach($case->id);
+
+        $this->actingAs($user)
+            ->post(route('cycles.close', $cycle))
+            ->assertRedirect();
+
+        $cycle->refresh();
+        $this->assertSame('ditutup', $cycle->status);
+        $this->assertNotNull($cycle->closed_at);
+    }
+
+    public function test_test_case_can_be_removed_from_a_cycle(): void
+    {
+        $user = User::factory()->create();
+        $cycle = UatCycle::create(['name' => 'Remove', 'status' => 'aktif']);
+        $case = TestCaseModel::factory()->create();
+        $cycle->testCases()->attach($case->id);
+
+        $this->actingAs($user)
+            ->delete(route('cycles.test-cases.remove', [$cycle, $case]))
+            ->assertRedirect();
+
+        $this->assertFalse($cycle->fresh()->testCases->contains($case));
     }
 }

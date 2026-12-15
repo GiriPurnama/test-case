@@ -288,12 +288,12 @@
     <table class="data">
         <thead>
             <tr>
-                <th>Modul</th>
-                <th class="center" style="width:8%">Total</th>
-                <th class="center" style="width:8%">Passed</th>
-                <th class="center" style="width:8%">Failed</th>
-                <th class="center" style="width:8%">Blocked</th>
-                <th class="center" style="width:10%">Belum Diuji</th>
+                <th scope="col">Modul</th>
+                <th scope="col" class="center" style="width:8%">Total</th>
+                <th scope="col" class="center" style="width:8%">Passed</th>
+                <th scope="col" class="center" style="width:8%">Failed</th>
+                <th scope="col" class="center" style="width:8%">Blocked</th>
+                <th scope="col" class="center" style="width:10%">Belum Diuji</th>
             </tr>
         </thead>
         <tbody>
@@ -316,12 +316,12 @@
     <table class="data">
         <thead>
             <tr>
-                <th>Jenis Test</th>
-                <th class="center" style="width:8%">Total</th>
-                <th class="center" style="width:8%">Passed</th>
-                <th class="center" style="width:8%">Failed</th>
-                <th class="center" style="width:8%">Blocked</th>
-                <th class="center" style="width:10%">Belum Diuji</th>
+                <th scope="col">Jenis Test</th>
+                <th scope="col" class="center" style="width:8%">Total</th>
+                <th scope="col" class="center" style="width:8%">Passed</th>
+                <th scope="col" class="center" style="width:8%">Failed</th>
+                <th scope="col" class="center" style="width:8%">Blocked</th>
+                <th scope="col" class="center" style="width:10%">Belum Diuji</th>
             </tr>
         </thead>
         <tbody>
@@ -345,12 +345,12 @@
         <table class="data">
             <thead>
                 <tr>
-                    <th style="width:22%">Modul</th>
-                    <th style="width:20%">Proyek</th>
-                    <th style="width:22%">Penyetuju</th>
-                    <th style="width:14%">Jabatan</th>
-                    <th style="width:12%">Status</th>
-                    <th style="width:10%">Tanggal</th>
+                    <th scope="col" style="width:22%">Modul</th>
+                    <th scope="col" style="width:20%">Proyek</th>
+                    <th scope="col" style="width:22%">Penyetuju</th>
+                    <th scope="col" style="width:14%">Jabatan</th>
+                    <th scope="col" style="width:12%">Status</th>
+                    <th scope="col" style="width:10%">Tanggal</th>
                 </tr>
             </thead>
             <tbody>
@@ -372,15 +372,15 @@
     <table class="data">
         <thead>
             <tr>
-                <th class="center" style="width:4%">No</th>
-                <th style="width:13%">Modul</th>
-                <th style="width:8%">Test ID</th>
-                <th style="width:22%">Skenario Uji</th>
-                <th style="width:20%">Hasil yang Diharapkan</th>
-                <th style="width:9%">Hasil</th>
-                <th style="width:13%">Catatan / Aktual</th>
-                <th style="width:7%">Tester</th>
-                <th style="width:6%">Tanggal</th>
+                <th scope="col" class="center" style="width:4%">No</th>
+                <th scope="col" style="width:13%">Modul</th>
+                <th scope="col" style="width:8%">Test ID</th>
+                <th scope="col" style="width:22%">Skenario Uji</th>
+                <th scope="col" style="width:20%">Hasil yang Diharapkan</th>
+                <th scope="col" style="width:9%">Hasil</th>
+                <th scope="col" style="width:13%">Catatan / Aktual</th>
+                <th scope="col" style="width:7%">Tester</th>
+                <th scope="col" style="width:6%">Tanggal</th>
             </tr>
         </thead>
         <tbody>
@@ -418,12 +418,12 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th class="center" style="width:5%">No</th>
-                        <th style="width:14%">Test ID</th>
-                        <th style="width:22%">Skenario Uji</th>
-                        <th style="width:15%">Tester</th>
-                        <th style="width:9%">Tanggal</th>
-                        <th>Evidence / Lampiran</th>
+                        <th scope="col" class="center" style="width:5%">No</th>
+                        <th scope="col" style="width:14%">Test ID</th>
+                        <th scope="col" style="width:22%">Skenario Uji</th>
+                        <th scope="col" style="width:15%">Tester</th>
+                        <th scope="col" style="width:9%">Tanggal</th>
+                        <th scope="col">Evidence / Lampiran</th>
                     </tr>
                 </thead>
                 <tbody>

@@ -372,10 +372,10 @@
             <table>
                 <thead>
                     <tr>
-                        <th>Modul</th>
-                        <th class="center" style="width:16%">Jumlah Test Case</th>
-                        <th class="center" style="width:14%">Jumlah Langkah</th>
-                        <th class="center" style="width:14%">Mulai Langkah</th>
+                        <th scope="col">Modul</th>
+                        <th scope="col" class="center" style="width:16%">Jumlah Test Case</th>
+                        <th scope="col" class="center" style="width:14%">Jumlah Langkah</th>
+                        <th scope="col" class="center" style="width:14%">Mulai Langkah</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -403,10 +403,10 @@
             <table class="findings-table">
                 <thead>
                     <tr>
-                        <th style="width:46%">Modul</th>
-                        <th style="width:18%">Total Temuan</th>
-                        <th style="width:18%">Terbuka</th>
-                        <th style="width:18%">Selesai</th>
+                        <th scope="col" style="width:46%">Modul</th>
+                        <th scope="col" style="width:18%">Total Temuan</th>
+                        <th scope="col" style="width:18%">Terbuka</th>
+                        <th scope="col" style="width:18%">Selesai</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -432,11 +432,11 @@
                 <table class="findings-table">
                     <thead>
                         <tr>
-                            <th style="width:22%">Modul</th>
-                            <th style="width:40%">Temuan</th>
-                            <th style="width:12%">Severity</th>
-                            <th style="width:12%">Status</th>
-                            <th style="width:14%">PIC / Target</th>
+                            <th scope="col" style="width:22%">Modul</th>
+                            <th scope="col" style="width:40%">Temuan</th>
+                            <th scope="col" style="width:12%">Severity</th>
+                            <th scope="col" style="width:12%">Status</th>
+                            <th scope="col" style="width:14%">PIC / Target</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -494,10 +494,10 @@
                     <table class="checklist">
                         <thead>
                             <tr>
-                                <th style="width:8%">#</th>
-                                <th style="width:52%">Langkah</th>
-                                <th style="width:28%">Hasil Diharapkan</th>
-                                <th style="width:12%">Status</th>
+                                <th scope="col" style="width:8%">#</th>
+                                <th scope="col" style="width:52%">Langkah</th>
+                                <th scope="col" style="width:28%">Hasil Diharapkan</th>
+                                <th scope="col" style="width:12%">Status</th>
                             </tr>
                         </thead>
                         <tbody>

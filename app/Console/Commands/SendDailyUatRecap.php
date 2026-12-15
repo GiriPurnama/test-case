@@ -44,7 +44,9 @@ class SendDailyUatRecap extends Command
             return self::SUCCESS;
         }
 
-        Mail::to($admins->pluck('email')->all())->send(new DailyUatRecap($date, $cases));
+        foreach ($admins as $admin) {
+            Mail::to($admin->email)->queue(new DailyUatRecap($date, $cases));
+        }
 
         $this->info("Rekap UAT {$date->format('d/m/Y')} dikirim ke {$admins->count()} administrator ({$cases->count()} test case).");
 

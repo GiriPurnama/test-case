@@ -55,13 +55,13 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th>Judul</th>
-                        <th>Versi</th>
-                        <th>Format</th>
-                        <th>Isi</th>
-                        <th>Dibuat Oleh</th>
-                        <th>Waktu</th>
-                        <th style="width:240px"></th>
+                        <th scope="col">Judul</th>
+                        <th scope="col">Versi</th>
+                        <th scope="col">Format</th>
+                        <th scope="col">Isi</th>
+                        <th scope="col">Dibuat Oleh</th>
+                        <th scope="col">Waktu</th>
+                        <th scope="col" style="width:240px"></th>
                     </tr>
                 </thead>
                 <tbody>

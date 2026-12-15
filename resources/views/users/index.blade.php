@@ -51,12 +51,12 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th>Nama</th>
-                        <th>Email</th>
-                        <th>Role</th>
-                        <th>Status</th>
-                        <th>Terdaftar</th>
-                        <th style="width:210px"></th>
+                        <th scope="col">Nama</th>
+                        <th scope="col">Email</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Terdaftar</th>
+                        <th scope="col" style="width:210px"></th>
                     </tr>
                 </thead>
                 <tbody>

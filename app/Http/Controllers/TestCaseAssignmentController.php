@@ -38,7 +38,7 @@ class TestCaseAssignmentController extends Controller
         }
 
         if ($tester) {
-            Mail::to($tester->email)->send(new TestCaseAssigned($testCase->fresh(), $tester));
+            Mail::to($tester->email)->queue(new TestCaseAssigned($testCase->fresh(), $tester));
         }
 
         return back()->with('status', $tester

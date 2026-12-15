@@ -76,14 +76,34 @@ class FindingWebhookTest extends TestCase
             'test_case_id' => $case->id,
         ]);
 
-        (new SendFindingWebhook($finding, 'finding.created', 'https://hooks.test/temuan'))->handle();
+        (new SendFindingWebhook($finding, 'finding.created', 'https://hooks.test/temuan', 'evt-123'))->handle();
 
         Http::assertSent(function ($request) use ($finding) {
             return $request->url() === 'https://hooks.test/temuan'
                 && $request['event'] === 'finding.created'
+                && $request['event_id'] === 'evt-123'
                 && $request['finding']['id'] === $finding->id
                 && $request['finding']['test_id'] === 'WH-01'
                 && $request['finding']['status'] === 'terbuka';
+        });
+    }
+
+    public function test_the_job_signs_the_payload_with_the_configured_secret(): void
+    {
+        config(['uat.webhook_secret' => 'rahasia-123']);
+
+        Http::fake();
+
+        $finding = UatFinding::create(['title' => 'Temuan bertanda tangan', 'severity' => 'rendah', 'status' => 'terbuka']);
+
+        (new SendFindingWebhook($finding, 'finding.created', 'https://hooks.test/temuan', 'evt-456'))->handle();
+
+        Http::assertSent(function ($request) {
+            $expected = 'sha256='.hash_hmac('sha256', $request->body(), 'rahasia-123');
+
+            return $request->header('X-Uat-Event-Id')[0] === 'evt-456'
+                && $request->header('X-Uat-Event')[0] === 'finding.created'
+                && $request->header('X-Uat-Signature')[0] === $expected;
         });
     }
 

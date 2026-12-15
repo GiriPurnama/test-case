@@ -22,6 +22,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'password.changed' => EnsurePasswordIsChanged::class,
             'uat.api' => EnsureValidApiToken::class,
         ]);
+
+        $middleware->throttleApi('uat-api');
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

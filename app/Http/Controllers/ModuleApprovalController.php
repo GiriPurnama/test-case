@@ -17,7 +17,7 @@ class ModuleApprovalController extends Controller
         $projectId = $request->filled('project_id') ? (int) $request->query('project_id') : null;
 
         $approvals = ModuleApproval::query()
-            ->with('project')
+            ->with(['project', 'approver'])
             ->when($projectId, fn ($query, $id) => $query->where('test_project_id', $id))
             ->orderBy('module')
             ->paginate(20)
@@ -47,6 +47,7 @@ class ModuleApprovalController extends Controller
         ]);
 
         $data['approved_at'] = $data['status'] === 'disetujui' ? now() : null;
+        $data['approved_by'] = $data['status'] !== 'menunggu' ? $request->user()->id : null;
         $data['created_by'] = $request->user()->id;
 
         ModuleApproval::updateOrCreate(

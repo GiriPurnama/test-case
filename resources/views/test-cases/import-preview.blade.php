@@ -43,12 +43,12 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th style="width:110px">Status</th>
-                        <th>Test ID</th>
-                        <th>Modul</th>
-                        <th>Fungsi / Skenario</th>
-                        <th>Hasil</th>
-                        <th>Tanggal</th>
+                        <th scope="col" style="width:110px">Status</th>
+                        <th scope="col">Test ID</th>
+                        <th scope="col">Modul</th>
+                        <th scope="col">Fungsi / Skenario</th>
+                        <th scope="col">Hasil</th>
+                        <th scope="col">Tanggal</th>
                     </tr>
                 </thead>
                 <tbody>

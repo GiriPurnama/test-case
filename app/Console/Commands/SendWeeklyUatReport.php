@@ -101,8 +101,10 @@ class SendWeeklyUatReport extends Command
                 ->orderBy('due_date')
                 ->get();
 
-            Mail::to($admins->pluck('email')->all())
-                ->queue(new WeeklyUatReport($range->label, $cases, $attachment, $filename, $dates, $openFindings));
+            foreach ($admins as $admin) {
+                Mail::to($admin->email)
+                    ->queue(new WeeklyUatReport($range->label, $cases, $attachment, $filename, $dates, $openFindings));
+            }
 
             $this->info("Laporan dijadwalkan ke {$admins->count()} administrator.");
         }

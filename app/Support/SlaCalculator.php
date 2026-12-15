@@ -21,12 +21,15 @@ class SlaCalculator
         }
 
         $holidays = collect(config('uat.business_hours.holidays', []))->all();
+        $workingDays = collect(config('uat.business_hours.days', [1, 2, 3, 4, 5]))
+            ->map(fn ($day) => (int) $day)
+            ->all();
         $added = 0;
 
         while ($added < $days) {
             $from->addDay();
 
-            if ($from->isWeekend()) {
+            if (! in_array($from->dayOfWeek, $workingDays, true)) {
                 continue;
             }
 

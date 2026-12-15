@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Jobs\SendFindingWebhook;
 use App\Models\UatFinding;
+use App\Support\WebhookSigner;
 
 class FindingWebhook
 {
@@ -18,6 +19,6 @@ class FindingWebhook
             return;
         }
 
-        SendFindingWebhook::dispatch($finding, $event, $url);
+        SendFindingWebhook::dispatch($finding, $event, $url, WebhookSigner::eventId());
     }
 }

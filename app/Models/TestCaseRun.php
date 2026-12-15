@@ -14,6 +14,8 @@ class TestCaseRun extends Model
         'test_date',
         'tester_name',
         'tester_id',
+        'build_version',
+        'environment',
         'actual_result',
         'notes',
         'created_by',

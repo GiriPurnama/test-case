@@ -31,9 +31,57 @@
 
                     <div class="field col-12">
                         <label for="description">Deskripsi</label>
-                        <textarea id="description" name="description" rows="5" class="textarea @error('description') is-invalid @enderror" placeholder="Jelaskan kronologi, langkah reproduksi, dan hasil aktual">{{ old('description', $finding->description) }}</textarea>
+                        <textarea id="description" name="description" rows="4" class="textarea @error('description') is-invalid @enderror" placeholder="Ringkasan masalah yang dilaporkan">{{ old('description', $finding->description) }}</textarea>
                         @error('description')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
+
+                    <div class="field col-6">
+                        <label for="reproduction_steps">Langkah Reproduksi</label>
+                        <textarea id="reproduction_steps" name="reproduction_steps" rows="4" class="textarea @error('reproduction_steps') is-invalid @enderror" placeholder="1. Buka halaman&#10;2. Klik&#10;3. Hasil">{{ old('reproduction_steps', $finding->reproduction_steps) }}</textarea>
+                        @error('reproduction_steps')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-6">
+                        <label for="expected_result">Hasil Diharapkan</label>
+                        <textarea id="expected_result" name="expected_result" rows="4" class="textarea @error('expected_result') is-invalid @enderror" placeholder="Perilaku yang seharusnya terjadi">{{ old('expected_result', $finding->expected_result) }}</textarea>
+                        @error('expected_result')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-6">
+                        <label for="actual_result">Hasil Aktual</label>
+                        <textarea id="actual_result" name="actual_result" rows="4" class="textarea @error('actual_result') is-invalid @enderror" placeholder="Perilaku yang terjadi sebenarnya">{{ old('actual_result', $finding->actual_result) }}</textarea>
+                        @error('actual_result')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-3">
+                        <label for="build_version">Build Version</label>
+                        <input id="build_version" type="text" name="build_version" value="{{ old('build_version', $finding->build_version) }}" class="input @error('build_version') is-invalid @enderror" placeholder="v1.16.1">
+                        @error('build_version')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-3">
+                        <label for="environment">Environment</label>
+                        <input id="environment" type="text" name="environment" value="{{ old('environment', $finding->environment) }}" class="input @error('environment') is-invalid @enderror" placeholder="QA / Staging">
+                        @error('environment')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-6">
+                        <label for="root_cause">Root Cause</label>
+                        <textarea id="root_cause" name="root_cause" rows="2" class="textarea @error('root_cause') is-invalid @enderror" placeholder="Akar penyebab setelah perbaikan">{{ old('root_cause', $finding->root_cause) }}</textarea>
+                        @error('root_cause')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-6">
+                        <label for="resolution_code">Kode Penyelesaian</label>
+                        <select id="resolution_code" name="resolution_code" class="select @error('resolution_code') is-invalid @enderror">
+                            <option value="">Belum ditentukan</option>
+                            @foreach (\App\Models\UatFinding::RESOLUTION_CODES as $value => $label)
+                                <option value="{{ $value }}" @selected(old('resolution_code', $finding->resolution_code) === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                        @error('resolution_code')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
 
                     <div class="field col-6">
                         <label for="test_case_id">Test Case</label>
@@ -128,6 +176,68 @@
                         <input id="estimated_mandays" type="number" step="0.5" min="0" name="estimated_mandays" value="{{ old('estimated_mandays', $finding->estimated_mandays) }}" class="input @error('estimated_mandays') is-invalid @enderror" placeholder="Contoh: 2.5">
                         <div class="hint">Dipakai untuk mengurutkan issue dan perhitungan mandays pada Gantt chart.</div>
                         @error('estimated_mandays')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
+                        <label for="actual_mandays">Mandays Aktual</label>
+                        <input id="actual_mandays" type="number" step="0.5" min="0" name="actual_mandays" value="{{ old('actual_mandays', $finding->actual_mandays) }}" class="input @error('actual_mandays') is-invalid @enderror" placeholder="Contoh: 3">
+                        <div class="hint">Realisasi pengerjaan untuk membandingkan dengan rencana.</div>
+                        @error('actual_mandays')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
+                        <label for="uat_cycle_id">Ronde UAT</label>
+                        <select id="uat_cycle_id" name="uat_cycle_id" class="select @error('uat_cycle_id') is-invalid @enderror">
+                            <option value="">Tanpa ronde</option>
+                            @foreach ($cycles as $cycle)
+                                <option value="{{ $cycle->id }}" @selected((int) old('uat_cycle_id', $finding->uat_cycle_id) === $cycle->id)>{{ $cycle->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('uat_cycle_id')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
+                        <label for="requirement_id">Requirement</label>
+                        <select id="requirement_id" name="requirement_id" class="select @error('requirement_id') is-invalid @enderror">
+                            <option value="">Tanpa requirement</option>
+                            @foreach ($requirements as $requirement)
+                                <option value="{{ $requirement->id }}" @selected((int) old('requirement_id', $finding->requirement_id) === $requirement->id)>{{ $requirement->code }} · {{ $requirement->title }}</option>
+                            @endforeach
+                        </select>
+                        @error('requirement_id')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
+                        <label for="project_phase_id">Fase Proyek</label>
+                        <select id="project_phase_id" name="project_phase_id" class="select @error('project_phase_id') is-invalid @enderror">
+                            <option value="">Tanpa fase</option>
+                            @foreach ($phases as $phase)
+                                <option value="{{ $phase->id }}" @selected((int) old('project_phase_id', $finding->project_phase_id) === $phase->id)>{{ $phase->name }}</option>
+                            @endforeach
+                        </select>
+                        @error('project_phase_id')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
+                        <label for="tag_ids">Tag</label>
+                        <select id="tag_ids" name="tag_ids[]" multiple size="4" class="select @error('tag_ids') is-invalid @enderror">
+                            @foreach ($tags as $tag)
+                                <option value="{{ $tag->id }}" @selected(in_array($tag->id, old('tag_ids', $finding->tags->pluck('id')->all())))>{{ $tag->name }}</option>
+                            @endforeach
+                        </select>
+                        <div class="hint">Tahan Ctrl/Cmd untuk memilih beberapa tag.</div>
+                        @error('tag_ids')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field col-4">
+                        <label for="watcher_ids">Pengamat (CC)</label>
+                        <select id="watcher_ids" name="watcher_ids[]" multiple size="4" class="select @error('watcher_ids') is-invalid @enderror">
+                            @foreach ($users as $user)
+                                <option value="{{ $user->id }}" @selected(in_array($user->id, old('watcher_ids', $finding->watchers->pluck('id')->all())))>{{ $user->name }}</option>
+                            @endforeach
+                        </select>
+                        <div class="hint">Penerima notifikasi tambahan saat status berubah.</div>
+                        @error('watcher_ids')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
                 </div>
             </div>

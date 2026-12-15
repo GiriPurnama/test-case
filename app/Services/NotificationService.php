@@ -18,6 +18,7 @@ class NotificationService
         'review_escalation' => 'Eskalasi verifikasi ulang',
         'approval' => 'Approval & versi manual guide',
         'share_expiry' => 'Link publik kedaluwarsa',
+        'change' => 'Perubahan saat ronde UAT berjalan',
         'critical' => 'Temuan kritis/tinggi',
         'digest' => 'Ringkasan harian/mingguan',
     ];
@@ -49,7 +50,7 @@ class NotificationService
         }
 
         if ($mail && $user->email && $user->wantsNotification($type, 'email')) {
-            Mail::to($user->email)->send($mail);
+            Mail::to($user->email)->queue($mail);
         }
     }
 

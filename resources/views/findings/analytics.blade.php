@@ -62,6 +62,51 @@
         <div class="stat-card red"><div class="stat-label">Melewati Target</div><div class="stat-value">{{ $stats['overdue'] }}</div></div>
         <div class="stat-card teal"><div class="stat-label">Rata-rata Penyelesaian</div><div class="stat-value">{{ number_format((float) $stats['avgResolution'], 1, ',', '.') }}<small> hari</small></div></div>
         <div class="stat-card slate"><div class="stat-label">Reopen Rate</div><div class="stat-value">{{ $stats['reopenRate'] }}<small>%</small></div><div class="stat-hint">{{ $stats['reopened'] }} temuan dibuka kembali</div></div>
+        <div class="stat-card teal"><div class="stat-label">Retest Pass (Pertama)</div><div class="stat-value">{{ $stats['retestPassRate'] }}<small>%</small></div><div class="stat-hint">Temuan tuntas tanpa reopen</div></div>
+        <div class="stat-card slate"><div class="stat-label">Defect Density</div><div class="stat-value">{{ number_format((float) $stats['defectDensity'], 2, ',', '.') }}<small> / TC</small></div><div class="stat-hint">Temuan per test case tereksekusi</div></div>
+    </div>
+
+    <div class="grid-2 mt-3">
+        <div class="card">
+            <div class="card-header"><h2>Beban per Developer</h2></div>
+            <div class="table-wrap">
+                <table class="data">
+                    <thead><tr><th scope="col">Developer</th><th scope="col">Total</th><th scope="col">Selesai</th><th scope="col">Terbuka</th></tr></thead>
+                    <tbody>
+                        @forelse ($developerStats as $row)
+                            <tr>
+                                <td class="cell-title">{{ $row->developer?->name ?? 'Tanpa PIC' }}</td>
+                                <td class="cell-muted">{{ $row->total }}</td>
+                                <td class="cell-muted">{{ $row->closed_count }}</td>
+                                <td class="cell-muted">{{ $row->open_count }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="4" class="cell-muted">Belum ada data developer.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><h2>Temuan per Ronde UAT</h2></div>
+            <div class="table-wrap">
+                <table class="data">
+                    <thead><tr><th scope="col">Ronde</th><th scope="col">Total</th><th scope="col">Terbuka</th></tr></thead>
+                    <tbody>
+                        @forelse ($cycleStats as $row)
+                            <tr>
+                                <td class="cell-title">{{ $row->cycle?->name ?? 'Tanpa ronde' }}</td>
+                                <td class="cell-muted">{{ $row->total }}</td>
+                                <td class="cell-muted">{{ $row->open_count }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="3" class="cell-muted">Belum ada data ronde.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
     </div>
 
     <div class="grid-2 mt-3">
@@ -69,7 +114,7 @@
             <div class="card-header"><h2>Defect Density per Modul</h2></div>
             <div class="table-wrap">
                 <table class="data">
-                    <thead><tr><th>Modul</th><th>Test Case</th><th>Temuan</th><th>Terbuka</th><th>Density</th></tr></thead>
+                    <thead><tr><th scope="col">Modul</th><th scope="col">Test Case</th><th scope="col">Temuan</th><th scope="col">Terbuka</th><th scope="col">Density</th></tr></thead>
                     <tbody>
                         @forelse ($moduleStats as $row)
                             <tr>
@@ -91,7 +136,7 @@
             <div class="card-header"><h2>Temuan per Proyek</h2></div>
             <div class="table-wrap">
                 <table class="data">
-                    <thead><tr><th>Proyek</th><th>Total</th><th>Terbuka</th></tr></thead>
+                    <thead><tr><th scope="col">Proyek</th><th scope="col">Total</th><th scope="col">Terbuka</th></tr></thead>
                     <tbody>
                         @forelse ($projectStats as $row)
                             <tr>

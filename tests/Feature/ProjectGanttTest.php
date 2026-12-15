@@ -226,4 +226,84 @@ class ProjectGanttTest extends TestCase
         $this->assertTrue($phase->hasBaseline());
         $this->assertTrue($phase->isSlipped());
     }
+
+    public function test_phase_can_store_owner_dependency_and_actuals(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $project = TestProject::factory()->create();
+        $owner = User::factory()->create();
+
+        $first = $project->phases()->create([
+            'name' => 'Fase Pertama',
+            'start_date' => '2026-01-05',
+            'end_date' => '2026-01-09',
+            'mandays' => 3,
+            'status' => 'berjalan',
+            'sort_order' => 1,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('projects.phases.store', $project), [
+                'name' => 'Fase Kedua',
+                'start_date' => '2026-01-10',
+                'end_date' => '2026-01-15',
+                'owner_id' => $owner->id,
+                'depends_on_id' => $first->id,
+                'actual_start_date' => '2026-01-10',
+                'actual_end_date' => '2026-01-16',
+                'actual_mandays' => 5,
+                'mandays' => 3,
+                'status' => 'selesai',
+            ])
+            ->assertRedirect(route('projects.gantt', $project));
+
+        $phase = $project->phases()->where('name', 'Fase Kedua')->firstOrFail();
+
+        $this->assertSame($owner->id, $phase->owner_id);
+        $this->assertSame($first->id, $phase->depends_on_id);
+        $this->assertSame(2.0, $phase->mandayVariance());
+    }
+
+    public function test_phase_cannot_depend_on_itself(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $project = TestProject::factory()->create();
+        $phase = $project->phases()->create([
+            'name' => 'Fase',
+            'start_date' => '2026-01-05',
+            'end_date' => '2026-01-09',
+            'status' => 'berjalan',
+        ]);
+
+        $this->actingAs($admin)
+            ->put(route('projects.phases.update', [$project, $phase]), [
+                'name' => 'Fase',
+                'start_date' => '2026-01-05',
+                'end_date' => '2026-01-09',
+                'depends_on_id' => $phase->id,
+                'status' => 'berjalan',
+            ])
+            ->assertSessionHasErrors('depends_on_id');
+    }
+
+    public function test_gantt_shows_today_marker_and_zoom_controls(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $project = TestProject::factory()->create();
+
+        $project->phases()->create([
+            'name' => 'Fase Hari Ini',
+            'start_date' => now()->subDays(3)->toDateString(),
+            'end_date' => now()->addDays(3)->toDateString(),
+            'mandays' => 3,
+            'status' => 'berjalan',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('projects.gantt', ['project' => $project, 'zoom' => 'compact']))
+            ->assertOk()
+            ->assertSee('gantt-today', false)
+            ->assertSee('Padat')
+            ->assertSee('gantt-compact', false);
+    }
 }

@@ -316,11 +316,11 @@
                     <table class="data">
                         <thead>
                             <tr>
-                                <th>Tester</th>
-                                <th>Total</th>
-                                <th>Passed</th>
-                                <th>Failed</th>
-                                <th>Menunggu</th>
+                                <th scope="col">Tester</th>
+                                <th scope="col">Total</th>
+                                <th scope="col">Passed</th>
+                                <th scope="col">Failed</th>
+                                <th scope="col">Menunggu</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -357,15 +357,15 @@
                 <table class="data">
                     <thead>
                         <tr>
-                            <th>Developer</th>
-                            <th>Total</th>
-                            <th>Dikerjakan</th>
-                            <th>Siap Diuji</th>
-                            <th>Terlambat</th>
-                            <th>Bloker</th>
-                            <th>High</th>
-                            <th>Medium</th>
-                            <th>Low</th>
+                            <th scope="col">Developer</th>
+                            <th scope="col">Total</th>
+                            <th scope="col">Dikerjakan</th>
+                            <th scope="col">Siap Diuji</th>
+                            <th scope="col">Terlambat</th>
+                            <th scope="col">Bloker</th>
+                            <th scope="col">High</th>
+                            <th scope="col">Medium</th>
+                            <th scope="col">Low</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -446,8 +446,8 @@
                     <table class="data">
                         <thead>
                             <tr>
-                                <th>Modul</th>
-                                <th style="width:90px">Terbuka</th>
+                                <th scope="col">Modul</th>
+                                <th scope="col" style="width:90px">Terbuka</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -517,13 +517,13 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th>Test ID</th>
-                        <th>Modul / Fungsi</th>
-                        <th>Jenis</th>
-                        <th>Hasil</th>
-                        <th>Tester</th>
-                        <th>Tanggal Uji</th>
-                        <th></th>
+                        <th scope="col">Test ID</th>
+                        <th scope="col">Modul / Fungsi</th>
+                        <th scope="col">Jenis</th>
+                        <th scope="col">Hasil</th>
+                        <th scope="col">Tester</th>
+                        <th scope="col">Tanggal Uji</th>
+                        <th scope="col"></th>
                     </tr>
                 </thead>
                 <tbody>

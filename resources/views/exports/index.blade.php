@@ -226,13 +226,13 @@
                 <table class="data">
                     <thead>
                         <tr>
-                            <th style="width:52px">No</th>
-                            <th>Test ID</th>
-                            <th>Modul / Fungsi</th>
-                            <th>Jenis</th>
-                            <th>Hasil</th>
-                            <th>Tester</th>
-                            <th>Tanggal Uji</th>
+                            <th scope="col" style="width:52px">No</th>
+                            <th scope="col">Test ID</th>
+                            <th scope="col">Modul / Fungsi</th>
+                            <th scope="col">Jenis</th>
+                            <th scope="col">Hasil</th>
+                            <th scope="col">Tester</th>
+                            <th scope="col">Tanggal Uji</th>
                         </tr>
                     </thead>
                     <tbody>

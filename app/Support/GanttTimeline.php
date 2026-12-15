@@ -92,6 +92,22 @@ class GanttTimeline
     }
 
     /**
+     * Posisi garis "hari ini" dalam persen, atau null bila di luar rentang.
+     */
+    public function todayPercent(): ?float
+    {
+        $today = Carbon::today()->startOfDay();
+
+        if ($today->lt($this->start) || $today->gt($this->end)) {
+            return null;
+        }
+
+        $offset = (int) $this->start->diffInDays($today);
+
+        return round($offset / $this->totalDays * 100, 4);
+    }
+
+    /**
      * Pembagian timeline per bulan.
      *
      * @return Collection<int, array{label: string, width: float}>

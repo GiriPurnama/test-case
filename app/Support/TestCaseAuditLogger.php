@@ -63,7 +63,10 @@ class TestCaseAuditLogger
     /**
      * @param  array<string, array{old: mixed, new: mixed}>  $changes
      */
-    public static function log(TestCase $testCase, string $action, array $changes = [], ?User $user = null): void
+    /**
+     * @param  array<string, mixed>|null  $changes
+     */
+    public static function log(TestCase $testCase, string $action, ?array $changes = [], ?User $user = null): void
     {
         $testCase->audits()->create([
             'user_id' => $user?->id ?? auth()->id(),

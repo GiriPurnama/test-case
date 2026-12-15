@@ -42,12 +42,12 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th>Proyek</th>
-                        <th>Work Order</th>
-                        <th>Ref. BRD / UAT</th>
-                        <th>Environment</th>
-                        <th>Test Case</th>
-                        <th style="width:130px"></th>
+                        <th scope="col">Proyek</th>
+                        <th scope="col">Work Order</th>
+                        <th scope="col">Ref. BRD / UAT</th>
+                        <th scope="col">Environment</th>
+                        <th scope="col">Test Case</th>
+                        <th scope="col" style="width:130px"></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -65,6 +65,7 @@
                             </td>
                             <td>
                                 <div class="actions">
+                                    <a href="{{ route('projects.show', $project) }}" class="btn btn-secondary btn-sm">Ringkasan</a>
                                     <a href="{{ route('projects.gantt', $project) }}" class="btn btn-secondary btn-sm">Gantt</a>
                                     <a href="{{ route('projects.edit', $project) }}" class="btn btn-secondary btn-sm">Edit</a>
                                     <form method="POST" action="{{ route('projects.destroy', $project) }}" data-confirm="Hapus proyek {{ $project->name }}?">

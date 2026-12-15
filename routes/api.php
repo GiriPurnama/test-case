@@ -4,7 +4,7 @@ use App\Http\Controllers\Api\FindingApiController;
 use App\Http\Controllers\Api\TestCaseApiController;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware('uat.api')->group(function () {
+Route::middleware(['uat.api', 'throttle:uat-api'])->group(function () {
     Route::get('/findings', [FindingApiController::class, 'index'])->name('api.findings.index');
     Route::post('/findings', [FindingApiController::class, 'store'])->name('api.findings.store');
     Route::get('/findings/{finding}', [FindingApiController::class, 'show'])->name('api.findings.show');

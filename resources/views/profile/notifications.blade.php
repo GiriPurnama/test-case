@@ -24,9 +24,9 @@
                 <table class="data">
                     <thead>
                         <tr>
-                            <th>Jenis Notifikasi</th>
+                            <th scope="col">Jenis Notifikasi</th>
                             @foreach ($channels as $channelKey => $channelLabel)
-                                <th style="width:140px">{{ $channelLabel }}</th>
+                                <th scope="col" style="width:140px">{{ $channelLabel }}</th>
                             @endforeach
                         </tr>
                     </thead>

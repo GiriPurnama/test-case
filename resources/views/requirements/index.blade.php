@@ -10,6 +10,7 @@
             <p>{{ number_format($coverage['total'], 0, ',', '.') }} requirement · {{ number_format($coverage['covered'], 0, ',', '.') }} sudah punya test case · {{ number_format($coverage['uncovered'], 0, ',', '.') }} belum teruji.</p>
         </div>
         <div class="flex" style="gap:8px;flex-wrap:wrap">
+            <a href="{{ route('requirements.rtm') }}" class="btn btn-secondary btn-sm">Traceability Matrix</a>
             <a href="{{ route('requirements.coverage.export') }}" class="btn btn-secondary btn-sm">Export Coverage</a>
             <a href="{{ route('requirements.import') }}" class="btn btn-primary btn-sm">Import Requirement</a>
         </div>
@@ -82,6 +83,16 @@
                     </div>
 
                     <div class="field mt-3">
+                        <label for="parent_id">Requirement Induk</label>
+                        <select id="parent_id" name="parent_id" class="select">
+                            <option value="">Tanpa induk</option>
+                            @foreach ($parents as $parent)
+                                <option value="{{ $parent->id }}" @selected((int) old('parent_id') === $parent->id)>{{ $parent->code }} · {{ $parent->title }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="field mt-3">
                         <label for="description">Deskripsi</label>
                         <textarea id="description" name="description" rows="3" class="textarea">{{ old('description') }}</textarea>
                     </div>
@@ -126,18 +137,24 @@
                 <table class="data">
                     <thead>
                         <tr>
-                            <th style="width:140px">Kode</th>
-                            <th>Judul</th>
-                            <th>Proyek</th>
-                            <th style="width:110px">Test Case</th>
-                            <th style="width:120px">Status</th>
-                            <th style="width:90px"></th>
+                            <th scope="col" style="width:140px">Kode</th>
+                            <th scope="col">Judul</th>
+                            <th scope="col">Proyek</th>
+                            <th scope="col" style="width:110px">Test Case</th>
+                            <th scope="col" style="width:120px">Status</th>
+                            <th scope="col" style="width:90px"></th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse ($requirements as $requirement)
                             <tr>
-                                <td class="mono nowrap">{{ $requirement->code }}</td>
+                                <td class="mono nowrap">
+                                    {{ $requirement->code }}
+                                    <div class="cell-sub">v{{ (int) $requirement->version }}</div>
+                                    @if ($requirement->parent)
+                                        <div class="cell-sub">Induk: {{ $requirement->parent->code }}</div>
+                                    @endif
+                                </td>
                                 <td>
                                     <div class="cell-title">{{ $requirement->title }}</div>
                                     @if ($requirement->description)
@@ -153,6 +170,9 @@
                                 </td>
                                 <td>
                                     <div class="actions">
+                                        <a href="{{ route('requirements.edit', $requirement) }}" class="icon-btn" title="Edit">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                                        </a>
                                         <form method="POST" action="{{ route('requirements.destroy', $requirement) }}" data-confirm="Hapus requirement ini?">
                                             @csrf
                                             @method('DELETE')

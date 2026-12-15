@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ProjectPhase extends Model
 {
@@ -16,11 +17,16 @@ class ProjectPhase extends Model
 
     protected $fillable = [
         'test_project_id',
+        'owner_id',
+        'depends_on_id',
         'name',
         'start_date',
         'end_date',
         'baseline_start_date',
         'baseline_end_date',
+        'actual_start_date',
+        'actual_end_date',
+        'actual_mandays',
         'mandays',
         'status',
         'sort_order',
@@ -34,6 +40,9 @@ class ProjectPhase extends Model
             'end_date' => 'date',
             'baseline_start_date' => 'date',
             'baseline_end_date' => 'date',
+            'actual_start_date' => 'date',
+            'actual_end_date' => 'date',
+            'actual_mandays' => 'float',
             'mandays' => 'float',
             'sort_order' => 'integer',
         ];
@@ -42,6 +51,33 @@ class ProjectPhase extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(TestProject::class, 'test_project_id');
+    }
+
+    public function owner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'owner_id');
+    }
+
+    public function dependsOn(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'depends_on_id');
+    }
+
+    public function findings(): HasMany
+    {
+        return $this->hasMany(UatFinding::class, 'project_phase_id');
+    }
+
+    /**
+     * Selisih mandays aktual terhadap rencana (positif = melebihi rencana).
+     */
+    public function mandayVariance(): ?float
+    {
+        if ($this->actual_mandays === null || $this->mandays === null) {
+            return null;
+        }
+
+        return round($this->actual_mandays - $this->mandays, 1);
     }
 
     public function statusLabel(): string

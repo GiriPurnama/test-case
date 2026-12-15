@@ -18,7 +18,7 @@
             <div class="card-header"><h2>Proyek ({{ $projects->count() }})</h2></div>
             <div class="table-wrap">
                 <table class="data">
-                    <thead><tr><th>Proyek</th><th>Aplikasi</th><th>Work Order</th><th></th></tr></thead>
+                    <thead><tr><th scope="col">Proyek</th><th scope="col">Aplikasi</th><th scope="col">Work Order</th><th scope="col"></th></tr></thead>
                     <tbody>
                         @forelse ($projects as $project)
                             <tr>
@@ -39,7 +39,7 @@
             <div class="card-header"><h2>Test Case ({{ $cases->count() }})</h2></div>
             <div class="table-wrap">
                 <table class="data">
-                    <thead><tr><th>Test ID</th><th>Modul</th><th>Fungsi</th><th>Hasil</th><th></th></tr></thead>
+                    <thead><tr><th scope="col">Test ID</th><th scope="col">Modul</th><th scope="col">Fungsi</th><th scope="col">Hasil</th><th scope="col"></th></tr></thead>
                     <tbody>
                         @forelse ($cases as $case)
                             <tr>
@@ -61,7 +61,7 @@
             <div class="card-header"><h2>Temuan ({{ $findings->count() }})</h2></div>
             <div class="table-wrap">
                 <table class="data">
-                    <thead><tr><th>Temuan</th><th>Modul</th><th>Severity</th><th>Status</th><th></th></tr></thead>
+                    <thead><tr><th scope="col">Temuan</th><th scope="col">Modul</th><th scope="col">Severity</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
                     <tbody>
                         @forelse ($findings as $finding)
                             <tr>

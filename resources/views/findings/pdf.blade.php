@@ -154,18 +154,18 @@
         <table class="data">
             <thead>
                 <tr>
-                    <th style="width:3%">No</th>
-                    <th style="width:17%">Judul Temuan</th>
-                    <th style="width:21%">Deskripsi</th>
-                    <th style="width:6%">Severity</th>
-                    <th style="width:6%">Prioritas</th>
-                    <th style="width:7%">Status</th>
-                    <th style="width:8%">Test Case</th>
-                    <th style="width:8%">PIC</th>
-                    <th style="width:7%">Target</th>
-                    <th style="width:6%">Sisa</th>
-                    <th style="width:5%">Est. (md)</th>
-                    <th style="width:6%">Dibuat</th>
+                    <th scope="col" style="width:3%">No</th>
+                    <th scope="col" style="width:17%">Judul Temuan</th>
+                    <th scope="col" style="width:21%">Deskripsi</th>
+                    <th scope="col" style="width:6%">Severity</th>
+                    <th scope="col" style="width:6%">Prioritas</th>
+                    <th scope="col" style="width:7%">Status</th>
+                    <th scope="col" style="width:8%">Test Case</th>
+                    <th scope="col" style="width:8%">PIC</th>
+                    <th scope="col" style="width:7%">Target</th>
+                    <th scope="col" style="width:6%">Sisa</th>
+                    <th scope="col" style="width:5%">Est. (md)</th>
+                    <th scope="col" style="width:6%">Dibuat</th>
                 </tr>
             </thead>
             <tbody>

@@ -57,8 +57,10 @@ class SendFindingReminders extends Command
                 continue;
             }
 
+            $escalateAfterDays = max(0, (int) config('uat.escalate_after_days', 2));
+
             $escalated = $group->contains(fn (UatFinding $finding) => $finding->due_date
-                && $finding->due_date->lt($date->copy()->subDay()));
+                && $finding->due_date->lt($date->copy()->subDays($escalateAfterDays)));
 
             $notifications->notifyMany(
                 $recipients,

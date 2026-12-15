@@ -3,6 +3,7 @@
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\RegisterUserController;
 use App\Http\Controllers\Auth\TwoFactorChallengeController;
+use App\Http\Controllers\AuditTrailController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\IntegrationSettingsController;
@@ -19,6 +20,7 @@ use App\Http\Controllers\SavedFindingViewController;
 use App\Http\Controllers\TagController;
 use App\Http\Controllers\TestCaseAssignmentController;
 use App\Http\Controllers\TestCaseBulkController;
+use App\Http\Controllers\TestCaseCommentController;
 use App\Http\Controllers\TestCaseController;
 use App\Http\Controllers\TestCaseEvidenceController;
 use App\Http\Controllers\TestCaseExportController;
@@ -27,6 +29,8 @@ use App\Http\Controllers\TestCaseRequirementController;
 use App\Http\Controllers\TestCaseRunController;
 use App\Http\Controllers\TestCaseStepController;
 use App\Http\Controllers\TestCaseTagController;
+use App\Http\Controllers\TestCaseVersionController;
+use App\Http\Controllers\StepTemplateController;
 use App\Http\Controllers\TestProjectController;
 use App\Http\Controllers\TwoFactorController;
 use App\Http\Controllers\UatCycleController;
@@ -64,6 +68,8 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::get('/search', GlobalSearchController::class)->name('search');
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
     Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::post('/notifications/delete-read', [NotificationController::class, 'destroyRead'])->name('notifications.delete-read');
+    Route::delete('/notifications/{notification}', [NotificationController::class, 'destroy'])->name('notifications.destroy');
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
     Route::get('/notifications/{notification}/open', [NotificationController::class, 'open'])->name('notifications.open');
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -83,11 +89,18 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::post('/test-cases/bulk-delete', [TestCaseBulkController::class, 'destroy'])->name('test-cases.bulk-delete');
         Route::post('/test-cases/bulk-copy', [TestCaseBulkController::class, 'copy'])->name('test-cases.bulk-copy');
         Route::post('/test-cases/bulk-assign-cycle', [TestCaseBulkController::class, 'assignCycle'])->name('test-cases.bulk-assign-cycle');
+        Route::post('/test-cases/bulk-assign-requirement', [TestCaseBulkController::class, 'assignRequirement'])->name('test-cases.bulk-assign-requirement');
+        Route::post('/test-cases/bulk-assign-tag', [TestCaseBulkController::class, 'assignTag'])->name('test-cases.bulk-assign-tag');
+        Route::get('/test-cases/{test_case}/versions', [TestCaseVersionController::class, 'index'])->name('test-cases.versions.index');
+        Route::post('/test-cases/{test_case}/versions', [TestCaseVersionController::class, 'store'])->name('test-cases.versions.store');
+        Route::post('/step-templates', [StepTemplateController::class, 'store'])->name('step-templates.store');
+        Route::delete('/step-templates/{stepTemplate}', [StepTemplateController::class, 'destroy'])->name('step-templates.destroy');
         Route::get('/test-cases/{test_case}/copy', [TestCaseController::class, 'copy'])->name('test-cases.copy');
         Route::patch('/test-cases/{test_case}/quick-update', [TestCaseController::class, 'quickUpdate'])->name('test-cases.quick-update');
         Route::post('/test-cases/{test_case}/runs', [TestCaseRunController::class, 'store'])->name('test-cases.runs.store');
         Route::get('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'index'])->name('test-case-steps.index');
         Route::post('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'store'])->name('test-case-steps.store');
+        Route::post('/test-cases/{test_case}/steps/from-template', [TestCaseStepController::class, 'applyTemplate'])->name('test-case-steps.from-template');
         Route::put('/test-case-steps/{step}', [TestCaseStepController::class, 'update'])->name('test-case-steps.update');
         Route::delete('/test-case-steps/{step}', [TestCaseStepController::class, 'destroy'])->name('test-case-steps.destroy');
         Route::patch('/test-cases/{test_case}/assign', [TestCaseAssignmentController::class, 'update'])->name('test-cases.assign');
@@ -112,6 +125,8 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::get('/test-cases/{test_case}/print', [TestCaseController::class, 'printable'])->name('test-cases.print');
     Route::get('/test-cases/{test_case}/evidence/{evidence}/download', [TestCaseEvidenceController::class, 'download'])->name('test-cases.evidence.download');
     Route::get('/test-cases/{test_case}/evidence/{evidence}/preview', [TestCaseEvidenceController::class, 'preview'])->name('test-cases.evidence.preview');
+    Route::post('/test-cases/{test_case}/comments', [TestCaseCommentController::class, 'store'])->name('test-cases.comments.store');
+    Route::delete('/test-cases/{test_case}/comments/{comment}', [TestCaseCommentController::class, 'destroy'])->name('test-cases.comments.destroy');
 
     Route::get('/findings', [UatFindingController::class, 'index'])->name('findings.index');
     Route::get('/findings/board', [UatFindingController::class, 'board'])->name('findings.board');
@@ -124,6 +139,9 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::get('/findings/create', [UatFindingController::class, 'create'])->name('findings.create');
     Route::post('/findings', [UatFindingController::class, 'store'])->name('findings.store');
     Route::patch('/findings/{finding}/status', [UatFindingController::class, 'updateStatus'])->name('findings.status');
+    Route::post('/findings/{finding}/triage', [UatFindingController::class, 'triage'])->name('findings.triage');
+    Route::post('/findings/{finding}/tags', [UatFindingController::class, 'syncTags'])->name('findings.tags.sync');
+    Route::post('/findings/{finding}/watchers', [UatFindingController::class, 'syncWatchers'])->name('findings.watchers.sync');
     Route::post('/findings/{finding}/comments', [UatFindingCommentController::class, 'store'])->name('findings.comments.store');
     Route::delete('/findings/{finding}/comments/{comment}', [UatFindingCommentController::class, 'destroy'])->name('findings.comments.destroy');
     Route::post('/findings/{finding}/attachments', [UatFindingAttachmentController::class, 'store'])->name('findings.attachments.store');
@@ -147,6 +165,8 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
 
     Route::middleware('not.developer')->group(function () {
         Route::get('/requirements', [RequirementController::class, 'index'])->name('requirements.index');
+        Route::get('/requirements/rtm', [RequirementController::class, 'traceability'])->name('requirements.rtm');
+        Route::get('/requirements/{requirement}/edit', [RequirementController::class, 'edit'])->name('requirements.edit');
         Route::get('/requirements/import', [RequirementController::class, 'importForm'])->name('requirements.import');
         Route::post('/requirements/import', [RequirementController::class, 'importStore'])->name('requirements.import.store');
         Route::get('/requirements/coverage/export', [RequirementController::class, 'exportCoverage'])->name('requirements.coverage.export');
@@ -161,6 +181,8 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::put('/cycles/{cycle}', [UatCycleController::class, 'update'])->name('cycles.update');
         Route::delete('/cycles/{cycle}', [UatCycleController::class, 'destroy'])->name('cycles.destroy');
         Route::post('/cycles/{cycle}/assign', [UatCycleController::class, 'assign'])->name('cycles.assign');
+        Route::post('/cycles/{cycle}/close', [UatCycleController::class, 'close'])->name('cycles.close');
+        Route::delete('/cycles/{cycle}/test-cases/{test_case}', [UatCycleController::class, 'remove'])->name('cycles.test-cases.remove');
 
         Route::get('/approvals', [ModuleApprovalController::class, 'index'])->name('approvals.index');
         Route::post('/approvals', [ModuleApprovalController::class, 'store'])->name('approvals.store');
@@ -180,6 +202,7 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::get('/manual-guide/download', [ManualGuideController::class, 'download'])->name('manual-guide.download');
 
         Route::get('/tags', [TagController::class, 'index'])->name('tags.index');
+    Route::post('/tags', [TagController::class, 'store'])->name('tags.store');
         Route::put('/tags/{tag}', [TagController::class, 'update'])->name('tags.update');
         Route::post('/tags/{tag}/merge', [TagController::class, 'merge'])->name('tags.merge');
         Route::delete('/tags/{tag}', [TagController::class, 'destroy'])->name('tags.destroy');
@@ -200,6 +223,7 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::middleware('not.developer')->group(function () {
         Route::get('/projects/create', [TestProjectController::class, 'create'])->name('projects.create');
         Route::post('/projects', [TestProjectController::class, 'store'])->name('projects.store');
+        Route::get('/projects/{project}', [TestProjectController::class, 'show'])->name('projects.show');
         Route::get('/projects/{project}/edit', [TestProjectController::class, 'edit'])->name('projects.edit');
         Route::put('/projects/{project}', [TestProjectController::class, 'update'])->name('projects.update');
         Route::delete('/projects/{project}', [TestProjectController::class, 'destroy'])->name('projects.destroy');
@@ -215,6 +239,7 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::put('/users/{user}/password', [UserManagementController::class, 'password'])->name('users.password');
         Route::post('/users/{user}/toggle', [UserManagementController::class, 'toggle'])->name('users.toggle');
         Route::get('/login-history', [LoginHistoryController::class, 'index'])->name('login-history.index');
+        Route::get('/audit-trail', [AuditTrailController::class, 'index'])->name('audit-trail.index');
         Route::get('/settings/integrations', [IntegrationSettingsController::class, 'index'])->name('settings.integrations');
         Route::put('/settings/integrations', [IntegrationSettingsController::class, 'update'])->name('settings.integrations.update');
         Route::post('/settings/integrations/test', [IntegrationSettingsController::class, 'test'])->name('settings.integrations.test');

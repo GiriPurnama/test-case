@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\TestCase;
+use App\Models\TestCaseAudit;
+use App\Models\User;
 use App\Services\TestCaseRunRecorder;
 use App\Services\TestCaseWebhook;
 use App\Support\TestCaseAuditLogger;
 use App\Support\TestCaseFilters;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -17,12 +20,14 @@ class TestCaseApiController extends Controller
     public function index(Request $request): JsonResponse
     {
         $filters = TestCaseFilters::fromRequest($request);
+        $user = $this->actingUser($request);
 
         $cases = TestCase::query()
+            ->when($user, fn (Builder $query) => $query->visibleTo($user))
             ->with(['project', 'tags', 'requirements'])
             ->filter($filters)
             ->ordered()
-            ->paginate(min((int) $request->integer('per_page', 25), 100))
+            ->paginate($this->perPage($request))
             ->withQueryString();
 
         return response()->json([
@@ -38,6 +43,14 @@ class TestCaseApiController extends Controller
 
     public function show(TestCase $testCase): JsonResponse
     {
+        $user = $this->actingUser($request = request());
+
+        abort_if(
+            $user && ! TestCase::query()->visibleTo($user)->whereKey($testCase->id)->exists(),
+            403,
+            'Test case tidak dapat diakses oleh pengguna ini.'
+        );
+
         $testCase->load(['project', 'tags', 'requirements', 'steps', 'runs', 'findings']);
 
         return response()->json(['data' => $this->payload($testCase, true)]);
@@ -64,12 +77,12 @@ class TestCaseApiController extends Controller
         ]);
 
         $data['no'] = $data['no'] ?? ((int) TestCase::max('no') + 1);
-        $data['created_by'] = null;
-        $data['updated_by'] = null;
+        $data['created_by'] = $this->actingUser($request)?->id;
+        $data['updated_by'] = $data['created_by'];
 
         $testCase = TestCase::create($data);
 
-        TestCaseAuditLogger::log($testCase, 'created');
+        TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_CREATED, null, $this->actingUser($request));
 
         app(TestCaseWebhook::class)->notify($testCase, 'test_case.created');
 
@@ -97,12 +110,32 @@ class TestCaseApiController extends Controller
                 app(TestCaseRunRecorder::class)->recordIfChanged($testCase, $data + ['notes' => $notes]);
 
                 $testCase->update($data);
-                TestCaseAuditLogger::log($testCase, 'updated', $changes);
+                TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, $changes, $this->actingUser($request));
             }
         }
         app(TestCaseWebhook::class)->notify($testCase->fresh(), 'test_case.updated');
 
         return response()->json(['data' => $this->payload($testCase->fresh(), true)]);
+    }
+
+    /**
+     * Pengguna yang bertindak (bila header X-User-Email diberikan).
+     */
+    private function actingUser(Request $request): ?User
+    {
+        $user = $request->attributes->get('api_user');
+
+        return $user instanceof User ? $user : null;
+    }
+
+    /**
+     * Jumlah data per halaman (dibatasi 1-100).
+     */
+    private function perPage(Request $request): int
+    {
+        $perPage = (int) $request->integer('per_page', 25);
+
+        return max(1, min($perPage, 100));
     }
 
     /**

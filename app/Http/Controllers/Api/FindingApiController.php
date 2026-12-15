@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\UatFinding;
+use App\Models\UatFindingAudit;
 use App\Models\User;
 use App\Services\DeveloperWorkloadService;
 use App\Support\SlaCalculator;
@@ -20,7 +21,7 @@ class FindingApiController extends Controller
         $findings = $this->query($request)
             ->with(['assignee', 'project', 'testCase'])
             ->latest()
-            ->paginate(min((int) $request->integer('per_page', 25), 100))
+            ->paginate($this->perPage($request))
             ->withQueryString();
 
         return response()->json([
@@ -36,6 +37,8 @@ class FindingApiController extends Controller
 
     public function show(UatFinding $finding): JsonResponse
     {
+        $this->authorizeVisibility(request(), $finding);
+
         $finding->load(['assignee', 'project', 'testCase', 'comments.user']);
 
         return response()->json(['data' => $this->payload($finding, true)]);
@@ -60,17 +63,19 @@ class FindingApiController extends Controller
         $data['status'] = $data['status'] ?? 'terbuka';
         $data['priority'] = $data['priority'] ?? 'medium';
         $data['due_date'] = $data['due_date'] ?? $this->defaultDueDate($data['severity'], $data['priority'], $data['estimated_mandays'] ?? null);
-        $data['created_by'] = null;
-        $data['updated_by'] = null;
+        $data['created_by'] = $this->actingUser(request())?->id;
+        $data['updated_by'] = $data['created_by'];
 
         $finding = UatFinding::create($data);
-        UatFindingAuditLogger::log($finding, 'created');
+        UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_CREATED, null, $this->actingUser(request()));
 
         return response()->json(['data' => $this->payload($finding->fresh()->load(['assignee', 'project', 'testCase']))], 201);
     }
 
     public function update(Request $request, UatFinding $finding): JsonResponse
     {
+        $this->authorizeVisibility($request, $finding);
+
         $data = $request->validate([
             'title' => ['sometimes', 'string', 'max:200'],
             'description' => ['sometimes', 'nullable', 'string', 'max:5000'],
@@ -84,15 +89,16 @@ class FindingApiController extends Controller
         ]);
 
         if (isset($data['status'])) {
+            $this->assertTransition($request, $finding, $data['status']);
             $data['closed_at'] = in_array($data['status'], UatFinding::CLOSED_STATUSES, true) ? ($finding->closed_at ?? now()) : null;
             $data['ready_at'] = $data['status'] === 'siap_uji' ? ($finding->ready_at ?? now()) : null;
         }
 
         $changes = UatFindingAuditLogger::diff($finding, $data);
-        $finding->update($data);
+        $finding->update($data + ['updated_by' => $this->actingUser($request)?->id ?? $finding->updated_by]);
 
         if ($changes !== []) {
-            UatFindingAuditLogger::log($finding, 'updated', $changes);
+            UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, $changes, $this->actingUser($request));
         }
 
         return response()->json(['data' => $this->payload($finding->fresh()->load(['assignee', 'project', 'testCase']))]);
@@ -173,7 +179,10 @@ class FindingApiController extends Controller
      */
     private function query(Request $request): Builder
     {
+        $user = $this->actingUser($request);
+
         return UatFinding::query()
+            ->when($user, fn (Builder $query) => $query->visibleTo($user))
             ->when($request->filled('project_id'), fn ($query) => $query->where('test_project_id', $request->integer('project_id')))
             ->when($request->filled('project'), fn ($query) => $query->whereHas('project', fn ($inner) => $inner->where('name', 'like', '%'.$request->query('project').'%')))
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->query('status')))
@@ -182,6 +191,66 @@ class FindingApiController extends Controller
             ->when($request->filled('assignee_email'), fn ($query) => $query->whereHas('assignee', fn ($inner) => $inner->where('email', $request->query('assignee_email'))))
             ->when($request->filled('due_before'), fn ($query) => $query->whereDate('due_date', '<=', $request->query('due_before')))
             ->when($request->boolean('overdue'), fn ($query) => $query->open()->whereNotNull('due_date')->whereDate('due_date', '<', now()));
+    }
+
+    /**
+     * Pengguna yang bertindak (bila header X-User-Email diberikan).
+     */
+    private function actingUser(Request $request): ?User
+    {
+        $user = $request->attributes->get('api_user');
+
+        return $user instanceof User ? $user : null;
+    }
+
+    /**
+     * Pastikan temuan boleh diakses oleh pengguna bertindak.
+     */
+    private function authorizeVisibility(Request $request, UatFinding $finding): void
+    {
+        $user = $this->actingUser($request);
+
+        if (! $user) {
+            return;
+        }
+
+        abort_unless(
+            UatFinding::query()->visibleTo($user)->whereKey($finding->id)->exists(),
+            403,
+            'Temuan tidak dapat diakses oleh pengguna ini.'
+        );
+    }
+
+    /**
+     * Transisi status dijaga: lompat langsung dari terbuka ke selesai butuh force=1.
+     */
+    private function assertTransition(Request $request, UatFinding $finding, string $status): void
+    {
+        if ($status === $finding->status || $request->boolean('force')) {
+            return;
+        }
+
+        $allowed = [
+            'terbuka' => ['proses', 'siap_uji'],
+            'proses' => ['siap_uji'],
+            'siap_uji' => ['proses', 'selesai', 'ditutup'],
+        ];
+
+        abort_unless(
+            in_array($status, $allowed[$finding->status] ?? [], true),
+            422,
+            'Transisi status dari "'.$finding->statusLabel().'" ke "'.$status.'" tidak diizinkan. Gunakan force=1 bila memang disengaja.'
+        );
+    }
+
+    /**
+     * Jumlah data per halaman (dibatasi 1-100).
+     */
+    private function perPage(Request $request): int
+    {
+        $perPage = (int) $request->integer('per_page', 25);
+
+        return max(1, min($perPage, 100));
     }
 
     /**

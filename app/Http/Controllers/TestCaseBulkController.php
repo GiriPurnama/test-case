@@ -191,6 +191,67 @@ class TestCaseBulkController extends Controller
     }
 
     /**
+     * Tambahkan test case terpilih ke sebuah requirement.
+     */
+    public function assignRequirement(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'select_all' => ['nullable', 'boolean'],
+            'ids' => ['nullable', 'array', 'max:500'],
+            'ids.*' => ['integer', 'exists:test_cases,id'],
+            'requirement_id' => ['required', 'integer', 'exists:requirements,id'],
+        ], [
+            'requirement_id.required' => 'Pilih requirement terlebih dahulu.',
+        ]);
+
+        $testCases = $this->selectedTestCases($request);
+
+        if ($testCases->isEmpty()) {
+            return back()->withInput()->withErrors([
+                'ids' => 'Pilih minimal satu test case terlebih dahulu.',
+            ]);
+        }
+
+        $requirement = \App\Models\Requirement::findOrFail($data['requirement_id']);
+        $requirement->testCases()->syncWithoutDetaching($testCases->pluck('id')->all());
+
+        return back()->with('status', "{$testCases->count()} test case ditautkan ke requirement {$requirement->code}.");
+    }
+
+    /**
+     * Tambahkan tag ke test case terpilih.
+     */
+    public function assignTag(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'select_all' => ['nullable', 'boolean'],
+            'ids' => ['nullable', 'array', 'max:500'],
+            'ids.*' => ['integer', 'exists:test_cases,id'],
+            'tag_id' => ['required', 'integer', 'exists:tags,id'],
+        ], [
+            'tag_id.required' => 'Pilih tag terlebih dahulu.',
+        ]);
+
+        $testCases = $this->selectedTestCases($request);
+
+        if ($testCases->isEmpty()) {
+            return back()->withInput()->withErrors([
+                'ids' => 'Pilih minimal satu test case terlebih dahulu.',
+            ]);
+        }
+
+        $tag = \App\Models\Tag::findOrFail($data['tag_id']);
+
+        DB::transaction(function () use ($testCases, $tag) {
+            foreach ($testCases as $testCase) {
+                $testCase->tags()->syncWithoutDetaching([$tag->id]);
+            }
+        });
+
+        return back()->with('status', "Tag \"{$tag->name}\" ditambahkan ke {$testCases->count()} test case.");
+    }
+
+    /**
      * Test case yang akan diproses oleh aksi massal.
      *
      * Jika "pilih semua" aktif, seluruh test case yang cocok dengan filter
@@ -210,11 +271,14 @@ class TestCaseBulkController extends Controller
             $filters = TestCaseFilters::fromArray((array) $request->input('filter', []));
 
             return TestCase::query()
+                ->visibleTo($request->user())
                 ->filter($filters)
-                ->ordered();
+                ->ordered()
+                ->limit(2000);
         }
 
         return TestCase::query()
+            ->visibleTo($request->user())
             ->whereIn('id', (array) $request->input('ids', []))
             ->ordered();
     }

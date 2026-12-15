@@ -38,10 +38,100 @@
     </div>
 
     @if (! empty($allowedStatuses))
+    @if ($finding->isRejected() || $finding->rejection_reason)
+        <div class="alert alert-error mt-3">
+            <div>
+                <strong>Perbaikan ditolak.</strong>
+                {{ $finding->rejection_reason ?: 'Temuan dikembalikan ke developer untuk diperbaiki.' }}
+                @if ($finding->rejected_at)
+                    <div class="small muted">{{ $finding->rejected_at->format('d/m/Y H:i') }}</div>
+                @endif
+            </div>
+        </div>
+    @endif
+
+    @if (! auth()->user()->isDeveloper())
         <div class="card mt-3">
             <div class="card-header">
                 <div>
-                    <h2>Alur Pengerjaan</h2>
+                    <h2>Triase Temuan</h2>
+                    <p>Severity (dampak) dan prioritas (urgensi) ditetapkan saat triage meeting.</p>
+                </div>
+            </div>
+            <div class="card-body">
+                <form method="POST" action="{{ route('findings.triage', $finding) }}" class="filter-grid">
+                    @csrf
+                    <div class="field col-4">
+                        <label for="triage_severity">Severity</label>
+                        <select id="triage_severity" name="severity" class="select" required>
+                            @foreach (\App\Models\UatFinding::SEVERITIES as $value => $label)
+                                <option value="{{ $value }}" @selected($finding->severity === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-4">
+                        <label for="triage_priority">Prioritas</label>
+                        <select id="triage_priority" name="priority" class="select" required>
+                            @foreach (\App\Models\UatFinding::PRIORITIES as $value => $label)
+                                <option value="{{ $value }}" @selected($finding->priority === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-4">
+                        <label>&nbsp;</label>
+                        <button type="submit" class="btn btn-secondary">Simpan Triase</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    @endif
+
+    @if (! auth()->user()->isDeveloper())
+        <div class="card mt-3">
+            <div class="card-header">
+                <div>
+                    <h2>Tag &amp; Pengamat</h2>
+                    <p>Kelompokkan temuan dengan tag dan tambahkan pengamat untuk menerima notifikasi.</p>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="grid-2">
+                    <form method="POST" action="{{ route('findings.tags.sync', $finding) }}">
+                        @csrf
+                        <div class="field">
+                            <label for="finding_tag_ids">Tag</label>
+                            <select id="finding_tag_ids" name="tag_ids[]" multiple size="5" class="select">
+                                @foreach ($allTags as $tag)
+                                    <option value="{{ $tag->id }}" @selected($finding->tags->contains($tag->id))>{{ $tag->name }}</option>
+                                @endforeach
+                            </select>
+                            <div class="hint">Tahan Ctrl/Cmd untuk memilih beberapa tag.</div>
+                        </div>
+                        <button type="submit" class="btn btn-secondary btn-sm">Simpan Tag</button>
+                    </form>
+
+                    <form method="POST" action="{{ route('findings.watchers.sync', $finding) }}">
+                        @csrf
+                        <div class="field">
+                            <label for="finding_watcher_ids">Pengamat (CC)</label>
+                            <select id="finding_watcher_ids" name="watcher_ids[]" multiple size="5" class="select">
+                                @foreach ($allUsers as $user)
+                                    <option value="{{ $user->id }}" @selected($finding->watchers->contains($user->id))>{{ $user->name }}</option>
+                                @endforeach
+                            </select>
+                            <div class="hint">Penerima notifikasi tambahan saat status berubah.</div>
+                        </div>
+                        <button type="submit" class="btn btn-secondary btn-sm">Simpan Pengamat</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    <div class="card mt-3">
+        <div class="card-header">
+            <div>
+                <h2>Alur Pengerjaan</h2>
                     @if (auth()->user()->isDeveloper())
                         <p>Tandaikan temuan sebagai "Siap Diuji" setelah perbaikan selesai. Tester atau admin akan melakukan pengecekan ulang.</p>
                     @else
@@ -128,6 +218,10 @@
                         <div class="value">{{ $finding->estimated_mandays ? number_format($finding->estimated_mandays, 1, ',', '.').' man days' : '—' }}</div>
                     </div>
                     <div class="meta-item">
+                        <div class="label">Mandays Aktual</div>
+                        <div class="value">{{ $finding->actual_mandays ? number_format($finding->actual_mandays, 1, ',', '.').' man days' : '—' }}</div>
+                    </div>
+                    <div class="meta-item">
                         <div class="label">Batas Timeline (Target)</div>
                         <div class="value">
                             {{ $finding->due_date?->format('d/m/Y') ?? '—' }}
@@ -136,6 +230,72 @@
                                     {{ $finding->remainingDays() >= 0 ? 'Sisa '.$finding->remainingDays().' hari' : 'Terlambat '.-$finding->remainingDays().' hari' }}
                                 </div>
                             @endif
+                            @if ($finding->sla_days)
+                                <div class="small muted">SLA disepakati: {{ $finding->sla_days }} hari</div>
+                            @endif
+                        </div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Build / Environment</div>
+                        <div class="value">
+                            {{ $finding->build_version ?: '—' }}
+                            <div class="small muted">{{ $finding->environment ?: '—' }}</div>
+                        </div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Kode Penyelesaian</div>
+                        <div class="value">{{ $finding->resolutionLabel() }}</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Jumlah Reopen</div>
+                        <div class="value">{{ (int) $finding->reopen_count }}</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Triase</div>
+                        <div class="value">
+                            @if ($finding->isTriaged())
+                                {{ $finding->triagedBy?->name ?? '—' }}
+                                <div class="small muted">{{ $finding->triaged_at?->format('d/m/Y H:i') }}</div>
+                            @else
+                                <span class="muted">Belum ditriase</span>
+                            @endif
+                        </div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Jadwal Retest</div>
+                        <div class="value">
+                            {{ $finding->retest_date?->format('d/m/Y') ?? '—' }}
+                            @if ($finding->retest_scheduled_at)
+                                <div class="small muted">Dijadwalkan {{ $finding->retest_scheduled_at->format('d/m/Y H:i') }}</div>
+                            @endif
+                        </div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Ronde UAT</div>
+                        <div class="value">{{ $finding->cycle?->name ?? '—' }}</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Requirement</div>
+                        <div class="value">{{ $finding->requirement ? $finding->requirement->code.' · '.$finding->requirement->title : '—' }}</div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Tag</div>
+                        <div class="value">
+                            @forelse ($finding->tags as $tag)
+                                <span class="badge badge-neutral">{{ $tag->name }}</span>
+                            @empty
+                                —
+                            @endforelse
+                        </div>
+                    </div>
+                    <div class="meta-item">
+                        <div class="label">Pengamat (CC)</div>
+                        <div class="value">
+                            @forelse ($finding->watchers as $watcher)
+                                <span class="badge badge-neutral">{{ $watcher->name }}</span>
+                            @empty
+                                —
+                            @endforelse
                         </div>
                     </div>
                     <div class="meta-item">
@@ -236,10 +396,10 @@
                     <table class="data">
                         <thead>
                             <tr>
-                                <th>Nama File</th>
-                                <th>Ukuran</th>
-                                <th>Diunggah</th>
-                                <th style="width:220px"></th>
+                                <th scope="col">Nama File</th>
+                                <th scope="col">Ukuran</th>
+                                <th scope="col">Diunggah</th>
+                                <th scope="col" style="width:220px"></th>
                             </tr>
                         </thead>
                         <tbody>

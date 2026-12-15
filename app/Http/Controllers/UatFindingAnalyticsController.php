@@ -26,8 +26,8 @@ class UatFindingAnalyticsController extends Controller
             ->visibleTo($request->user())
             ->when($filters['project_id'], fn ($q, $id) => $q->where('test_project_id', $id))
             ->when($filters['module'], fn ($q, $module) => $q->whereHas('testCase', fn ($t) => $t->where('module', $module)))
-            ->when($filters['from'], fn ($q, $from) => $q->whereDate('created_at', '>=', $from))
-            ->when($filters['to'], fn ($q, $to) => $q->whereDate('created_at', '<=', $to));
+            ->when($filters['from'], fn ($q, $from) => $q->where('uat_findings.created_at', '>=', $from.' 00:00:00'))
+            ->when($filters['to'], fn ($q, $to) => $q->where('uat_findings.created_at', '<=', $to.' 23:59:59'));
 
         $total = (clone $base)->count();
         $open = (clone $base)->open()->count();
@@ -77,6 +77,49 @@ class UatFindingAnalyticsController extends Controller
 
         $reopenRate = $closedFindings->count() > 0 ? round($reopened / $closedFindings->count() * 100, 1) : 0;
 
+        // Rasio lulus retest pertama: temuan ditutup tanpa pernah dibuka ulang.
+        $closedTotal = $closedFindings->count();
+        $passedFirstRetest = (clone $base)->whereNotNull('closed_at')->where('reopen_count', 0)->count();
+        $retestPassRate = $closedTotal > 0 ? round($passedFirstRetest / $closedTotal * 100, 1) : 0.0;
+
+        // Defect density: jumlah temuan dibanding test case yang sudah dieksekusi.
+        $executedCases = TestCase::query()
+            ->visibleTo($request->user())
+            ->when($filters['project_id'], fn ($q, $id) => $q->where('test_project_id', $id))
+            ->when($filters['module'], fn ($q, $module) => $q->where('module', $module))
+            ->where('result', '!=', TestCase::RESULT_NOT_RUN)
+            ->count();
+        $defectDensity = $executedCases > 0 ? round($total / $executedCases, 2) : 0.0;
+
+        $developerStats = (clone $base)
+            ->whereNotNull('assignee_id')
+            ->select('assignee_id', DB::raw('count(*) as total'))
+            ->selectRaw("sum(case when closed_at is not null then 1 else 0 end) as closed_count")
+            ->selectRaw("sum(case when status in ('terbuka','proses','siap_uji','perlu_diperbaiki','ditunda') then 1 else 0 end) as open_count")
+            ->groupBy('assignee_id')
+            ->get()
+            ->map(function ($row) {
+                $row->developer = \App\Models\User::find($row->assignee_id);
+
+                return $row;
+            })
+            ->sortByDesc('total')
+            ->values();
+
+        $cycleStats = (clone $base)
+            ->whereNotNull('uat_cycle_id')
+            ->select('uat_cycle_id', DB::raw('count(*) as total'))
+            ->selectRaw("sum(case when status in ('terbuka','proses','siap_uji','perlu_diperbaiki','ditunda') then 1 else 0 end) as open_count")
+            ->groupBy('uat_cycle_id')
+            ->get()
+            ->map(function ($row) {
+                $row->cycle = \App\Models\UatCycle::find($row->uat_cycle_id);
+
+                return $row;
+            })
+            ->sortByDesc('total')
+            ->values();
+
         $projectStats = (clone $base)
             ->whereNotNull('test_project_id')
             ->select('test_project_id', DB::raw('count(*) as total'))
@@ -93,9 +136,11 @@ class UatFindingAnalyticsController extends Controller
             'filters' => $filters,
             'projects' => TestProject::orderBy('name')->get(),
             'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
-            'stats' => compact('total', 'open', 'overdue', 'avgResolution', 'reopenRate', 'reopened'),
+            'stats' => compact('total', 'open', 'overdue', 'avgResolution', 'reopenRate', 'reopened', 'retestPassRate', 'defectDensity'),
             'moduleStats' => $moduleStats,
             'projectStats' => $projectStats,
+            'developerStats' => $developerStats,
+            'cycleStats' => $cycleStats,
             'weekly' => $weekly,
         ]);
     }

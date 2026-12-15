@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\StepTemplate;
 use App\Models\TestCase;
 use App\Models\TestCaseStep;
 use Illuminate\Http\RedirectResponse;
@@ -15,7 +16,40 @@ class TestCaseStepController extends Controller
     {
         $testCase->load('steps.tester');
 
-        return view('test-cases.steps', ['testCase' => $testCase]);
+        return view('test-cases.steps', [
+            'testCase' => $testCase,
+            'stepTemplates' => StepTemplate::query()
+                ->where(function ($query) use ($testCase) {
+                    $query->whereNull('test_project_id')
+                        ->when($testCase->test_project_id, fn ($inner, $id) => $inner->orWhere('test_project_id', $id));
+                })
+                ->orderBy('module')
+                ->orderBy('action')
+                ->get(),
+        ]);
+    }
+
+    /**
+     * Tambahkan langkah dari pustaka (reusable step).
+     */
+    public function applyTemplate(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $data = $request->validate([
+            'step_template_id' => ['required', 'integer', 'exists:step_templates,id'],
+        ]);
+
+        $template = StepTemplate::findOrFail($data['step_template_id']);
+        $position = (int) $testCase->steps()->max('position') + 1;
+
+        $testCase->steps()->create([
+            'position' => $position,
+            'step' => $template->action,
+            'expected' => $template->expected_result,
+            'status' => 'pending',
+            'tester_id' => $request->user()->id,
+        ]);
+
+        return back()->with('status', 'Langkah dari pustaka berhasil ditambahkan.');
     }
 
     public function store(Request $request, TestCase $testCase): RedirectResponse

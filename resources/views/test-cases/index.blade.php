@@ -175,6 +175,11 @@
         <input type="hidden" name="filter[result]" value="{{ $filters['result'] }}">
         <input type="hidden" name="filter[module]" value="{{ $filters['module'] }}">
         <input type="hidden" name="filter[q]" value="{{ $filters['q'] }}">
+        <input type="hidden" name="filter[tester_id]" value="{{ $filters['tester_id'] }}">
+        <input type="hidden" name="filter[tag]" value="{{ $filters['tag'] }}">
+        <input type="hidden" name="filter[cycle_id]" value="{{ $filters['cycle_id'] }}">
+        <input type="hidden" name="filter[requirement_id]" value="{{ $filters['requirement_id'] }}">
+        <input type="hidden" name="filter[finding]" value="{{ $filters['finding'] }}">
 
         <div class="card bulk-card">
             <div class="bulk-bar">
@@ -187,6 +192,8 @@
                     <div class="bulk-actions">
                         <button type="submit" class="btn btn-primary" id="bulkSubmit" disabled>Terapkan ke Terpilih</button>
                         <button type="submit" formaction="{{ route('test-cases.bulk-assign-cycle') }}" class="btn btn-secondary" id="bulkCycle" disabled>Masukkan Ronde</button>
+                        <button type="submit" formaction="{{ route('test-cases.bulk-assign-requirement') }}" class="btn btn-secondary" id="bulkRequirement" disabled>Tautkan Requirement</button>
+                        <button type="submit" formaction="{{ route('test-cases.bulk-assign-tag') }}" class="btn btn-secondary" id="bulkTag" disabled>Tambah Tag</button>
                         <button type="submit" formaction="{{ route('test-cases.bulk-copy') }}" class="btn btn-secondary" id="bulkCopy" disabled>Duplikasi</button>
                         <button type="submit" formaction="{{ route('test-cases.bulk-delete') }}" class="btn btn-danger" id="bulkDelete" disabled data-confirm="Hapus semua test case yang dipilih? Tindakan ini tidak dapat dibatalkan.">Hapus Terpilih</button>
                     </div>
@@ -229,6 +236,24 @@
                         <input id="bulk_date" type="date" name="test_date" class="input">
                     </div>
                     <div class="field">
+                        <label for="bulk_requirement_id">Requirement</label>
+                        <select id="bulk_requirement_id" name="requirement_id" class="select">
+                            <option value="">Tidak diubah</option>
+                            @foreach ($requirements as $requirement)
+                                <option value="{{ $requirement->id }}">{{ $requirement->code }} · {{ $requirement->title }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="bulk_tag_id">Tag</label>
+                        <select id="bulk_tag_id" name="tag_id" class="select">
+                            <option value="">Tidak diubah</option>
+                            @foreach ($tags as $tag)
+                                <option value="{{ $tag->id }}">{{ $tag->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field">
                         <label for="bulk_copy_date">Tanggal Duplikasi</label>
                         <input id="bulk_copy_date" type="date" name="copy_date" value="{{ now()->toDateString() }}" class="input">
                     </div>
@@ -242,15 +267,15 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th style="width:36px"><input type="checkbox" id="checkAll" data-total="{{ $testCases->total() }}" title="Pilih semua test case sesuai filter (lintas halaman)"></th>
-                        <th style="width:52px">No</th>
-                        <th>Test ID</th>
-                        <th>Modul / Fungsi</th>
-                        <th>Jenis</th>
-                        <th>Hasil</th>
-                        <th>Tester</th>
-                        <th>Tanggal Uji</th>
-                        <th style="width:120px"></th>
+                        <th scope="col" style="width:36px"><input type="checkbox" id="checkAll" data-total="{{ $testCases->total() }}" title="Pilih semua test case sesuai filter (lintas halaman)"></th>
+                        <th scope="col" style="width:52px">No</th>
+                        <th scope="col">Test ID</th>
+                        <th scope="col">Modul / Fungsi</th>
+                        <th scope="col">Jenis</th>
+                        <th scope="col">Hasil</th>
+                        <th scope="col">Tester</th>
+                        <th scope="col">Tanggal Uji</th>
+                        <th scope="col" style="width:120px"></th>
                     </tr>
                 </thead>
                 <tbody>

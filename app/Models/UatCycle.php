@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class UatCycle extends Model
 {
@@ -20,6 +21,8 @@ class UatCycle extends Model
         'start_date',
         'end_date',
         'status',
+        'closed_at',
+        'gate_notes',
         'created_by',
     ];
 
@@ -28,6 +31,7 @@ class UatCycle extends Model
         return [
             'start_date' => 'date',
             'end_date' => 'date',
+            'closed_at' => 'datetime',
         ];
     }
 
@@ -44,5 +48,43 @@ class UatCycle extends Model
     public function statusLabel(): string
     {
         return self::STATUSES[$this->status] ?? ucfirst((string) $this->status);
+    }
+
+    public function findings(): HasMany
+    {
+        return $this->hasMany(UatFinding::class);
+    }
+
+    /**
+     * Evaluasi gate penutupan ronde: temuan terbuka dan test case yang belum selesai.
+     *
+     * @return array{blockers: array<int, string>, open_findings: int, unfinished_cases: int, can_close: bool}
+     */
+    public function gateStatus(): array
+    {
+        $openFindings = $this->findings()
+            ->whereIn('status', UatFinding::OPEN_STATUSES)
+            ->count();
+
+        $unfinishedCases = $this->testCases()
+            ->where('result', '!=', TestCase::RESULT_PASSED)
+            ->count();
+
+        $blockers = [];
+
+        if ($openFindings > 0) {
+            $blockers[] = $openFindings.' temuan masih terbuka';
+        }
+
+        if ($unfinishedCases > 0) {
+            $blockers[] = $unfinishedCases.' test case belum lulus';
+        }
+
+        return [
+            'blockers' => $blockers,
+            'open_findings' => $openFindings,
+            'unfinished_cases' => $unfinishedCases,
+            'can_close' => $blockers === [],
+        ];
     }
 }

@@ -21,6 +21,7 @@ class ModuleApproval extends Model
         'status',
         'note',
         'approved_at',
+        'approved_by',
         'created_by',
     ];
 
@@ -39,6 +40,11 @@ class ModuleApproval extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approved_by');
     }
 
     public function statusLabel(): string

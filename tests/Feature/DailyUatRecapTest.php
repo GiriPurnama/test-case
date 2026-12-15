@@ -29,7 +29,7 @@ class DailyUatRecapTest extends TestCase
 
         $this->artisan('uat:daily-recap', ['date' => '2026-12-09'])->assertSuccessful();
 
-        Mail::assertSent(DailyUatRecap::class, function (DailyUatRecap $mail) use ($admin, $inactiveAdmin) {
+        Mail::assertQueued(DailyUatRecap::class, function (DailyUatRecap $mail) use ($admin, $inactiveAdmin) {
             return $mail->hasTo($admin->email)
                 && ! $mail->hasTo($inactiveAdmin->email)
                 && $mail->cases->count() === 1
@@ -45,6 +45,6 @@ class DailyUatRecapTest extends TestCase
 
         $this->artisan('uat:daily-recap', ['date' => '2026-12-09'])->assertSuccessful();
 
-        Mail::assertNothingSent();
+        Mail::assertNothingQueued();
     }
 }

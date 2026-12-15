@@ -1,0 +1,93 @@
+@extends('layouts.app')
+
+@section('title', 'Requirement Traceability Matrix')
+@section('subtitle', 'Requirement → Test Case → Temuan')
+
+@section('content')
+    <div class="page-head">
+        <div>
+            <h2>Requirement Traceability Matrix</h2>
+            <p>Keterlacakan requirement terhadap test case dan temuan yang terkait.</p>
+        </div>
+        <div class="page-actions">
+            <a href="{{ route('requirements.index') }}" class="btn btn-secondary">Kembali</a>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <form method="GET" action="{{ route('requirements.rtm') }}" class="filter-grid" style="width:100%">
+                <div class="field col-4">
+                    <label for="project_id">Proyek</label>
+                    <select id="project_id" name="project_id" class="select">
+                        <option value="">Semua proyek</option>
+                        @foreach ($projects as $project)
+                            <option value="{{ $project->id }}" @selected($projectId === $project->id)>{{ $project->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="field col-2">
+                    <label>&nbsp;</label>
+                    <button type="submit" class="btn btn-primary" style="width:100%">Terapkan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card mt-3">
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th scope="col" style="width:140px">Kode</th>
+                        <th scope="col">Requirement</th>
+                        <th scope="col">Test Case</th>
+                        <th scope="col">Temuan</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($requirements as $requirement)
+                        <tr>
+                            <td class="mono nowrap">
+                                {{ $requirement->code }}
+                                @if ($requirement->parent)
+                                    <div class="cell-sub">Induk: {{ $requirement->parent->code }}</div>
+                                @endif
+                            </td>
+                            <td>
+                                <div class="cell-title">{{ $requirement->title }}</div>
+                                @if ($requirement->project)
+                                    <div class="cell-sub">{{ $requirement->project->name }}</div>
+                                @endif
+                            </td>
+                            <td>
+                                @forelse ($requirement->testCases as $testCase)
+                                    <a href="{{ route('test-cases.show', $testCase) }}" class="badge badge-neutral" style="margin:2px 4px 2px 0" title="{{ $testCase->module }} · {{ $testCase->result }}">
+                                        {{ $testCase->test_id ?: '#'.$testCase->id }} · {{ $testCase->result }}
+                                    </a>
+                                @empty
+                                    <span class="badge badge-failed">Belum ada test case</span>
+                                @endforelse
+                            </td>
+                            <td>
+                                @forelse ($requirement->findings as $finding)
+                                    <span class="badge {{ in_array($finding->status, \App\Models\UatFinding::OPEN_STATUSES, true) ? 'badge-blocked' : 'badge-passed' }}" style="margin:2px 4px 2px 0">
+                                        {{ \Illuminate\Support\Str::limit($finding->title, 30) }}
+                                    </span>
+                                @empty
+                                    —
+                                @endforelse
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="4">
+                                <div class="empty">Belum ada requirement.</div>
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+@endsection

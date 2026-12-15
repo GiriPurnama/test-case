@@ -86,4 +86,62 @@ class RequirementTest extends TestCase
             ->assertSee('LINKED-01')
             ->assertDontSee('UNLINKED-01');
     }
+
+    public function test_updating_a_requirement_raises_its_version(): void
+    {
+        $user = User::factory()->create();
+        $requirement = Requirement::create(['code' => 'BRD-400', 'title' => 'Awal']);
+
+        $this->actingAs($user)->put(route('requirements.update', $requirement), [
+            'code' => 'BRD-400',
+            'title' => 'Judul Baru',
+        ])->assertRedirect(route('requirements.index'));
+
+        $this->assertSame(2, (int) $requirement->fresh()->version);
+        $this->assertSame('Judul Baru', $requirement->fresh()->title);
+    }
+
+    public function test_requirement_cannot_be_its_own_parent(): void
+    {
+        $user = User::factory()->create();
+        $requirement = Requirement::create(['code' => 'BRD-500', 'title' => 'Hierarki']);
+
+        $this->actingAs($user)
+            ->put(route('requirements.update', $requirement), [
+                'code' => 'BRD-500',
+                'title' => 'Hierarki',
+                'parent_id' => $requirement->id,
+            ])
+            ->assertSessionHasErrors('parent_id');
+    }
+
+    public function test_requirement_can_have_a_parent(): void
+    {
+        $user = User::factory()->create();
+        $parent = Requirement::create(['code' => 'BRD-600', 'title' => 'Induk']);
+        $child = Requirement::create(['code' => 'BRD-601', 'title' => 'Anak']);
+
+        $this->actingAs($user)->put(route('requirements.update', $child), [
+            'code' => 'BRD-601',
+            'title' => 'Anak',
+            'parent_id' => $parent->id,
+        ])->assertRedirect(route('requirements.index'));
+
+        $this->assertSame($parent->id, $child->fresh()->parent_id);
+        $this->assertTrue($parent->fresh()->children->contains($child));
+    }
+
+    public function test_traceability_matrix_renders(): void
+    {
+        $user = User::factory()->create();
+        $requirement = Requirement::create(['code' => 'BRD-700', 'title' => 'Trace']);
+        $case = TestCaseModel::factory()->create(['test_id' => 'TRACE-01']);
+        $case->requirements()->attach($requirement->id);
+
+        $this->actingAs($user)
+            ->get(route('requirements.rtm'))
+            ->assertOk()
+            ->assertSee('BRD-700')
+            ->assertSee('TRACE-01');
+    }
 }

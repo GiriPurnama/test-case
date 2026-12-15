@@ -119,13 +119,13 @@
                     <table class="data">
                         <thead>
                             <tr>
-                                <th style="width:36px"></th>
-                                <th style="width:92px">Screenshot</th>
-                                <th>Test Case</th>
-                                <th>Hasil</th>
-                                <th>Screenshot</th>
-                                <th>Tester</th>
-                                <th>Tanggal Uji</th>
+                                <th scope="col" style="width:36px"></th>
+                                <th scope="col" style="width:92px">Screenshot</th>
+                                <th scope="col">Test Case</th>
+                                <th scope="col">Hasil</th>
+                                <th scope="col">Screenshot</th>
+                                <th scope="col">Tester</th>
+                                <th scope="col">Tanggal Uji</th>
                             </tr>
                         </thead>
                         <tbody>

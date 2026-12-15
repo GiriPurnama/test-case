@@ -98,11 +98,11 @@
         <table class="checklist">
             <thead>
                 <tr>
-                    <th style="width:26px">#</th>
-                    <th style="width:46px">Lulus</th>
-                    <th>Langkah</th>
-                    <th>Hasil yang Diharapkan</th>
-                    <th style="width:110px">Catatan</th>
+                    <th scope="col" style="width:26px">#</th>
+                    <th scope="col" style="width:46px">Lulus</th>
+                    <th scope="col">Langkah</th>
+                    <th scope="col">Hasil yang Diharapkan</th>
+                    <th scope="col" style="width:110px">Catatan</th>
                 </tr>
             </thead>
             <tbody>

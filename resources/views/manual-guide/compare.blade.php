@@ -87,7 +87,7 @@
         <div class="card-body">
             <table class="data">
                 <thead>
-                    <tr><th>Aspek</th><th>Versi Lama</th><th>Versi Baru</th></tr>
+                    <tr><th scope="col">Aspek</th><th scope="col">Versi Lama</th><th scope="col">Versi Baru</th></tr>
                 </thead>
                 <tbody>
                     @php

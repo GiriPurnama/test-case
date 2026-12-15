@@ -72,9 +72,14 @@
                     <p class="gantt-drag-hint">Seret batang fase untuk menggeser tanggal rencana.</p>
                 @endif
             </div>
+            <div class="flex" style="gap:6px;align-items:center">
+                <span class="small muted">Zoom:</span>
+                <a href="{{ route('projects.gantt', ['project' => $project, 'zoom' => 'normal']) }}" class="btn btn-sm {{ $zoom === 'normal' ? 'btn-primary' : 'btn-secondary' }}">Normal</a>
+                <a href="{{ route('projects.gantt', ['project' => $project, 'zoom' => 'compact']) }}" class="btn btn-sm {{ $zoom === 'compact' ? 'btn-primary' : 'btn-secondary' }}">Padat</a>
+            </div>
         </div>
         <div class="card-body">
-            <div class="gantt">
+            <div class="gantt gantt-{{ $zoom }}">
                 <div class="gantt-head">
                     <div class="gantt-label gantt-label-head">Item</div>
                     <div class="gantt-track gantt-track-head">
@@ -103,8 +108,23 @@
                                         · cadangan {{ $row['float'] }} hari
                                     @endif
                                 </div>
+                                @if ($row['owner'] || $row['depends_on'] || $row['actual'])
+                                    <div class="cell-sub">
+                                        @if ($row['owner'])PIC: {{ $row['owner'] }}@endif
+                                        @if ($row['depends_on']) · Setelah: {{ $row['depends_on'] }}@endif
+                                        @if ($row['actual'])
+                                            · Aktual {{ $row['actual'] }}
+                                            @if ($row['variance'] !== null)
+                                                ({{ $row['variance'] > 0 ? '+' : '' }}{{ number_format($row['variance'], 1, ',', '.') }} md)
+                                            @endif
+                                        @endif
+                                    </div>
+                                @endif
                             </div>
                             <div class="gantt-track">
+                                @if ($todayPercent !== null)
+                                    <div class="gantt-today" style="left: {{ $todayPercent }}%" title="Hari ini"></div>
+                                @endif
                                 @if ($row['baseline'])
                                     <div class="gantt-bar gantt-bar-baseline"
                                         style="left: {{ $row['baseline']['left'] }}%; width: {{ $row['baseline']['width'] }}%"
@@ -144,6 +164,9 @@
                                 </div>
                             </div>
                             <div class="gantt-track">
+                                @if ($todayPercent !== null)
+                                    <div class="gantt-today" style="left: {{ $todayPercent }}%" title="Hari ini"></div>
+                                @endif
                                 <div class="gantt-bar gantt-bar-issue priority-{{ $row['finding']->priority }} status-{{ $row['finding']->status }}"
                                     style="left: {{ $row['left'] }}%; width: {{ $row['width'] }}%"
                                     title="{{ $row['label'] }} · {{ $row['finding']->statusLabel() }} · {{ $row['finding']->priorityLabel() }}">
@@ -226,6 +249,36 @@
                         <input id="phase_baseline_end" type="date" name="baseline_end_date" class="input @error('baseline_end_date') is-invalid @enderror">
                         @error('baseline_end_date')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
+                    <div class="field col-4">
+                        <label for="phase_owner">PIC / Penanggung Jawab</label>
+                        <select id="phase_owner" name="owner_id" class="select">
+                            <option value="">Tanpa PIC</option>
+                            @foreach ($users as $user)
+                                <option value="{{ $user->id }}">{{ $user->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-4">
+                        <label for="phase_depends">Bergantung Pada Fase</label>
+                        <select id="phase_depends" name="depends_on_id" class="select">
+                            <option value="">Tanpa dependensi</option>
+                            @foreach ($phaseOptions as $option)
+                                <option value="{{ $option->id }}">{{ $option->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-3">
+                        <label for="phase_actual_start">Aktual Mulai</label>
+                        <input id="phase_actual_start" type="date" name="actual_start_date" class="input">
+                    </div>
+                    <div class="field col-3">
+                        <label for="phase_actual_end">Aktual Selesai</label>
+                        <input id="phase_actual_end" type="date" name="actual_end_date" class="input">
+                    </div>
+                    <div class="field col-3">
+                        <label for="phase_actual_mandays">Mandays Aktual</label>
+                        <input id="phase_actual_mandays" type="number" step="0.5" min="0" name="actual_mandays" class="input">
+                    </div>
                     <div class="field col-12">
                         <button type="submit" class="btn btn-primary">Tambah Fase</button>
                         <span class="hint" style="margin-left:10px">Isi baseline untuk membandingkan rencana awal dengan realisasi (jalur kritis & keterlambatan).</span>
@@ -239,14 +292,14 @@
                 <table class="data">
                     <thead>
                         <tr>
-                            <th>Fase</th>
-                            <th>Mulai</th>
-                            <th>Selesai</th>
-                            <th>Durasi</th>
-                            <th>Mandays</th>
-                            <th>Status</th>
+                            <th scope="col">Fase</th>
+                            <th scope="col">Mulai</th>
+                            <th scope="col">Selesai</th>
+                            <th scope="col">Durasi</th>
+                            <th scope="col">Mandays</th>
+                            <th scope="col">Status</th>
                             @if ($canManage)
-                                <th style="width:150px"></th>
+                                <th scope="col" style="width:150px"></th>
                             @endif
                         </tr>
                     </thead>
@@ -325,12 +378,12 @@
                 <table class="data">
                     <thead>
                         <tr>
-                            <th>Issue</th>
-                            <th>Prioritas</th>
-                            <th>Status</th>
-                            <th>PIC</th>
-                            <th>Target</th>
-                            <th>Mandays</th>
+                            <th scope="col">Issue</th>
+                            <th scope="col">Prioritas</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">PIC</th>
+                            <th scope="col">Target</th>
+                            <th scope="col">Mandays</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -426,13 +479,15 @@
 
 @push('styles')
     <style>
-        .gantt { border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
-        .gantt-head { display: flex; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
+        .gantt { border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        .gantt-head { display: flex; background: #f8fafc; border-bottom: 1px solid #e2e8f0; min-width: 760px; }
         .gantt-body { max-height: 520px; overflow-y: auto; }
-        .gantt-row { display: flex; border-bottom: 1px solid #f1f5f9; min-height: 54px; }
+        .gantt-row { display: flex; border-bottom: 1px solid #f1f5f9; min-height: 54px; min-width: 760px; }
         .gantt-label { width: 300px; flex: 0 0 300px; padding: 8px 12px; border-right: 1px solid #e2e8f0; }
         .gantt-label-head { font-weight: 600; font-size: 12px; color: #475569; text-transform: uppercase; }
         .gantt-track { position: relative; flex: 1; min-height: 54px; background-image: linear-gradient(to right, #f1f5f9 1px, transparent 1px); background-size: 8.333% 100%; }
+        .gantt-today { position: absolute; top: 0; bottom: 0; width: 2px; background: #ef4444; opacity: .8; pointer-events: none; z-index: 3; }
+        .gantt-today::before { content: ''; position: absolute; top: 0; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; }
         .gantt-track-head { display: flex; align-items: center; min-height: 38px; }
         .gantt-month { font-size: 11px; color: #475569; border-left: 1px solid #e2e8f0; padding: 4px 6px; }
         .gantt-bar { position: absolute; top: 14px; height: 26px; border-radius: 6px; color: #fff; font-size: 10px; line-height: 26px; padding: 0 8px; overflow: hidden; white-space: nowrap; box-shadow: 0 1px 2px rgba(15, 23, 42, .18); }
@@ -467,6 +522,10 @@
         .legend-dot.priority-blocker { background: #991b1b; }
         .progress-track { height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
         .progress-bar { height: 100%; background: #15803d; }
+        .gantt-compact .gantt-row { min-height: 34px; }
+        .gantt-compact .gantt-track { min-height: 34px; }
+        .gantt-compact .gantt-bar { top: 6px; height: 20px; line-height: 20px; }
+        .gantt-compact .gantt-label .cell-sub { display: none; }
         @media (max-width: 900px) {
             .gantt-label { width: 180px; flex-basis: 180px; }
         }

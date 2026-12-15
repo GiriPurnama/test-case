@@ -19,15 +19,15 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th style="width:44px">#</th>
-                        <th>Judul</th>
-                        <th>Severity</th>
-                        <th>Prioritas</th>
-                        <th>Status</th>
-                        <th>Test Case</th>
-                        <th>Proyek</th>
-                        <th>PIC Email</th>
-                        <th>Target</th>
+                        <th scope="col" style="width:44px">#</th>
+                        <th scope="col">Judul</th>
+                        <th scope="col">Severity</th>
+                        <th scope="col">Prioritas</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Test Case</th>
+                        <th scope="col">Proyek</th>
+                        <th scope="col">PIC Email</th>
+                        <th scope="col">Target</th>
                     </tr>
                 </thead>
                 <tbody>

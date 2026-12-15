@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreRequirementRequest;
+use App\Http\Requests\UpdateRequirementRequest;
 use App\Imports\RequirementsImport;
 use App\Models\Requirement;
 use App\Models\TestProject;
+use App\Services\ChangeManagementNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -19,7 +22,7 @@ class RequirementController extends Controller
 
         $requirements = Requirement::query()
             ->withCount('testCases')
-            ->with(['project'])
+            ->with(['project', 'parent:id,code'])
             ->when($projectId, fn ($query, $id) => $query->where('test_project_id', $id))
             ->when($q, function ($query, $term) {
                 $operator = $query->getConnection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
@@ -40,6 +43,7 @@ class RequirementController extends Controller
         return view('requirements.index', [
             'requirements' => $requirements,
             'projects' => TestProject::orderBy('name')->get(),
+            'parents' => Requirement::query()->orderBy('code')->get(['id', 'code', 'title']),
             'projectId' => $projectId,
             'q' => $q,
             'coverage' => [
@@ -51,9 +55,9 @@ class RequirementController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(StoreRequirementRequest $request): RedirectResponse
     {
-        $data = $this->validated($request);
+        $data = $request->validated();
         $data['created_by'] = $request->user()->id;
 
         Requirement::create($data);
@@ -62,12 +66,56 @@ class RequirementController extends Controller
             ->with('status', 'Requirement berhasil ditambahkan.');
     }
 
-    public function update(Request $request, Requirement $requirement): RedirectResponse
+    public function update(UpdateRequirementRequest $request, Requirement $requirement): RedirectResponse
     {
-        $requirement->update($this->validated($request));
+        $data = $request->validated();
+        $data['version'] = (int) $requirement->version + 1;
+
+        $requirement->update($data);
+
+        $changedFields = array_values(array_diff(array_keys($requirement->getChanges()), ['updated_at']));
+
+        app(ChangeManagementNotifier::class)->notifyRequirementChange($requirement, $changedFields);
 
         return redirect()->route('requirements.index')
-            ->with('status', 'Requirement berhasil diperbarui.');
+            ->with('status', 'Requirement berhasil diperbarui (versi '.$data['version'].').');
+    }
+
+    public function edit(Requirement $requirement): View
+    {
+        return view('requirements.form', [
+            'requirement' => $requirement,
+            'projects' => TestProject::orderBy('name')->get(),
+            'parents' => Requirement::query()
+                ->where('id', '!=', $requirement->id)
+                ->orderBy('code')
+                ->get(),
+        ]);
+    }
+
+    /**
+     * Requirement Traceability Matrix: requirement → test case → temuan.
+     */
+    public function traceability(Request $request): View
+    {
+        $projectId = $request->filled('project_id') ? (int) $request->query('project_id') : null;
+
+        $requirements = Requirement::query()
+            ->with([
+                'project:id,name',
+                'parent:id,code,title',
+                'testCases' => fn ($query) => $query->withTrashed()->select('test_cases.id', 'test_cases.test_id', 'test_cases.module', 'test_cases.result'),
+                'findings' => fn ($query) => $query->select('id', 'requirement_id', 'title', 'severity', 'status'),
+            ])
+            ->when($projectId, fn ($query, $id) => $query->where('test_project_id', $id))
+            ->orderBy('code')
+            ->get();
+
+        return view('requirements.rtm', [
+            'requirements' => $requirements,
+            'projects' => TestProject::orderBy('name')->get(),
+            'projectId' => $projectId,
+        ]);
     }
 
     public function importForm(): View
@@ -98,12 +146,24 @@ class RequirementController extends Controller
 
             if ($code === '' || $title === '') {
                 $skipped++;
+
                 continue;
             }
 
-            $requirement = Requirement::firstOrNew(['code' => $code]);
+            // Requirement dicocokkan per proyek agar import tidak memindahkan
+            // requirement (beserta link test case) antar proyek.
+            $projectId = $data['test_project_id'] ?? null;
+
+            $requirement = Requirement::query()
+                ->where('code', $code)
+                ->when(
+                    $projectId,
+                    fn ($query) => $query->where('test_project_id', $projectId),
+                    fn ($query) => $query->whereNull('test_project_id')
+                )
+                ->first() ?? new Requirement(['code' => $code, 'test_project_id' => $projectId]);
+
             $requirement->fill([
-                'test_project_id' => $data['test_project_id'] ?? null,
                 'title' => $title,
                 'description' => $row['deskripsi'] ?? $row['description'] ?? null,
                 'source' => $row['sumber'] ?? $row['source'] ?? null,
@@ -155,19 +215,5 @@ class RequirementController extends Controller
 
         return redirect()->route('requirements.index')
             ->with('status', 'Requirement berhasil dihapus.');
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function validated(Request $request): array
-    {
-        return $request->validate([
-            'test_project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
-            'code' => ['required', 'string', 'max:50'],
-            'title' => ['required', 'string', 'max:200'],
-            'description' => ['nullable', 'string', 'max:5000'],
-            'source' => ['nullable', 'string', 'max:100'],
-        ]);
     }
 }

@@ -10,6 +10,12 @@
                 <h2>{{ $testCase->test_id ?: 'Test Case #'.$testCase->id }}</h2>
                 <x-result-badge :result="$testCase->result" />
                 <x-type-badge :type="$testCase->type" />
+                @if ($testCase->hasRegression())
+                    <span class="badge badge-failed">Regresi</span>
+                @endif
+                @if ($testCase->isFlaky())
+                    <span class="badge badge-blocked">Flaky</span>
+                @endif
             </div>
             <p>{{ $testCase->function_name ?: $testCase->module }} · {{ $testCase->module }}</p>
         </div>
@@ -59,6 +65,21 @@
                         <div class="meta-item">
                             <div class="label">Ref. BRD / UAT</div>
                             <div class="value">{{ $testCase->reference ?: '—' }}</div>
+                        </div>
+                        <div class="meta-item">
+                            <div class="label">Build Version</div>
+                            <div class="value">{{ $testCase->build_version ?: '—' }}</div>
+                        </div>
+                        <div class="meta-item">
+                            <div class="label">Environment</div>
+                            <div class="value">{{ $testCase->environment ?: '—' }}</div>
+                        </div>
+                        <div class="meta-item">
+                            <div class="label">Versi Test Case</div>
+                            <div class="value">
+                                v{{ (int) $testCase->version }}
+                                <a href="{{ route('test-cases.versions.index', $testCase) }}" class="small">Riwayat versi</a>
+                            </div>
                         </div>
                     </div>
 
@@ -285,7 +306,16 @@
                                 @forelse ($testCase->cycles as $cycle)
                                     <div class="flex-between" style="gap:8px">
                                         <span>{{ $cycle->name }}</span>
-                                        <span class="badge {{ $cycle->status === 'aktif' ? 'badge-passed' : 'badge-neutral' }}">{{ $cycle->statusLabel() }}</span>
+                                        <span class="flex" style="gap:6px;align-items:center">
+                                            <span class="badge {{ $cycle->status === 'aktif' ? 'badge-passed' : 'badge-neutral' }}">{{ $cycle->statusLabel() }}</span>
+                                            <form method="POST" action="{{ route('cycles.test-cases.remove', [$cycle, $testCase]) }}" data-confirm="Keluarkan test case dari ronde {{ $cycle->name }}?">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="icon-btn danger" title="Keluarkan dari ronde">
+                                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                                                </button>
+                                            </form>
+                                        </span>
                                     </div>
                                 @empty
                                     <span class="cell-muted">Belum masuk ronde UAT.</span>
@@ -569,6 +599,48 @@
                     @endforeach
                 </div>
             @endif
+        </div>
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-header">
+            <div>
+                <h2>Komentar</h2>
+                <p>Diskusi dan catatan untuk test case ini.</p>
+            </div>
+        </div>
+        <div class="card-body">
+            <form method="POST" action="{{ route('test-cases.comments.store', $testCase) }}" class="mb-3">
+                @csrf
+                <div class="field">
+                    <textarea name="body" rows="2" class="textarea" placeholder="Tulis komentar…" required>{{ old('body') }}</textarea>
+                    @error('body')<div class="error-text">{{ $message }}</div>@enderror
+                </div>
+                <div class="mt-2">
+                    <button type="submit" class="btn btn-primary btn-sm">Kirim Komentar</button>
+                </div>
+            </form>
+
+            @forelse ($testCase->comments as $comment)
+                <div class="audit-item">
+                    <div class="audit-head">
+                        <div>
+                            <strong>{{ $comment->user?->name ?? 'Pengguna' }}</strong>
+                        </div>
+                        <span class="small muted">{{ $comment->created_at?->format('d/m/Y H:i') }}</span>
+                    </div>
+                    <div style="white-space:pre-line">{{ $comment->body }}</div>
+                    @if (auth()->user()->isAdmin() || $comment->user_id === auth()->id())
+                        <form method="POST" action="{{ route('test-cases.comments.destroy', [$testCase, $comment]) }}" data-confirm="Hapus komentar ini?">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="link-danger small">Hapus</button>
+                        </form>
+                    @endif
+                </div>
+            @empty
+                <div class="small muted">Belum ada komentar.</div>
+            @endforelse
         </div>
     </div>
 

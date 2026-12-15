@@ -71,7 +71,7 @@ class UatFindingTest extends TestCase
 
         $this->actingAs($user)->delete(route('findings.destroy', $finding))->assertRedirect();
 
-        $this->assertDatabaseMissing('uat_findings', ['id' => $finding->id]);
+        $this->assertSoftDeleted('uat_findings', ['id' => $finding->id]);
     }
 
     public function test_finding_requires_a_title_and_valid_severity(): void

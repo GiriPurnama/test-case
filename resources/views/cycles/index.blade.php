@@ -65,10 +65,53 @@
                         </div>
                     </div>
 
+                    @if ($cycle->status !== 'ditutup')
+                        <div class="alert {{ $cycle->gate['can_close'] ? 'alert-success' : 'alert-error' }} mt-3">
+                            <div>
+                                @if ($cycle->gate['can_close'])
+                                    Gate ronde terpenuhi: seluruh test case lulus dan tidak ada temuan terbuka.
+                                @else
+                                    Gate ronde belum terpenuhi: {{ implode(', ', $cycle->gate['blockers']) }}.
+                                @endif
+                            </div>
+                        </div>
+                    @else
+                        <div class="small muted mt-3">Ditutup {{ $cycle->closed_at?->format('d/m/Y H:i') ?? '—' }}@if ($cycle->gate_notes) · {{ $cycle->gate_notes }}@endif</div>
+                    @endif
+
+                    <form method="POST" action="{{ route('cycles.assign', $cycle) }}" class="mt-3">
+                        @csrf
+                        <div class="field">
+                            <label for="assign_cases_{{ $cycle->id }}">Tambahkan test case ke ronde ini</label>
+                            <select id="assign_cases_{{ $cycle->id }}" name="ids[]" class="select" multiple size="6">
+                                @foreach ($availableCases as $case)
+                                    <option value="{{ $case->id }}">{{ $case->module }} · {{ $case->test_id ?? '#'.$case->no }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="form-actions">
+                            <button type="submit" class="btn btn-secondary btn-sm" @disabled(count($availableCases) === 0)>Tambahkan</button>
+                        </div>
+                    </form>
+
                     <div class="form-actions">
                         <a href="{{ route('test-cases.index', ['cycle_id' => $cycle->id]) }}" class="btn btn-secondary btn-sm">Lihat Test Case</a>
                         <a href="{{ route('cycles.edit', $cycle) }}" class="btn btn-secondary btn-sm">Edit</a>
-                        <form method="POST" action="{{ route('cycles.destroy', $cycle) }}" data-confirm="Hapus ronde ini? Test case tidak ikut terhapus.">
+                        @if ($cycle->status !== 'ditutup')
+                            <form method="POST" action="{{ route('cycles.close', $cycle) }}" data-confirm="Tutup ronde {{ $cycle->name }}?">
+                                @csrf
+                                <input type="hidden" name="force" value="0">
+                                <button type="submit" class="btn btn-primary btn-sm">Tutup Ronde</button>
+                            </form>
+                            @if (! $cycle->gate['can_close'])
+                                <form method="POST" action="{{ route('cycles.close', $cycle) }}" data-confirm="Tutup paksa ronde meski gate belum terpenuhi?">
+                                    @csrf
+                                    <input type="hidden" name="force" value="1">
+                                    <button type="submit" class="btn btn-danger btn-sm">Tutup Paksa</button>
+                                </form>
+                            @endif
+                        @endif
+                        <form method="POST" action="{{ route('cycles.destroy', $cycle) }}" data-confirm="Hapus ronde ini? Test case tidak ikut terhapus;">
                             @csrf
                             @method('DELETE')
                             <button type="submit" class="btn btn-danger btn-sm">Hapus</button>

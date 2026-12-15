@@ -72,6 +72,15 @@
                                     @method('DELETE')
                                     <button type="submit" class="btn btn-danger btn-sm">Hapus Langkah</button>
                                 </form>
+
+                                <form method="POST" action="{{ route('step-templates.store') }}">
+                                    @csrf
+                                    <input type="hidden" name="test_project_id" value="{{ $testCase->test_project_id }}">
+                                    <input type="hidden" name="module" value="{{ $testCase->module }}">
+                                    <input type="hidden" name="action" value="{{ $step->step }}">
+                                    <input type="hidden" name="expected_result" value="{{ $step->expected }}">
+                                    <button type="submit" class="btn btn-secondary btn-sm">Simpan ke Pustaka</button>
+                                </form>
                             </div>
                         </div>
                     @empty
@@ -109,6 +118,33 @@
                             <button type="submit" class="btn btn-primary">Tambah Langkah</button>
                         </div>
                     </form>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2>Pustaka Langkah</h2>
+                </div>
+                <div class="card-body">
+                    @if ($stepTemplates->isEmpty())
+                        <div class="small muted">Belum ada langkah tersimpan di pustaka.</div>
+                    @else
+                        <form method="POST" action="{{ route('test-case-steps.from-template', $testCase) }}">
+                            @csrf
+                            <div class="field">
+                                <label for="step_template_id">Tambah dari Pustaka</label>
+                                <select id="step_template_id" name="step_template_id" class="select" required>
+                                    <option value="">Pilih langkah tersimpan…</option>
+                                    @foreach ($stepTemplates as $template)
+                                        <option value="{{ $template->id }}">{{ $template->module ? '['.$template->module.'] ' : '' }}{{ \Illuminate\Support\Str::limit($template->action, 80) }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="form-actions">
+                                <button type="submit" class="btn btn-secondary">Tambahkan</button>
+                            </div>
+                        </form>
+                    @endif
                 </div>
             </div>
 

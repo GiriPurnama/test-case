@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\TestCase;
 use App\Models\TestCaseAudit;
 use App\Models\TestCaseEvidence;
+use App\Support\StorageQuota;
 use App\Support\TestCaseAuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,16 +42,22 @@ class TestCaseEvidenceController extends Controller
         ]);
 
         $quotaMb = (int) config('uat.evidence_quota_mb', 0);
+        $incomingBytes = collect($request->file('files'))->sum(fn ($file) => $file->getSize());
 
         if ($quotaMb > 0) {
-            $incoming = collect($request->file('files'))->sum(fn ($file) => $file->getSize());
             $current = (int) $testCase->evidences()->sum('size');
 
-            if ($current + $incoming > $quotaMb * 1024 * 1024) {
+            if ($current + $incomingBytes > $quotaMb * 1024 * 1024) {
                 return back()->withErrors([
                     'files' => 'Kuota evidence test case ini '.$quotaMb.' MB terlampaui. Hapus file lama terlebih dahulu.',
                 ]);
             }
+        }
+
+        if (StorageQuota::exceedsProjectQuota($testCase->project, $incomingBytes)) {
+            return back()->withErrors([
+                'files' => 'Kuota penyimpanan proyek ('.StorageQuota::projectQuotaMb().' MB) terlampaui. Hapus berkas lama terlebih dahulu.',
+            ]);
         }
 
         $uploaded = [];
@@ -184,21 +191,32 @@ class TestCaseEvidenceController extends Controller
         ]);
 
         $owned = $testCase->evidences()->pluck('id')->all();
+        $submitted = [];
 
         foreach ($data['steps'] as $id => $values) {
             if (! in_array((int) $id, $owned, true)) {
                 continue;
             }
 
+            $order = (int) ($values['order'] ?? 0);
+
             TestCaseEvidence::whereKey($id)->update([
                 'guide_caption' => $values['caption'] ?? null,
-                'guide_order' => $values['order'] ?? 0,
+                'guide_order' => $order > 0 ? $order : null,
             ]);
+
+            if ($order > 0) {
+                $submitted[] = $order;
+            }
         }
 
-        $order = 1;
+        // Evidence yang tidak ada di daftar submissions tetap mengikuti urutan lama.
+        $next = max($submitted ?: [0]) + 1;
+
         foreach ($testCase->evidences()->get() as $evidence) {
-            $evidence->update(['guide_order' => $order++]);
+            if ($evidence->guide_order === null) {
+                $evidence->update(['guide_order' => $next++]);
+            }
         }
 
         return back()->with('status', 'Urutan dan caption langkah manual guide berhasil disimpan.');

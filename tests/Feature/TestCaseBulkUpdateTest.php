@@ -82,7 +82,7 @@ class TestCaseBulkUpdateTest extends TestCase
         ])->assertRedirect();
 
         foreach ($cases as $case) {
-            $this->assertDatabaseMissing('test_cases', ['id' => $case->id]);
+            $this->assertSoftDeleted('test_cases', ['id' => $case->id]);
         }
 
         $this->assertDatabaseHas('test_cases', ['id' => $keep->id]);
@@ -215,7 +215,7 @@ class TestCaseBulkUpdateTest extends TestCase
         ])->assertRedirect();
 
         foreach ($matching as $case) {
-            $this->assertDatabaseMissing('test_cases', ['id' => $case->id]);
+            $this->assertSoftDeleted('test_cases', ['id' => $case->id]);
         }
 
         $this->assertDatabaseHas('test_cases', ['id' => $keep->id]);

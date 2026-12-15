@@ -93,6 +93,18 @@
                             @error('reference')<div class="error-text">{{ $message }}</div>@enderror
                         </div>
 
+                        <div class="field col-3">
+                            <label for="build_version">Build Version</label>
+                            <input id="build_version" type="text" name="build_version" value="{{ old('build_version', $testCase->build_version) }}" class="input" placeholder="v1.16.1">
+                            @error('build_version')<div class="error-text">{{ $message }}</div>@enderror
+                        </div>
+
+                        <div class="field col-3">
+                            <label for="environment">Environment</label>
+                            <input id="environment" type="text" name="environment" value="{{ old('environment', $testCase->environment) }}" class="input" placeholder="QA / Staging">
+                            @error('environment')<div class="error-text">{{ $message }}</div>@enderror
+                        </div>
+
                         <div class="field col-12">
                             <label for="function_name">Fungsi / Sub-Modul</label>
                             <input id="function_name" type="text" name="function_name" value="{{ old('function_name', $testCase->function_name) }}" class="input" placeholder="Retrieval Hibrida">

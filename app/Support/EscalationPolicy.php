@@ -21,9 +21,11 @@ class EscalationPolicy
             ? (int) $finding->due_date->diffInDays($date)
             : 0;
 
-        $levels = config('uat.escalation_matrix.'.$finding->severity, [
-            ['after_days' => 0, 'notify' => ['assignee']],
-        ]);
+        $priorityMatrix = config('uat.escalation_priority_matrix', []);
+        $levels = $priorityMatrix[$finding->priority]
+            ?? config('uat.escalation_matrix.'.$finding->severity, [
+                ['after_days' => 0, 'notify' => ['assignee']],
+            ]);
 
         $roles = collect();
 

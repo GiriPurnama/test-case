@@ -31,7 +31,7 @@ class TestCaseAssignmentTest extends TestCase
         $this->assertSame('Tester Satu', $case->tester_name);
         $this->assertNotNull($case->assigned_at);
 
-        Mail::assertSent(TestCaseAssigned::class);
+        Mail::assertQueued(TestCaseAssigned::class);
     }
 
     public function test_assignment_can_be_released(): void

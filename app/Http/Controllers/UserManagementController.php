@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -59,6 +61,10 @@ class UserManagementController extends Controller
 
         $user->update($data);
 
+        if (array_key_exists('role', $data) && $data['role'] !== $user->getOriginal('role')) {
+            $this->revokeSessions($user);
+        }
+
         return redirect()->route('users.index')->with('status', "Akun {$user->name} berhasil diperbarui.");
     }
 
@@ -73,6 +79,8 @@ class UserManagementController extends Controller
             'must_change_password' => true,
         ]);
 
+        $this->revokeSessions($user);
+
         return redirect()->route('users.edit', $user)->with('status', "Password {$user->name} berhasil direset.");
     }
 
@@ -84,6 +92,23 @@ class UserManagementController extends Controller
 
         $user->update(['is_active' => ! $user->is_active]);
 
+        if (! $user->is_active) {
+            $this->revokeSessions($user);
+        }
+
         return back()->with('status', "Akun {$user->name} ".($user->is_active ? 'diaktifkan.' : 'dinonaktifkan.'));
+    }
+
+    /**
+     * Cabut sesi aktif pengguna (dan token ingat) agar perubahan role/status
+     * langsung berlaku.
+     */
+    private function revokeSessions(User $user): void
+    {
+        DB::table(config('session.table', 'sessions'))
+            ->where('user_id', $user->id)
+            ->delete();
+
+        $user->forceFill(['remember_token' => Str::random(60)])->saveQuietly();
     }
 }

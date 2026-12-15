@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\UatFinding;
 use App\Models\UatFindingAttachment;
 use App\Models\UatFindingAudit;
+use App\Support\StorageQuota;
 use App\Support\UatFindingAuditLogger;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -39,16 +41,22 @@ class UatFindingAttachmentController extends Controller
         ]);
 
         $quotaMb = (int) config('uat.attachment_quota_mb', 0);
+        $incomingBytes = collect($request->file('files'))->sum(fn ($file) => $file->getSize());
 
         if ($quotaMb > 0) {
-            $incoming = collect($request->file('files'))->sum(fn ($file) => $file->getSize());
             $current = (int) $finding->attachments()->sum('size');
 
-            if ($current + $incoming > $quotaMb * 1024 * 1024) {
+            if ($current + $incomingBytes > $quotaMb * 1024 * 1024) {
                 return back()->withErrors([
                     'files' => 'Kuota lampiran temuan ini '.$quotaMb.' MB terlampaui. Hapus lampiran lama terlebih dahulu.',
                 ]);
             }
+        }
+
+        if (StorageQuota::exceedsProjectQuota($finding->effectiveProject(), $incomingBytes)) {
+            return back()->withErrors([
+                'files' => 'Kuota penyimpanan proyek ('.StorageQuota::projectQuotaMb().' MB) terlampaui. Hapus berkas lama terlebih dahulu.',
+            ]);
         }
 
         $count = 0;
@@ -75,7 +83,7 @@ class UatFindingAttachmentController extends Controller
             ->with('status', $count.' lampiran bukti berhasil diunggah.');
     }
 
-    public function update(Request $request, UatFinding $finding, UatFindingAttachment $attachment): RedirectResponse|\Illuminate\Http\JsonResponse
+    public function update(Request $request, UatFinding $finding, UatFindingAttachment $attachment): RedirectResponse|JsonResponse
     {
         $this->authorizeFinding($request, $finding);
         $this->ensureBelongs($finding, $attachment);

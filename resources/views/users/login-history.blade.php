@@ -44,12 +44,12 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th>Waktu</th>
-                        <th>Email</th>
-                        <th>Status</th>
-                        <th>Keterangan</th>
-                        <th>IP</th>
-                        <th>User Agent</th>
+                        <th scope="col">Waktu</th>
+                        <th scope="col">Email</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Keterangan</th>
+                        <th scope="col">IP</th>
+                        <th scope="col">User Agent</th>
                     </tr>
                 </thead>
                 <tbody>

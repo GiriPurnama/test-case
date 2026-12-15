@@ -16,6 +16,30 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Token API via Query String
+    |--------------------------------------------------------------------------
+    |
+    | Default: token hanya diterima lewat header X-Api-Token. Query string
+    | dinonaktifkan karena token bocor ke access log, browser history, dan
+    | header Referer.
+    |
+    */
+
+    'api_allow_query_token' => (bool) env('UAT_API_ALLOW_QUERY_TOKEN', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Rate Limit API
+    |--------------------------------------------------------------------------
+    |
+    | Jumlah permintaan per menit per klien (endpoint /api/*).
+    |
+    */
+
+    'api_rate_limit' => (int) env('UAT_API_RATE_LIMIT', 60),
+
+    /*
+    |--------------------------------------------------------------------------
     | Webhook
     |--------------------------------------------------------------------------
     |
@@ -24,6 +48,19 @@ return [
     */
 
     'webhook_url' => env('UAT_WEBHOOK_URL', ''),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Rahasia Penandatangan Webhook
+    |--------------------------------------------------------------------------
+    |
+    | Dipakai untuk menandatangani payload webhook (HMAC-SHA256) pada header
+    | X-Uat-Signature. Kosongkan bila penerima tidak memverifikasi tanda
+    | tangan, namun event id tetap dikirim untuk deduplikasi.
+    |
+    */
+
+    'webhook_secret' => env('UAT_WEBHOOK_SECRET', ''),
 
     /*
     |--------------------------------------------------------------------------
@@ -145,6 +182,48 @@ return [
             ['after_days' => 7, 'notify' => ['admin']],
         ],
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Eskalasi Berdasarkan Prioritas
+    |--------------------------------------------------------------------------
+    |
+    | Bila prioritas temuan tersedia, matriks ini dipakai lebih dulu daripada
+    | escalation_matrix (severity). Prioritas mencerminkan urgensi bisnis.
+    |
+    */
+
+    'escalation_priority_matrix' => [
+        'blocker' => [
+            ['after_days' => 0, 'notify' => ['assignee', 'admin', 'owner']],
+            ['after_days' => 1, 'notify' => ['admin', 'owner']],
+        ],
+        'high' => [
+            ['after_days' => 0, 'notify' => ['assignee', 'admin']],
+            ['after_days' => 2, 'notify' => ['admin', 'owner']],
+        ],
+        'medium' => [
+            ['after_days' => 0, 'notify' => ['assignee']],
+            ['after_days' => 5, 'notify' => ['admin']],
+        ],
+        'low' => [
+            ['after_days' => 0, 'notify' => ['assignee']],
+            ['after_days' => 7, 'notify' => ['admin']],
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Change Management Ronde UAT
+    |--------------------------------------------------------------------------
+    |
+    | Bila aktif, test case yang tergabung dalam ronde UAT yang sudah ditutup
+    | tidak dapat diubah oleh non-admin. Perubahan mendesak tetap dapat
+    | dilakukan administrator.
+    |
+    */
+
+    'freeze_closed_cycles' => (bool) env('UAT_FREEZE_CLOSED_CYCLES', false),
 
     /*
     |--------------------------------------------------------------------------

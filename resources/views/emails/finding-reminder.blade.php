@@ -27,9 +27,9 @@
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
                 <thead>
                     <tr>
-                        <th align="left" style="font-size:11px;color:#475569;border-bottom:1px solid #cbd5e1;padding:6px 4px;">Temuan</th>
-                        <th align="left" style="font-size:11px;color:#475569;border-bottom:1px solid #cbd5e1;padding:6px 4px;">Severity</th>
-                        <th align="left" style="font-size:11px;color:#475569;border-bottom:1px solid #cbd5e1;padding:6px 4px;">Target</th>
+                        <th scope="col" align="left" style="font-size:11px;color:#475569;border-bottom:1px solid #cbd5e1;padding:6px 4px;">Temuan</th>
+                        <th scope="col" align="left" style="font-size:11px;color:#475569;border-bottom:1px solid #cbd5e1;padding:6px 4px;">Severity</th>
+                        <th scope="col" align="left" style="font-size:11px;color:#475569;border-bottom:1px solid #cbd5e1;padding:6px 4px;">Target</th>
                     </tr>
                 </thead>
                 <tbody>

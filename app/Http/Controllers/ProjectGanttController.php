@@ -29,6 +29,10 @@ class ProjectGanttController extends Controller
             'timeline' => $timeline,
             'stats' => $this->stats($phaseRows, $findings),
             'canManage' => $this->canManage($request, $project),
+            'users' => \App\Models\User::query()->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'phaseOptions' => $phases->sortBy('name')->values(),
+            'todayPercent' => $timeline->todayPercent(),
+            'zoom' => in_array($request->query('zoom'), ['normal', 'compact'], true) ? $request->query('zoom') : 'normal',
         ]);
     }
 
@@ -78,7 +82,7 @@ class ProjectGanttController extends Controller
      */
     private function data(Request $request, TestProject $project): array
     {
-        $phases = $project->phases()->get();
+        $phases = $project->phases()->with(['owner:id,name', 'dependsOn:id,name'])->get();
 
         $findings = UatFinding::query()
             ->visibleTo($request->user())
@@ -134,6 +138,12 @@ class ProjectGanttController extends Controller
                 'float' => $float,
                 'critical' => $float !== null && $float <= 0,
                 'slipped' => $phase->isSlipped(),
+                'owner' => $phase->owner?->name,
+                'depends_on' => $phase->dependsOn?->name,
+                'actual' => $phase->actual_start_date && $phase->actual_end_date
+                    ? $phase->actual_start_date->format('d/m').' - '.$phase->actual_end_date->format('d/m/Y')
+                    : null,
+                'variance' => $phase->mandayVariance(),
             ];
         });
     }

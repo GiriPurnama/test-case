@@ -25,7 +25,7 @@ class FindingReviewNotifier
      */
     public function recipients(UatFinding $finding): Collection
     {
-        $project = $finding->project ?: $finding->testCase?->project;
+        $project = $finding->effectiveProject();
 
         $recipients = User::query()
             ->where('role', User::ROLE_ADMIN)
@@ -63,7 +63,7 @@ class FindingReviewNotifier
             $recipients,
             'ready_to_test',
             'Temuan siap diuji: '.$finding->title,
-            $this->detail($finding).' · Mohon lakukan pengecekan ulang.',
+            $this->detail($finding).' Â· Mohon lakukan pengecekan ulang.',
             route('findings.show', $finding),
         );
     }
@@ -87,7 +87,7 @@ class FindingReviewNotifier
             $recipients,
             'review_reminder',
             'Pengingat verifikasi ulang: '.$finding->title,
-            $this->detail($finding).' · Menunggu verifikasi ulang.',
+            $this->detail($finding).' Â· Menunggu verifikasi ulang.',
             route('findings.show', $finding),
         );
 
@@ -114,7 +114,7 @@ class FindingReviewNotifier
             $admins,
             'review_escalation',
             'Verifikasi ulang tertunda: '.$finding->title,
-            $this->detail($finding).' · Belum diverifikasi melebihi batas eskalasi.',
+            $this->detail($finding).' Â· Belum diverifikasi melebihi batas eskalasi.',
             route('findings.show', $finding),
         );
 
@@ -163,7 +163,7 @@ class FindingReviewNotifier
     private function detail(UatFinding $finding): string
     {
         return 'Prioritas '.$finding->priorityLabel()
-            .' · PIC '.($finding->assignee?->name ?? '—')
-            .' · Target '.($finding->due_date?->format('d/m/Y') ?? '—');
+            .' Â· PIC '.($finding->assignee?->name ?? 'â€”')
+            .' Â· Target '.($finding->due_date?->format('d/m/Y') ?? 'â€”');
     }
 }

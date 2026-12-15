@@ -61,10 +61,10 @@
                 <table width="100%" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:12px;">
                     <thead>
                         <tr style="background:#f1f5f9;color:#475569;text-align:left;">
-                            <th style="border:1px solid #e2e8f0;">Test ID</th>
-                            <th style="border:1px solid #e2e8f0;">Modul</th>
-                            <th style="border:1px solid #e2e8f0;">Catatan</th>
-                            <th style="border:1px solid #e2e8f0;">Tester</th>
+                            <th scope="col" style="border:1px solid #e2e8f0;">Test ID</th>
+                            <th scope="col" style="border:1px solid #e2e8f0;">Modul</th>
+                            <th scope="col" style="border:1px solid #e2e8f0;">Catatan</th>
+                            <th scope="col" style="border:1px solid #e2e8f0;">Tester</th>
                         </tr>
                     </thead>
                     <tbody>

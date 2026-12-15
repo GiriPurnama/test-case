@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreTestCaseRequest;
+use App\Http\Requests\UpdateTestCaseRequest;
 use App\Models\Requirement;
 use App\Models\SavedFilter;
 use App\Models\Tag;
@@ -10,7 +12,9 @@ use App\Models\TestCaseAudit;
 use App\Models\TestProject;
 use App\Models\UatCycle;
 use App\Models\User;
+use App\Services\ChangeManagementNotifier;
 use App\Services\TestCaseRunRecorder;
+use App\Services\TestCaseVersionRecorder;
 use App\Services\TestCaseWebhook;
 use App\Support\TestCaseAuditLogger;
 use App\Support\TestCaseFilters;
@@ -28,6 +32,7 @@ class TestCaseController extends Controller
         $filters = TestCaseFilters::fromRequest($request);
 
         $testCases = TestCase::query()
+            ->visibleTo($request->user())
             ->with('project')
             ->with('tags')
             ->filter($filters)
@@ -38,11 +43,12 @@ class TestCaseController extends Controller
         return view('test-cases.index', [
             'testCases' => $testCases,
             'filters' => $filters,
-            'projects' => TestProject::orderBy('name')->get(),
-            'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
+            'modules' => TestCase::query()->visibleTo($request->user())->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
             'testers' => User::query()->where('is_active', true)->orderBy('name')->get(),
             'tags' => Tag::query()->orderBy('name')->get(),
             'cycles' => UatCycle::query()->orderByDesc('id')->get(),
+            'requirements' => Requirement::query()->orderBy('code')->get(),
             'savedFilters' => SavedFilter::query()
                 ->with('user:id,name')
                 ->where(function ($query) use ($request) {
@@ -67,9 +73,9 @@ class TestCaseController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(StoreTestCaseRequest $request): RedirectResponse
     {
-        $data = $this->validated($request);
+        $data = $request->validated();
         $data['created_by'] = $request->user()->id;
         $data['updated_by'] = $request->user()->id;
 
@@ -105,6 +111,8 @@ class TestCaseController extends Controller
 
     public function show(TestCase $testCase): View
     {
+        $this->authorize('view', $testCase);
+
         $testCase->load([
             'project',
             'creator',
@@ -128,9 +136,11 @@ class TestCaseController extends Controller
 
     public function edit(TestCase $testCase): View
     {
+        $this->authorize('update', $testCase);
+
         return view('test-cases.form', [
             'testCase' => $testCase,
-            'projects' => TestProject::orderBy('name')->get(),
+            'projects' => TestProject::query()->visibleTo(request()->user())->orderBy('name')->get(),
         ]);
     }
 
@@ -139,20 +149,28 @@ class TestCaseController extends Controller
      */
     public function printable(TestCase $testCase): View
     {
+        $this->authorize('view', $testCase);
+
         $testCase->load(['project', 'steps', 'requirements', 'tags']);
 
         return view('test-cases.print', ['testCase' => $testCase]);
     }
 
-    public function update(Request $request, TestCase $testCase): RedirectResponse
+    public function update(UpdateTestCaseRequest $request, TestCase $testCase): RedirectResponse
     {
-        $data = $this->validated($request);
+        $this->authorize('update', $testCase);
+
+        if (config('uat.freeze_closed_cycles') && $testCase->hasClosedCycle() && ! $request->user()->isAdmin()) {
+            return back()->withErrors(['change' => 'Test case berada pada ronde UAT yang sudah ditutup. Perubahan hanya dapat dilakukan administrator.']);
+        }
+
+        $data = $request->validated();
         $changes = TestCaseAuditLogger::diff($testCase, $data);
         $data['updated_by'] = $request->user()->id;
 
         app(TestCaseRunRecorder::class)->recordIfChanged(
             $testCase,
-            array_intersect_key($data, array_flip(['result', 'test_date', 'actual_result', 'tester_name'])),
+            array_intersect_key($data, array_flip(['result', 'test_date', 'actual_result', 'tester_name', 'build_version', 'environment'])),
             $request->user()
         );
 
@@ -162,7 +180,13 @@ class TestCaseController extends Controller
             TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, $changes);
         }
 
+        app(TestCaseVersionRecorder::class)->recordIfChanged($testCase->fresh(), $request->user());
+
         app(TestCaseWebhook::class)->notify($testCase->fresh(), 'test_case.updated');
+
+        if ($changes !== []) {
+            app(ChangeManagementNotifier::class)->notifyTestCaseChange($testCase->fresh(), array_keys($changes));
+        }
 
         return redirect()->route('test-cases.show', $testCase)
             ->with('status', 'Test case berhasil diperbarui.');
@@ -207,44 +231,23 @@ class TestCaseController extends Controller
 
     public function destroy(TestCase $testCase): RedirectResponse
     {
+        $this->authorize('delete', $testCase);
+
         foreach ($testCase->evidences as $evidence) {
             Storage::disk('local')->delete($evidence->path);
         }
 
+        TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_DELETED, [
+            'Test Case' => ['old' => $testCase->test_id, 'new' => '—'],
+        ]);
+
         $testCase->delete();
 
         return redirect()->route('test-cases.index')
-            ->with('status', 'Test case berhasil dihapus.');
+            ->with('status', 'Test case berhasil dihapus (arsip, dapat dipulihkan admin).');
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function validated(Request $request): array
-    {
-        $data = $request->validate([
-            'test_project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
-            'no' => ['nullable', 'integer', 'min:1'],
-            'module' => ['required', 'string', 'max:150'],
-            'feature_code' => ['nullable', 'string', 'max:50'],
-            'function_name' => ['nullable', 'string', 'max:200'],
-            'test_id' => ['required', 'string', 'max:50'],
-            'reference' => ['nullable', 'string', 'max:100'],
-            'type' => ['required', Rule::in(TestCase::TYPES)],
-            'script_test' => ['required', 'string'],
-            'procedure_test' => ['nullable', 'string'],
-            'expected_result' => ['nullable', 'string'],
-            'result' => ['required', Rule::in(TestCase::RESULTS)],
-            'actual_result' => ['nullable', 'string'],
-            'tester_name' => ['nullable', 'string', 'max:100'],
-            'test_date' => ['nullable', 'date'],
-            'evidence' => ['nullable', 'string'],
-        ]);
-
-        if (empty($data['test_date']) && $data['result'] !== TestCase::RESULT_NOT_RUN) {
-            $data['test_date'] = Carbon::today()->toDateString();
-        }
-
-        return $data;
-    }
 }
