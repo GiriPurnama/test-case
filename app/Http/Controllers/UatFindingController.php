@@ -323,6 +323,16 @@ class UatFindingController extends Controller
             return back()->withErrors(['rejection_reason' => 'Alasan penolakan wajib diisi saat temuan dikembalikan ke developer.']);
         }
 
+        if (in_array($data['status'], UatFinding::CLOSED_STATUSES, true) && $finding->status !== 'siap_uji') {
+            $message = 'Temuan hanya dapat ditutup setelah status Siap Diuji dan uji ulang lulus.';
+
+            if ($request->expectsJson()) {
+                return response()->json(['message' => $message], 422);
+            }
+
+            return back()->withErrors(['status' => $message]);
+        }
+
         $finding = $states->changeStatus($finding, $data['status'], $request->user(), [
             'rejection_reason' => $data['rejection_reason'] ?? null,
             'retest_date' => $data['retest_date'] ?? null,
@@ -443,6 +453,10 @@ class UatFindingController extends Controller
 
         FindingWorkflow::assertCanTransition($request->user(), $finding, $data['status']);
 
+        if (in_array($data['status'], UatFinding::CLOSED_STATUSES, true) && $finding->status !== 'siap_uji' && $finding->status !== $data['status']) {
+            return back()->withInput()->withErrors(['status' => 'Temuan hanya dapat ditutup setelah status Siap Diuji dan uji ulang lulus.']);
+        }
+
         $data['updated_by'] = $request->user()->id;
 
         $changes = UatFindingAuditLogger::diff($finding, $data);
@@ -495,6 +509,7 @@ class UatFindingController extends Controller
             'result' => ['required', Rule::in(TestCase::RESULTS)],
             'test_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'retest_build' => ['nullable', 'string', 'max:100'],
         ]);
 
         $testCase = $finding->testCase;
@@ -525,6 +540,8 @@ class UatFindingController extends Controller
                 'status' => 'selesai',
                 'closed_at' => $finding->closed_at ?? now(),
                 'ready_at' => null,
+                'retest_build' => $data['retest_build'] ?? $finding->retest_build,
+                'retest_outcome' => 'lulus',
                 'updated_by' => $request->user()->id,
             ]);
 
@@ -537,6 +554,8 @@ class UatFindingController extends Controller
             $finding->update([
                 'status' => 'proses',
                 'ready_at' => null,
+                'retest_build' => $data['retest_build'] ?? $finding->retest_build,
+                'retest_outcome' => 'gagal',
                 'updated_by' => $request->user()->id,
             ]);
 

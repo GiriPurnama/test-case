@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AutomationStepTemplate;
 use App\Models\TestCase;
 use App\Models\TestCaseAutomationBatch;
 use App\Models\TestCaseAutomationRun;
+use App\Models\TestCaseAutomationSchedule;
 use App\Models\TestCaseRecording;
+use App\Models\TestCaseRecordingVersion;
 use App\Services\TestCaseAutomationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -20,11 +23,26 @@ class TestCaseAutomationController extends Controller
     public function show(TestCase $testCase): View
     {
         $testCase->load('project');
+        $recording = $testCase->recording;
+        $runs = $testCase->automationRuns()->with('creator')->orderByDesc('id')->limit(20)->get();
+
+        $checkResults = [];
+        $latestRun = $runs->first();
+        if ($latestRun && is_array($latestRun->log)) {
+            foreach ($latestRun->log as $entry) {
+                if (is_array($entry) && ! empty($entry['check_id'])) {
+                    $checkResults[(string) $entry['check_id']] = $entry;
+                }
+            }
+        }
 
         return view('test-cases.automation', [
             'testCase' => $testCase,
-            'recording' => $testCase->recording,
-            'runs' => $testCase->automationRuns()->with('creator')->limit(20)->get(),
+            'recording' => $recording,
+            'runs' => $runs,
+            'versions' => $recording ? $recording->versions()->with('creator')->limit(30)->get() : collect(),
+            'templates' => AutomationStepTemplate::query()->orderByDesc('id')->limit(30)->get(),
+            'checkResults' => $checkResults,
         ]);
     }
 
@@ -122,7 +140,7 @@ class TestCaseAutomationController extends Controller
         ]);
 
         try {
-            $this->automation->updateAssertions($testCase, $data);
+            $this->automation->updateAssertions($testCase, $data, $request->user());
         } catch (RuntimeException $e) {
             return redirect()
                 ->route('test-cases.automation.show', $testCase)
@@ -132,6 +150,114 @@ class TestCaseAutomationController extends Controller
         return redirect()
             ->route('test-cases.automation.show', $testCase)
             ->with('status', 'Pengecekan hasil disimpan.');
+    }
+
+    public function updateChecks(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $data = $request->validate([
+            'checks' => ['nullable', 'array'],
+            'checks.*.id' => ['nullable', 'string', 'max:40'],
+            'checks.*.type' => ['nullable', 'string', 'in:text,url,selector,value'],
+            'checks.*.selector' => ['nullable', 'string', 'max:1000'],
+            'checks.*.expected' => ['nullable', 'string', 'max:500'],
+            'checks.*._delete' => ['nullable'],
+        ]);
+
+        try {
+            $this->automation->updateChecks($testCase, $data['checks'] ?? [], $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Daftar pengecekan disimpan.');
+    }
+
+    public function updateTestData(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $data = $request->validate([
+            'test_data' => ['nullable', 'string', 'max:20000'],
+        ]);
+
+        try {
+            $this->automation->updateTestData($testCase, (string) ($data['test_data'] ?? ''), $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Data uji disimpan.');
+    }
+
+    public function restoreVersion(Request $request, TestCase $testCase, TestCaseRecordingVersion $version): RedirectResponse
+    {
+        try {
+            $this->automation->restoreVersion($testCase, $version, $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Rekaman dikembalikan ke versi sebelumnya.');
+    }
+
+    public function storeTemplate(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+        ], [
+            'name.required' => 'Nama template wajib diisi.',
+        ]);
+
+        try {
+            $this->automation->saveTemplate($testCase, $data['name'], $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Template langkah disimpan.');
+    }
+
+    public function applyTemplate(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $data = $request->validate([
+            'template_id' => ['required', 'integer', 'exists:automation_step_templates,id'],
+        ], [
+            'template_id.required' => 'Pilih template terlebih dahulu.',
+        ]);
+
+        try {
+            $template = AutomationStepTemplate::query()->findOrFail($data['template_id']);
+            $this->automation->applyTemplate($testCase, $template, $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Template langkah diterapkan.');
+    }
+
+    public function destroyTemplate(AutomationStepTemplate $template): RedirectResponse
+    {
+        $template->delete();
+
+        return back()->with('status', 'Template langkah dihapus.');
     }
 
     public function storeStep(Request $request, TestCase $testCase): RedirectResponse
@@ -145,7 +271,7 @@ class TestCaseAutomationController extends Controller
         ]);
 
         try {
-            $this->automation->addWaitStep($testCase, (int) $data['duration']);
+            $this->automation->addWaitStep($testCase, (int) $data['duration'], $request->user());
         } catch (RuntimeException $e) {
             return redirect()
                 ->route('test-cases.automation.show', $testCase)
@@ -167,7 +293,7 @@ class TestCaseAutomationController extends Controller
         ]);
 
         try {
-            $this->automation->updateStep($testCase, $index, $data);
+            $this->automation->updateStep($testCase, $index, $data, $request->user());
         } catch (RuntimeException $e) {
             return redirect()
                 ->route('test-cases.automation.show', $testCase)
@@ -186,7 +312,7 @@ class TestCaseAutomationController extends Controller
         ]);
 
         try {
-            $this->automation->moveStep($testCase, $index, $data['direction']);
+            $this->automation->moveStep($testCase, $index, $data['direction'], $request->user());
         } catch (RuntimeException $e) {
             return redirect()
                 ->route('test-cases.automation.show', $testCase)
@@ -218,10 +344,10 @@ class TestCaseAutomationController extends Controller
         return response()->json($result);
     }
 
-    public function destroyStep(TestCase $testCase, int $index): RedirectResponse
+    public function destroyStep(Request $request, TestCase $testCase, int $index): RedirectResponse
     {
         try {
-            $this->automation->deleteStep($testCase, $index);
+            $this->automation->deleteStep($testCase, $index, $request->user());
         } catch (RuntimeException $e) {
             return redirect()
                 ->route('test-cases.automation.show', $testCase)
@@ -283,12 +409,54 @@ class TestCaseAutomationController extends Controller
             ->orderByDesc('id')
             ->first();
 
+        $schedules = \App\Models\TestCaseAutomationSchedule::query()
+            ->with('creator')
+            ->orderByDesc('id')
+            ->limit(10)
+            ->get();
+
         return view('test-cases.automation-batch', [
             'recordings' => $recordings,
             'batches' => $batches,
             'latest' => $latest,
             'activeBatch' => $batches->firstWhere('status', TestCaseAutomationBatch::STATUS_RUNNING),
+            'schedules' => $schedules,
         ]);
+    }
+
+    public function storeSchedule(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'interval_minutes' => ['required', 'integer', 'min:5', 'max:10080'],
+        ], [
+            'interval_minutes.required' => 'Interval wajib diisi.',
+            'interval_minutes.min' => 'Interval minimal 5 menit.',
+            'interval_minutes.max' => 'Interval maksimal 10080 menit (7 hari).',
+        ]);
+
+        $this->automation->createSchedule((int) $data['interval_minutes'], $request->user());
+
+        return redirect()
+            ->route('automation.batch.index')
+            ->with('status', 'Jadwal uji massal otomatis ditambahkan.');
+    }
+
+    public function toggleSchedule(TestCaseAutomationSchedule $schedule): RedirectResponse
+    {
+        $updated = $this->automation->toggleSchedule($schedule);
+
+        return redirect()
+            ->route('automation.batch.index')
+            ->with('status', $updated->enabled ? 'Jadwal diaktifkan.' : 'Jadwal dinonaktifkan.');
+    }
+
+    public function destroySchedule(TestCaseAutomationSchedule $schedule): RedirectResponse
+    {
+        $schedule->delete();
+
+        return redirect()
+            ->route('automation.batch.index')
+            ->with('status', 'Jadwal dihapus.');
     }
 
     public function batchRun(Request $request): RedirectResponse

@@ -30,6 +30,11 @@ class FindingStateService
     public function changeStatus(UatFinding $finding, string $status, User $actor, array $extra = []): UatFinding
     {
         $previous = $finding->status;
+
+        if (in_array($status, UatFinding::CLOSED_STATUSES, true) && $previous !== 'siap_uji' && ! in_array($previous, UatFinding::CLOSED_STATUSES, true)) {
+            throw new \DomainException('Temuan hanya dapat ditutup setelah status Siap Diuji dan uji ulang lulus.');
+        }
+
         $updates = ['status' => $status, 'updated_by' => $actor->id];
 
         if (in_array($status, UatFinding::CLOSED_STATUSES, true)) {

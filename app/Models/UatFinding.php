@@ -105,6 +105,8 @@ class UatFinding extends Model
         'rejection_reason',
         'retest_scheduled_at',
         'retest_date',
+        'retest_build',
+        'retest_outcome',
         'uat_cycle_id',
         'requirement_id',
         'closed_at',

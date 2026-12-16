@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsurePasswordIsChanged;
 use App\Http\Middleware\EnsureUserIsAdmin;
+use App\Http\Middleware\EnsureNotStakeholder;
 use App\Http\Middleware\EnsureUserIsNotDeveloper;
 use App\Http\Middleware\EnsureValidApiToken;
 use Illuminate\Foundation\Application;
@@ -19,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'admin' => EnsureUserIsAdmin::class,
             'not.developer' => EnsureUserIsNotDeveloper::class,
+            'not.stakeholder' => EnsureNotStakeholder::class,
             'password.changed' => EnsurePasswordIsChanged::class,
             'uat.api' => EnsureValidApiToken::class,
         ]);

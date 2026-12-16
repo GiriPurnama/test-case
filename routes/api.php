@@ -17,6 +17,13 @@ Route::middleware(['uat.api', 'throttle:uat-api'])->group(function () {
     Route::post('/test-cases', [TestCaseApiController::class, 'store'])->name('api.test-cases.store');
     Route::get('/test-cases/{test_case}', [TestCaseApiController::class, 'show'])->name('api.test-cases.show');
     Route::patch('/test-cases/{test_case}', [TestCaseApiController::class, 'update'])->name('api.test-cases.update');
+
+    // Pemicu uji otomatis massal dari CI (butuh header X-Api-Token).
+    Route::post('/automation/ci-run', [TestCaseAutomationApiController::class, 'ciRun'])->name('api.automation.ci-run');
+
+    // Webhook dua arah dari issue tracker eksternal.
+    Route::post('/integrations/tracker/webhook', [\App\Http\Controllers\Api\TrackerWebhookController::class, 'handle'])
+        ->name('api.integrations.tracker.webhook');
 });
 
 // Endpoint internal untuk skrip perekam/penjalan Playwright (token per rekaman).

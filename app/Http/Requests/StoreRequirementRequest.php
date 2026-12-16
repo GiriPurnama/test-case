@@ -31,6 +31,7 @@ class StoreRequirementRequest extends FormRequest
             'code' => ['required', 'string', 'max:50'],
             'title' => ['required', 'string', 'max:200'],
             'description' => ['nullable', 'string', 'max:5000'],
+            'acceptance_criteria' => ['nullable', 'string', 'max:5000'],
             'source' => ['nullable', 'string', 'max:100'],
         ];
     }

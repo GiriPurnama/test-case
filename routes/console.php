@@ -48,6 +48,31 @@ Schedule::command('uat:weekly-report', ['--send'])
     ->timezone(config('app.timezone'))
     ->withoutOverlapping();
 
+Schedule::command('uat:quality-report', ['--send'])
+    ->weeklyOn(1, '07:00')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();
+
+Schedule::command('uat:verify-backup')
+    ->weeklyOn(0, '03:30')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();
+
+Schedule::command('uat:prune-orphan-evidence')
+    ->monthlyOn(1, '04:00')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();
+
+Schedule::command('uat:retry-webhooks')
+    ->everyThirtyMinutes()
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();
+
+Schedule::command('automation:run-schedules')
+    ->everyMinute()
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();
+
 Schedule::command('uat:notify-failed-jobs')
     ->dailyAt('07:00')
     ->timezone(config('app.timezone'))

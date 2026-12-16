@@ -99,11 +99,54 @@ async function checkAssertions(config, page, log) {
         }
         log.push({ step: 'assert', action: 'expect_value', selector, expected: wanted, status: 'ok' });
     }
+
+    const checks = Array.isArray(config.checks) ? config.checks : [];
+    let checkNumber = 0;
+    for (const check of checks) {
+        checkNumber++;
+        const type = String(check.type || 'text');
+        const expected = check.expected !== null && check.expected !== undefined ? String(check.expected) : '';
+        const selector = check.selector ? String(check.selector) : '';
+        const checkId = check.id ? String(check.id) : null;
+        try {
+            if (type === 'text') {
+                await page.getByText(expected, { exact: false }).first().waitFor({ state: 'visible', timeout: 10000 });
+            } else if (type === 'url') {
+                if (!page.url().includes(expected)) {
+                    throw new Error(`URL saat ini ${page.url()} tidak memuat "${expected}"`);
+                }
+            } else if (type === 'selector') {
+                if (!selector) throw new Error('Selector kosong.');
+                await page.locator(selector).first().waitFor({ state: 'visible', timeout: 10000 });
+            } else if (type === 'value') {
+                if (!selector) throw new Error('Selector kosong.');
+                const actual = await page.locator(selector).first().inputValue({ timeout: 10000 });
+                if (actual.trim() !== expected.trim()) {
+                    throw new Error(`Nilai "${selector}" adalah "${actual}", diharapkan "${expected}"`);
+                }
+            } else {
+                throw new Error(`Tipe pengecekan tidak dikenal: ${type}`);
+            }
+            log.push({ step: 'assert', action: `check_${type}`, check_id: checkId, expected, status: 'ok' });
+        } catch (error) {
+            log.push({
+                step: 'assert',
+                action: `check_${type}`,
+                check_id: checkId,
+                expected,
+                status: 'failed',
+                message: shortError(error),
+            });
+            throw new Error(`Pengecekan ${checkNumber} (${type}) gagal: ${shortError(error)}`);
+        }
+    }
 }
 
-export async function runPlayback(config) {
+export async function runPlayback(config, options = {}) {
     const steps = Array.isArray(config.steps) ? config.steps : [];
     const startedAt = Date.now();
+    const timeoutMs = Math.max(5000, Number(options.timeoutMs || process.env.AUTOMATION_TEST_TIMEOUT) || 120000);
+    const deadline = startedAt + timeoutMs;
     const log = [];
     let status = 'passed';
     let message = 'Semua langkah berhasil dijalankan.';
@@ -128,6 +171,9 @@ export async function runPlayback(config) {
         let index = 0;
         for (const step of steps) {
             index++;
+            if (Date.now() > deadline) {
+                throw new Error(`Melebihi batas waktu uji (${Math.round(timeoutMs / 1000)} detik).`);
+            }
             const locator = step.selector ? page.locator(step.selector).first() : null;
             try {
                 if (step.action !== 'wait') {
@@ -213,7 +259,7 @@ export async function runPlayback(config) {
     };
 }
 
-export async function executeRecording(api, token) {
+export async function executeRecording(api, token, options = {}) {
     const startedAt = Date.now();
     let config;
 
@@ -231,7 +277,7 @@ export async function executeRecording(api, token) {
         return payload;
     }
 
-    const payload = await runPlayback(config);
+    const payload = await runPlayback(config, options);
     await sendRecordingResult(api, token, payload, payload.screenshot);
 
     return payload;

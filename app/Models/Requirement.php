@@ -15,6 +15,7 @@ class Requirement extends Model
         'code',
         'title',
         'description',
+        'acceptance_criteria',
         'source',
         'version',
         'created_by',
@@ -24,6 +25,7 @@ class Requirement extends Model
     {
         return [
             'version' => 'integer',
+            'acceptance_criteria' => 'array',
         ];
     }
 

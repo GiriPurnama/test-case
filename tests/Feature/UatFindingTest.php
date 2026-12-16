@@ -49,7 +49,8 @@ class UatFindingTest extends TestCase
     public function test_finding_can_be_updated_and_closed(): void
     {
         $user = User::factory()->create();
-        $finding = UatFinding::create(['title' => 'Temuan', 'severity' => 'sedang', 'status' => 'terbuka']);
+        // Temuan hanya dapat ditutup setelah melewati status Siap Diuji (uji ulang).
+        $finding = UatFinding::create(['title' => 'Temuan', 'severity' => 'sedang', 'status' => 'siap_uji']);
 
         $this->actingAs($user)->put(route('findings.update', $finding), [
             'title' => 'Temuan diperbarui',

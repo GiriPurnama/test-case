@@ -58,6 +58,7 @@ class RequirementController extends Controller
     public function store(StoreRequirementRequest $request): RedirectResponse
     {
         $data = $request->validated();
+        $data['acceptance_criteria'] = $this->parseCriteria($data['acceptance_criteria'] ?? null);
         $data['created_by'] = $request->user()->id;
 
         Requirement::create($data);
@@ -69,6 +70,7 @@ class RequirementController extends Controller
     public function update(UpdateRequirementRequest $request, Requirement $requirement): RedirectResponse
     {
         $data = $request->validated();
+        $data['acceptance_criteria'] = $this->parseCriteria($data['acceptance_criteria'] ?? null);
         $data['version'] = (int) $requirement->version + 1;
 
         $requirement->update($data);
@@ -96,6 +98,20 @@ class RequirementController extends Controller
     /**
      * Requirement Traceability Matrix: requirement → test case → temuan.
      */
+    /**
+     * Ubah teks kriteria (satu baris satu kriteria) menjadi daftar.
+     *
+     * @return array<int, string>
+     */
+    private function parseCriteria(?string $raw): array
+    {
+        if ($raw === null || trim($raw) === '') {
+            return [];
+        }
+
+        return array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $raw) ?: []), fn ($line) => $line !== ''));
+    }
+
     public function traceability(Request $request): View
     {
         $projectId = $request->filled('project_id') ? (int) $request->query('project_id') : null;

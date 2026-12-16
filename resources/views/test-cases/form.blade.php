@@ -70,6 +70,23 @@
                         </div>
 
                         <div class="field col-2">
+                            <label for="risk_level">Level Risiko</label>
+                            <select id="risk_level" name="risk_level" class="select">
+                                @foreach (\App\Models\TestCase::RISK_LEVELS as $value => $label)
+                                    <option value="{{ $value }}" @selected(old('risk_level', $testCase->risk_level ?: 'medium') === $value)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="field col-2">
+                            <label for="regression_flag">Regresi</label>
+                            <label class="small" style="display:flex;align-items:center;gap:6px;height:38px">
+                                <input type="checkbox" id="regression_flag" name="regression_flag" value="1" @checked(old('regression_flag', $testCase->regression_flag))>
+                                Termasuk paket regresi
+                            </label>
+                        </div>
+
+                        <div class="field col-2">
                             <label for="feature_code">Kode Fitur</label>
                             <input id="feature_code" type="text" name="feature_code" value="{{ old('feature_code', $testCase->feature_code) }}" class="input" placeholder="F-07">
                             @error('feature_code')<div class="error-text">{{ $message }}</div>@enderror

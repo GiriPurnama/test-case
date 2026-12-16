@@ -51,9 +51,29 @@
                         @error('end_date')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
 
+                    <div class="field col-6">
+                        <label for="build_version">Build / Versi yang Diuji</label>
+                        <input id="build_version" type="text" name="build_version" value="{{ old('build_version', $cycle->build_version) }}" class="input" maxlength="100" placeholder="mis. v1.4.0">
+                    </div>
+
+                    <div class="field col-6">
+                        <label for="environment">Environment</label>
+                        <input id="environment" type="text" name="environment" value="{{ old('environment', $cycle->environment) }}" class="input" maxlength="100" placeholder="mis. Staging">
+                    </div>
+
                     <div class="field col-12">
                         <label for="description">Deskripsi</label>
                         <textarea id="description" name="description" rows="3" class="textarea">{{ old('description', $cycle->description) }}</textarea>
+                    </div>
+
+                    <div class="field col-6">
+                        <label for="scope">Ruang Lingkup (Scope)</label>
+                        <textarea id="scope" name="scope" rows="3" class="textarea" placeholder="Fitur dan alur yang diuji pada rilis ini">{{ old('scope', $cycle->scope) }}</textarea>
+                    </div>
+
+                    <div class="field col-6">
+                        <label for="exit_criteria">Kriteria Kelulusan (Exit Criteria)</label>
+                        <textarea id="exit_criteria" name="exit_criteria" rows="3" class="textarea" placeholder="mis. 0 defect kritis terbuka, coverage requirement 90%">{{ old('exit_criteria', $cycle->exit_criteria) }}</textarea>
                     </div>
                 </div>
             </div>

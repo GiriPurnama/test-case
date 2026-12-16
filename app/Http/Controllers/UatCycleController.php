@@ -6,8 +6,10 @@ use App\Http\Requests\StoreUatCycleRequest;
 use App\Http\Requests\UpdateUatCycleRequest;
 use App\Models\TestCase;
 use App\Models\UatCycle;
+use App\Models\UatFinding;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class UatCycleController extends Controller
@@ -92,6 +94,10 @@ class UatCycleController extends Controller
 
     public function update(UpdateUatCycleRequest $request, UatCycle $cycle): RedirectResponse
     {
+        if ($cycle->locked) {
+            return back()->withInput()->withErrors(['cycle' => 'Ronde sudah disetujui (sign-off) dan dikunci. Admin dapat membuka kunci terlebih dahulu.']);
+        }
+
         $cycle->update($request->validated());
 
         return redirect()->route('cycles.index')
@@ -109,6 +115,70 @@ class UatCycleController extends Controller
     /**
      * Tutup ronde dengan gate: temuan terbuka & test case yang belum lulus harus nol.
      */
+    /**
+     * Setujui atau tolak hasil UAT (sign-off) dan kunci snapshot bukti.
+     */
+    public function signoff(Request $request, UatCycle $cycle): RedirectResponse
+    {
+        $data = $request->validate([
+            'decision' => ['required', Rule::in(['accepted', 'rejected'])],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        if ($cycle->locked) {
+            return back()->withErrors(['decision' => 'Ronde sudah dikunci dengan keputusan sign-off.']);
+        }
+
+        $gate = $cycle->gateStatus();
+
+        if ($data['decision'] === 'accepted' && ! $gate['can_close']) {
+            return back()->withErrors(['decision' => 'Belum bisa disetujui: '.implode(', ', $gate['blockers']).'.']);
+        }
+
+        $cases = $cycle->testCases()->get(['test_cases.id', 'test_cases.test_id', 'test_cases.result']);
+        $snapshot = [
+            'cycle' => $cycle->name,
+            'build_version' => $cycle->build_version,
+            'environment' => $cycle->environment,
+            'gate' => $gate,
+            'decision' => $data['decision'],
+            'notes' => $data['notes'] ?? null,
+            'decided_by' => $request->user()->name,
+            'decided_at' => now()->toDateTimeString(),
+            'test_cases' => $cases->map(fn ($c) => [
+                'id' => $c->id,
+                'test_id' => $c->test_id,
+                'result' => $c->result,
+            ])->values()->all(),
+            'findings_open' => $cycle->findings()->whereIn('status', UatFinding::OPEN_STATUSES)->count(),
+        ];
+
+        $accepted = $data['decision'] === 'accepted';
+
+        $cycle->update([
+            'signoff_decision' => $data['decision'],
+            'signoff_notes' => $data['notes'] ?? null,
+            'signoff_snapshot' => $snapshot,
+            'signed_off_by' => $request->user()->id,
+            'signed_off_at' => now(),
+            'locked' => $accepted,
+            'status' => $accepted ? 'ditutup' : $cycle->status,
+            'closed_at' => $accepted ? now() : $cycle->closed_at,
+        ]);
+
+        return back()->with('status', $accepted ? 'Hasil UAT disetujui dan dikunci.' : 'Hasil UAT ditolak. Catatan tersimpan.');
+    }
+
+    /**
+     * Buka kunci ronde yang sudah disetujui (khusus admin).
+     */
+    public function unlock(UatCycle $cycle): RedirectResponse
+    {
+        $cycle->update(['locked' => false]);
+
+        return back()->with('status', 'Kunci ronde dibuka. Snapshot sign-off sebelumnya tetap tersimpan.');
+    }
+
     public function close(Request $request, UatCycle $cycle): RedirectResponse
     {
         $gate = $cycle->gateStatus();

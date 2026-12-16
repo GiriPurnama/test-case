@@ -60,6 +60,24 @@ class TestCaseController extends Controller
         ]);
     }
 
+    public function deleted(Request $request): View
+    {
+        $cases = TestCase::onlyTrashed()
+            ->with('project')
+            ->orderByDesc('deleted_at')
+            ->paginate(20);
+
+        return view('test-cases.deleted', ['cases' => $cases]);
+    }
+
+    public function restore(int $id): RedirectResponse
+    {
+        $case = TestCase::onlyTrashed()->findOrFail($id);
+        $case->restore();
+
+        return back()->with('status', 'Test case '.($case->test_id ?: '#'.$case->id).' dikembalikan.');
+    }
+
     public function create(): View
     {
         return view('test-cases.form', [
@@ -76,6 +94,8 @@ class TestCaseController extends Controller
     public function store(StoreTestCaseRequest $request): RedirectResponse
     {
         $data = $request->validated();
+        $data['regression_flag'] = $request->boolean('regression_flag');
+        $data['risk_level'] = $data['risk_level'] ?? 'medium';
         $data['created_by'] = $request->user()->id;
         $data['updated_by'] = $request->user()->id;
 
@@ -165,6 +185,8 @@ class TestCaseController extends Controller
         }
 
         $data = $request->validated();
+        $data['regression_flag'] = $request->boolean('regression_flag');
+        $data['risk_level'] = $data['risk_level'] ?? $testCase->risk_level ?? 'medium';
         $changes = TestCaseAuditLogger::diff($testCase, $data);
         $data['updated_by'] = $request->user()->id;
 

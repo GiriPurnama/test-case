@@ -41,6 +41,8 @@
                     <tr>
                         <th scope="col" style="width:140px">Kode</th>
                         <th scope="col">Requirement</th>
+                        <th scope="col">Kriteria Penerimaan</th>
+                        <th scope="col">Cakupan</th>
                         <th scope="col">Test Case</th>
                         <th scope="col">Temuan</th>
                     </tr>
@@ -58,6 +60,32 @@
                                 <div class="cell-title">{{ $requirement->title }}</div>
                                 @if ($requirement->project)
                                     <div class="cell-sub">{{ $requirement->project->name }}</div>
+                                @endif
+                            </td>
+                            <td class="small">
+                                @php($criteria = $requirement->acceptance_criteria ?? [])
+                                @if (! empty($criteria))
+                                    <ol style="margin:0;padding-left:18px">
+                                        @foreach ($criteria as $criterion)
+                                            <li>{{ $criterion }}</li>
+                                        @endforeach
+                                    </ol>
+                                @else
+                                    <span class="muted">—</span>
+                                @endif
+                            </td>
+                            <td>
+                                @php($cases = $requirement->testCases)
+                                @php($executed = $cases->filter(fn ($c) => $c->result !== \App\Models\TestCase::RESULT_NOT_RUN))
+                                @php($allPassed = $cases->isNotEmpty() && $cases->every(fn ($c) => $c->result === \App\Models\TestCase::RESULT_PASSED))
+                                @if ($cases->isEmpty())
+                                    <span class="badge badge-failed">Belum tertaut</span>
+                                @elseif ($allPassed)
+                                    <span class="badge badge-passed">Lulus ({{ $cases->count() }} case)</span>
+                                @elseif ($executed->isNotEmpty())
+                                    <span class="badge badge-blocked">Sudah diuji ({{ $executed->count() }}/{{ $cases->count() }})</span>
+                                @else
+                                    <span class="badge badge-neutral">Tertaut, belum diuji</span>
                                 @endif
                             </td>
                             <td>
@@ -81,7 +109,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="4">
+                            <td colspan="6">
                                 <div class="empty">Belum ada requirement.</div>
                             </td>
                         </tr>

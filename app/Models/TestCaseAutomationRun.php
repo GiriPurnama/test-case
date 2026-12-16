@@ -14,6 +14,8 @@ class TestCaseAutomationRun extends Model
     public const STATUS_FAILED = 'failed';
 
     protected $fillable = [
+        'build_version',
+        'environment',
         'test_case_id',
         'batch_id',
         'status',

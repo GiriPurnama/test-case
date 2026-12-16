@@ -2,12 +2,15 @@
 
 namespace App\Services;
 
+use App\Models\AppNotification;
+use App\Models\AutomationStepTemplate;
 use App\Models\TestCase;
 use App\Models\TestCaseAudit;
 use App\Models\TestCaseAutomationBatch;
 use App\Models\TestCaseAutomationRun;
 use App\Models\TestCaseEvidence;
 use App\Models\TestCaseRecording;
+use App\Models\TestCaseRecordingVersion;
 use App\Models\User;
 use App\Support\TestCaseAuditLogger;
 use Illuminate\Http\UploadedFile;
@@ -200,9 +203,10 @@ class TestCaseAutomationService
      *
      * @param  array<string, mixed>  $data
      */
-    public function updateAssertions(TestCase $testCase, array $data): TestCaseRecording
+    public function updateAssertions(TestCase $testCase, array $data, ?User $user = null): TestCaseRecording
     {
         $recording = $this->editableRecording($testCase);
+        $this->snapshot($recording, $user, 'Ubah pengecekan utama');
 
         $recording->update([
             'expected_text' => $this->nullableTrim($data['expected_text'] ?? null),
@@ -216,11 +220,150 @@ class TestCaseAutomationService
     }
 
     /**
-     * Tambahkan langkah tunggu (milidetik) di akhir rekaman.
+     * Simpan daftar pengecekan tambahan (banyak pengecekan sekaligus).
+     *
+     * @param  array<int, array<string, mixed>>  $checks
      */
-    public function addWaitStep(TestCase $testCase, int $milliseconds): TestCaseRecording
+    public function updateChecks(TestCase $testCase, array $checks, ?User $user = null): TestCaseRecording
     {
         $recording = $this->editableRecording($testCase);
+        $this->snapshot($recording, $user, 'Ubah daftar pengecekan');
+
+        $normalized = [];
+        foreach ($checks as $check) {
+            if (! is_array($check)) {
+                continue;
+            }
+            if (! empty($check['_delete'])) {
+                continue;
+            }
+            $type = (string) ($check['type'] ?? 'text');
+            if (! in_array($type, ['text', 'url', 'selector', 'value'], true)) {
+                continue;
+            }
+            $expected = trim((string) ($check['expected'] ?? ''));
+            $selector = trim((string) ($check['selector'] ?? ''));
+            if ($expected === '' && $selector === '') {
+                continue;
+            }
+            $id = trim((string) ($check['id'] ?? ''));
+            $normalized[] = [
+                'id' => $id !== '' ? $id : Str::lower(Str::random(10)),
+                'type' => $type,
+                'selector' => $selector !== '' ? $selector : null,
+                'expected' => $expected,
+            ];
+        }
+
+        $recording->update(['checks' => $normalized]);
+
+        return $recording->fresh();
+    }
+
+    /**
+     * Simpan data uji (baris "kunci=nilai").
+     */
+    public function updateTestData(TestCase $testCase, string $raw, ?User $user = null): TestCaseRecording
+    {
+        $recording = $this->editableRecording($testCase);
+        $this->snapshot($recording, $user, 'Ubah data uji');
+
+        $data = [];
+        foreach (preg_split('/\r\n|\r|\n/', $raw) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '' || str_starts_with($line, '#') || ! str_contains($line, '=')) {
+                continue;
+            }
+            [$key, $value] = explode('=', $line, 2);
+            $key = trim($key);
+            $value = trim($value);
+            if ($key !== '') {
+                // Nilai sensitif disimpan terenkripsi (prefix "enc:").
+                if (preg_match('/pass|secret|token|pin|sandi|key/i', $key) === 1 && $value !== '') {
+                    $data[$key] = 'enc:'.\Illuminate\Support\Facades\Crypt::encryptString($value);
+                } else {
+                    $data[$key] = $value;
+                }
+            }
+        }
+
+        $recording->update(['test_data' => $data]);
+
+        return $recording->fresh();
+    }
+
+    /**
+     * Simpan langkah rekaman sebagai template bersama.
+     */
+    public function saveTemplate(TestCase $testCase, string $name, ?User $user): AutomationStepTemplate
+    {
+        $recording = $this->editableRecording($testCase);
+        $name = trim($name);
+        if ($name === '') {
+            throw new RuntimeException('Nama template wajib diisi.');
+        }
+
+        $steps = $recording->rawSteps();
+        if ($steps === []) {
+            throw new RuntimeException('Belum ada langkah untuk dijadikan template.');
+        }
+
+        return AutomationStepTemplate::create([
+            'name' => Str::limit($name, 120, ''),
+            'steps' => $steps,
+            'created_by' => $user?->id,
+        ]);
+    }
+
+    /**
+     * Terapkan template langkah ke rekaman (ditambahkan di akhir).
+     */
+    public function applyTemplate(TestCase $testCase, AutomationStepTemplate $template, ?User $user = null): TestCaseRecording
+    {
+        $recording = $this->editableRecording($testCase);
+        $this->snapshot($recording, $user, 'Terapkan template: '.$template->name);
+
+        $steps = $recording->rawSteps();
+        foreach (is_array($template->steps) ? $template->steps : [] as $step) {
+            if (is_array($step)) {
+                $steps[] = $step;
+            }
+        }
+
+        $recording->update(['steps' => array_values($steps)]);
+
+        return $recording->fresh();
+    }
+
+    /**
+     * Kembalikan rekaman ke versi sebelumnya.
+     */
+    public function restoreVersion(TestCase $testCase, TestCaseRecordingVersion $version, ?User $user = null): TestCaseRecording
+    {
+        $recording = $this->editableRecording($testCase);
+
+        if ((int) $version->recording_id !== (int) $recording->id) {
+            throw new RuntimeException('Versi tidak cocok dengan rekaman ini.');
+        }
+
+        $this->snapshot($recording, $user, 'Sebelum kembalikan versi #'.$version->id);
+
+        $recording->update([
+            'steps' => is_array($version->steps) ? array_values($version->steps) : [],
+            'checks' => is_array($version->checks) ? array_values($version->checks) : null,
+            'test_data' => is_array($version->test_data) ? $version->test_data : null,
+        ]);
+
+        return $recording->fresh();
+    }
+
+    /**
+     * Tambahkan langkah tunggu (milidetik) di akhir rekaman.
+     */
+    public function addWaitStep(TestCase $testCase, int $milliseconds, ?User $user = null): TestCaseRecording
+    {
+        $recording = $this->editableRecording($testCase);
+        $this->snapshot($recording, $user, 'Tambah langkah tunggu');
         $steps = $recording->rawSteps();
         $steps[] = [
             'action' => 'wait',
@@ -237,9 +380,10 @@ class TestCaseAutomationService
      *
      * @param  array<string, mixed>  $data
      */
-    public function updateStep(TestCase $testCase, int $index, array $data): TestCaseRecording
+    public function updateStep(TestCase $testCase, int $index, array $data, ?User $user = null): TestCaseRecording
     {
         $recording = $this->editableRecording($testCase);
+        $this->snapshot($recording, $user, 'Ubah langkah '.($index + 1));
         $steps = $recording->rawSteps();
 
         if (! array_key_exists($index, $steps)) {
@@ -293,7 +437,7 @@ class TestCaseAutomationService
     /**
      * Pindahkan satu langkah ke atas atau ke bawah.
      */
-    public function moveStep(TestCase $testCase, int $index, string $direction): TestCaseRecording
+    public function moveStep(TestCase $testCase, int $index, string $direction, ?User $user = null): TestCaseRecording
     {
         $recording = $this->editableRecording($testCase);
         $steps = $recording->rawSteps();
@@ -309,6 +453,7 @@ class TestCaseAutomationService
                 : 'Langkah sudah berada di paling bawah.');
         }
 
+        $this->snapshot($recording, $user, 'Pindahkan langkah '.($index + 1));
         [$steps[$index], $steps[$target]] = [$steps[$target], $steps[$index]];
         $recording->update(['steps' => array_values($steps)]);
 
@@ -351,9 +496,10 @@ class TestCaseAutomationService
     /**
      * Hapus satu langkah dari rekaman.
      */
-    public function deleteStep(TestCase $testCase, int $index): TestCaseRecording
+    public function deleteStep(TestCase $testCase, int $index, ?User $user = null): TestCaseRecording
     {
         $recording = $this->editableRecording($testCase);
+        $this->snapshot($recording, $user, 'Hapus langkah '.($index + 1));
         $steps = $recording->rawSteps();
 
         if (! array_key_exists($index, $steps)) {
@@ -418,10 +564,98 @@ class TestCaseAutomationService
             $batch = $run->batch;
             if ($batch && $batch->isRunning() && ! $batch->runs()->where('status', TestCaseAutomationRun::STATUS_RUNNING)->exists()) {
                 $batch->update(['status' => TestCaseAutomationBatch::STATUS_COMPLETED]);
+                $passedCount = $batch->runs()->where('status', TestCaseAutomationRun::STATUS_PASSED)->count();
+                $failedCount = $batch->runs()->where('status', TestCaseAutomationRun::STATUS_FAILED)->count();
+                $this->notify(
+                    $batch->created_by,
+                    'Uji massal selesai',
+                    "{$passedCount} passed, {$failedCount} failed dari {$batch->total} test case.",
+                    route('automation.batch.index')
+                );
             }
         }
 
+        $this->notify(
+            $recording->recorded_by,
+            $passed ? 'Uji otomatis lulus' : 'Uji otomatis gagal',
+            ($testCase->test_id ?: 'Test Case #'.$testCase->id).': '.Str::limit($run->message, 200),
+            route('test-cases.automation.show', $testCase)
+        );
+
         return $run->fresh();
+    }
+
+    /**
+     * Simpan snapshot langkah sebelum diubah (maksimal 30 versi terakhir).
+     */
+    private function snapshot(TestCaseRecording $recording, ?User $user, string $note): void
+    {
+        TestCaseRecordingVersion::create([
+            'recording_id' => $recording->id,
+            'steps' => $recording->rawSteps(),
+            'checks' => $recording->checksArray(),
+            'test_data' => $recording->testDataArray(),
+            'note' => Str::limit($note, 190, ''),
+            'created_by' => $user?->id ?? $recording->recorded_by,
+        ]);
+
+        $ids = TestCaseRecordingVersion::query()
+            ->where('recording_id', $recording->id)
+            ->orderByDesc('id')
+            ->pluck('id')
+            ->slice(30)
+            ->values();
+
+        if ($ids->isNotEmpty()) {
+            TestCaseRecordingVersion::query()->whereIn('id', $ids)->delete();
+        }
+    }
+
+    private function notify(?int $userId, string $title, string $body, string $url): void
+    {
+        if (! $userId) {
+            return;
+        }
+        $user = User::query()->find($userId);
+        if (! $user) {
+            return;
+        }
+        AppNotification::create([
+            'user_id' => $user->id,
+            'type' => 'automation',
+            'title' => Str::limit($title, 190, ''),
+            'body' => Str::limit($body, 480, ''),
+            'url' => $url,
+        ]);
+    }
+
+    /**
+     * Buat jadwal uji massal otomatis.
+     */
+    public function createSchedule(int $intervalMinutes, ?User $user): \App\Models\TestCaseAutomationSchedule
+    {
+        $interval = max(5, min(10080, $intervalMinutes));
+
+        return \App\Models\TestCaseAutomationSchedule::create([
+            'interval_minutes' => $interval,
+            'enabled' => true,
+            'next_run_at' => now()->addMinutes($interval),
+            'created_by' => $user?->id,
+        ]);
+    }
+
+    /**
+     * Aktifkan/nonaktifkan jadwal uji massal.
+     */
+    public function toggleSchedule(\App\Models\TestCaseAutomationSchedule $schedule): \App\Models\TestCaseAutomationSchedule
+    {
+        $enabled = ! $schedule->enabled;
+        $schedule->update([
+            'enabled' => $enabled,
+            'next_run_at' => $enabled ? now()->addMinutes($schedule->interval_minutes) : $schedule->next_run_at,
+        ]);
+
+        return $schedule->fresh();
     }
 
     private function editableRecording(TestCase $testCase): TestCaseRecording

@@ -18,11 +18,21 @@ class UatCycle extends Model
     protected $fillable = [
         'name',
         'description',
+        'build_version',
+        'environment',
+        'scope',
+        'exit_criteria',
         'start_date',
         'end_date',
         'status',
         'closed_at',
         'gate_notes',
+        'signoff_decision',
+        'signoff_notes',
+        'signoff_snapshot',
+        'signed_off_by',
+        'signed_off_at',
+        'locked',
         'created_by',
     ];
 
@@ -32,6 +42,9 @@ class UatCycle extends Model
             'start_date' => 'date',
             'end_date' => 'date',
             'closed_at' => 'datetime',
+            'signoff_snapshot' => 'array',
+            'signed_off_at' => 'datetime',
+            'locked' => 'boolean',
         ];
     }
 

@@ -63,6 +63,11 @@
                         <label for="description">Deskripsi</label>
                         <textarea id="description" name="description" rows="4" class="textarea">{{ old('description', $requirement->description) }}</textarea>
                     </div>
+
+                    <div class="field col-12">
+                        <label for="acceptance_criteria">Kriteria Penerimaan (satu baris satu kriteria)</label>
+                        <textarea id="acceptance_criteria" name="acceptance_criteria" rows="4" class="textarea" placeholder="Sistem menampilkan daftar regulasi&#10;Pencarian mengembalikan hasil dalam 3 detik">{{ old('acceptance_criteria', implode("\n", $requirement->acceptance_criteria ?? [])) }}</textarea>
+                    </div>
                 </div>
 
                 <div class="form-actions">

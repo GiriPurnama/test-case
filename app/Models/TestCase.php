@@ -23,6 +23,13 @@ class TestCase extends Model
 
     public const RESULT_NOT_RUN = 'Belum Diuji';
 
+    public const RISK_LEVELS = [
+        'low' => 'Rendah',
+        'medium' => 'Sedang',
+        'high' => 'Tinggi',
+        'critical' => 'Kritis',
+    ];
+
     public const RESULTS = [
         self::RESULT_PASSED,
         self::RESULT_FAILED,
@@ -47,6 +54,8 @@ class TestCase extends Model
         'environment',
         'version',
         'type',
+        'regression_flag',
+        'risk_level',
         'script_test',
         'procedure_test',
         'expected_result',
@@ -69,6 +78,7 @@ class TestCase extends Model
             'test_date' => 'date',
             'assigned_at' => 'datetime',
             'version' => 'integer',
+            'regression_flag' => 'boolean',
         ];
     }
 
@@ -283,6 +293,8 @@ class TestCase extends Model
             ->when($filters['project_id'] ?? null, fn (Builder $q, $id) => $q->where('test_project_id', $id))
             ->when($filters['type'] ?? null, fn (Builder $q, $type) => $q->where('type', $type))
             ->when($filters['result'] ?? null, fn (Builder $q, $result) => $q->where('result', $result))
+            ->when($filters['regression'] ?? null, fn (Builder $q) => $q->where('regression_flag', true))
+            ->when($filters['risk_level'] ?? null, fn (Builder $q, $risk) => $q->where('risk_level', $risk))
             ->when($filters['module'] ?? null, fn (Builder $q, $module) => $q->where('module', $module))
             ->when($filters['tester_id'] ?? null, fn (Builder $q, $id) => $q->where('tester_id', $id))
             ->when($filters['cycle_id'] ?? null, fn (Builder $q, $id) => $q->whereHas(

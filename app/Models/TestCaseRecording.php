@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Crypt;
 
 class TestCaseRecording extends Model
@@ -27,6 +28,8 @@ class TestCaseRecording extends Model
         'expected_value_selector',
         'expected_value',
         'steps',
+        'test_data',
+        'checks',
         'status',
         'error',
         'recorded_by',
@@ -37,6 +40,8 @@ class TestCaseRecording extends Model
     {
         return [
             'steps' => 'array',
+            'test_data' => 'array',
+            'checks' => 'array',
             'recorded_at' => 'datetime',
         ];
     }
@@ -49,6 +54,63 @@ class TestCaseRecording extends Model
     public function recorder(): BelongsTo
     {
         return $this->belongsTo(User::class, 'recorded_by');
+    }
+
+    public function versions(): HasMany
+    {
+        return $this->hasMany(TestCaseRecordingVersion::class, 'recording_id')->orderByDesc('id');
+    }
+
+    /**
+     * Data uji berbentuk pasangan kunci-nilai.
+     *
+     * @return array<string, string>
+     */
+    public function testDataArray(): array
+    {
+        $data = is_array($this->test_data) ? $this->test_data : [];
+        $result = [];
+        foreach ($data as $key => $value) {
+            if (is_string($key) && $key !== '') {
+                $raw = is_scalar($value) ? (string) $value : '';
+                if (str_starts_with($raw, 'enc:')) {
+                    try {
+                        $raw = Crypt::decryptString(substr($raw, 4));
+                    } catch (DecryptException) {
+                        $raw = '';
+                    }
+                }
+                $result[$key] = $raw;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Daftar pengecekan tambahan.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function checksArray(): array
+    {
+        return is_array($this->checks) ? array_values($this->checks) : [];
+    }
+
+    /**
+     * Ganti placeholder {{nama}} dengan nilai dari data uji.
+     */
+    public function resolvePlaceholders(?string $value): ?string
+    {
+        if ($value === null || ! str_contains($value, '{{')) {
+            return $value;
+        }
+
+        $data = $this->testDataArray();
+
+        return (string) preg_replace_callback('/\{\{\s*([\w.\-]+)\s*\}\}/', function ($match) use ($data) {
+            return array_key_exists($match[1], $data) ? $data[$match[1]] : $match[0];
+        }, $value);
     }
 
     /**
@@ -88,9 +150,54 @@ class TestCaseRecording extends Model
             if (! empty($step['secret'])) {
                 $step['value'] = $step['value'] !== null && $step['value'] !== '' ? self::SECRET_MASK : '';
             }
+            $step['description'] = self::describeStep($step);
 
             return $step;
         }, $this->rawSteps());
+    }
+
+    /**
+     * Deskripsi langkah yang mudah dibaca manusia.
+     *
+     * @param  array<string, mixed>  $step
+     */
+    public static function describeStep(array $step): string
+    {
+        $action = (string) ($step['action'] ?? '');
+        $selector = (string) ($step['selector'] ?? '');
+        $label = trim((string) ($step['text'] ?? ''));
+
+        if ($label === '' && $selector !== '') {
+            if (preg_match('/:has-text\("([^"]+)"\)/', $selector, $match) === 1) {
+                $label = $match[1];
+            } else {
+                $label = self::readableSelector($selector);
+            }
+        }
+
+        return match ($action) {
+            'click' => $label !== '' ? 'Klik '.$label : 'Klik elemen',
+            'fill' => $label !== '' ? 'Isi '.$label : 'Isi kolom',
+            'select' => $label !== '' ? 'Pilih '.$label : 'Pilih opsi',
+            'check' => $label !== '' ? 'Centang '.$label : 'Centang kotak',
+            'uncheck' => $label !== '' ? 'Batal centang '.$label : 'Batal centang kotak',
+            'press' => 'Tekan '.((string) ($step['key'] ?? 'Enter')),
+            'wait' => 'Tunggu '.((string) ($step['value'] ?? '0')).' ms',
+            default => $action !== '' ? ucfirst($action) : 'Langkah',
+        };
+    }
+
+    private static function readableSelector(string $selector): string
+    {
+        $part = preg_replace('/\[.*$/', '', $selector) ?? $selector;
+        $segments = preg_split('/[\s>#.]+/', $part) ?: [];
+        $segments = array_values(array_filter($segments, fn ($segment) => $segment !== '' && ! in_array($segment, ['input', 'button', 'select', 'textarea', 'a', 'div', 'span'], true)));
+
+        if ($segments !== []) {
+            return ucwords(str_replace(['-', '_'], ' ', (string) end($segments)));
+        }
+
+        return (string) str_replace(['#', '.', '[', ']', '"', ':'], ' ', $selector);
     }
 
     public static function encryptValue(string $value): string

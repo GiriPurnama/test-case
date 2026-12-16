@@ -20,6 +20,8 @@ class User extends Authenticatable
 
     public const ROLE_DEVELOPER = 'developer';
 
+    public const ROLE_STAKEHOLDER = 'stakeholder';
+
     /**
      * @var list<string>
      */
@@ -27,6 +29,7 @@ class User extends Authenticatable
         self::ROLE_ADMIN,
         self::ROLE_TESTER,
         self::ROLE_DEVELOPER,
+        self::ROLE_STAKEHOLDER,
     ];
 
     /**
@@ -97,6 +100,11 @@ class User extends Authenticatable
         return $this->role === self::ROLE_TESTER;
     }
 
+    public function isStakeholder(): bool
+    {
+        return $this->role === self::ROLE_STAKEHOLDER;
+    }
+
     /**
      * Peran yang boleh menerima penugasan perbaikan temuan.
      */
@@ -111,6 +119,7 @@ class User extends Authenticatable
             self::ROLE_ADMIN => 'Admin',
             self::ROLE_TESTER => 'Tester',
             self::ROLE_DEVELOPER => 'Developer',
+            self::ROLE_STAKEHOLDER => 'Business Owner',
             default => ucfirst((string) $this->role),
         };
     }

@@ -77,6 +77,74 @@
                 </div>
             </div>
 
+            <div class="card" id="scheduleCard">
+                <div class="card-header">
+                    <h2>Jadwal Uji Massal Otomatis</h2>
+                    <span class="small muted">{{ $schedules->count() }} jadwal</span>
+                </div>
+                <div class="card-body">
+                    <p class="small muted" style="margin-top:0">
+                        Uji massal dijalankan otomatis oleh scheduler Laravel (<span class="mono">php artisan schedule:run</span> setiap menit).
+                        Hasil dikirim sebagai notifikasi ke pembuat jadwal dan pembuat rekaman.
+                    </p>
+                    <form method="POST" action="{{ route('automation.schedules.store') }}" class="flex" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
+                        @csrf
+                        <div class="field">
+                            <label for="interval_minutes">Jalankan setiap (menit)</label>
+                            <input type="number" id="interval_minutes" name="interval_minutes" min="5" max="10080" step="5" value="60" required>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Tambah Jadwal</button>
+                    </form>
+
+                    @if ($schedules->isNotEmpty())
+                        <div style="overflow-x:auto">
+                            <table class="data">
+                                <thead>
+                                    <tr>
+                                        <th>Interval</th>
+                                        <th>Status</th>
+                                        <th>Terakhir jalan</th>
+                                        <th>Berikutnya</th>
+                                        <th style="width:170px">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($schedules as $schedule)
+                                        <tr>
+                                            <td class="small">{{ $schedule->interval_minutes }} menit</td>
+                                            <td>
+                                                @if ($schedule->enabled)
+                                                    <span class="badge badge-passed">Aktif</span>
+                                                @else
+                                                    <span class="badge badge-failed">Nonaktif</span>
+                                                @endif
+                                            </td>
+                                            <td class="small">{{ $schedule->last_run_at?->format('d/m/Y H:i') ?: '—' }}</td>
+                                            <td class="small">{{ $schedule->next_run_at?->format('d/m/Y H:i') ?: '—' }}</td>
+                                            <td>
+                                                <div class="flex" style="gap:6px;flex-wrap:wrap">
+                                                    <form method="POST" action="{{ route('automation.schedules.toggle', $schedule) }}">
+                                                        @csrf
+                                                        <button type="submit" class="btn btn-secondary btn-sm">{{ $schedule->enabled ? 'Nonaktifkan' : 'Aktifkan' }}</button>
+                                                    </form>
+                                                    <form method="POST" action="{{ route('automation.schedules.destroy', $schedule) }}" data-confirm="Hapus jadwal ini?">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                                                    </form>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @else
+                        <div class="small muted">Belum ada jadwal otomatis.</div>
+                    @endif
+                </div>
+            </div>
+
             @if ($latest)
                 <div class="card">
                     <div class="card-header">

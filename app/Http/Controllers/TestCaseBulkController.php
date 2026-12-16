@@ -84,6 +84,36 @@ class TestCaseBulkController extends Controller
         return back()->with('status', "{$updated} test case berhasil diperbarui secara massal.");
     }
 
+    public function regression(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'select_all' => ['nullable', 'boolean'],
+            'ids' => ['nullable', 'array', 'max:500'],
+            'ids.*' => ['integer', 'exists:test_cases,id'],
+            'regression_flag' => ['required', 'in:0,1'],
+            'risk_level' => ['nullable', 'in:low,medium,high,critical'],
+        ]);
+
+        $testCases = $this->selectedTestCases($request);
+
+        if ($testCases->isEmpty()) {
+            return back()->withInput()->withErrors(['ids' => 'Pilih minimal satu test case terlebih dahulu.']);
+        }
+
+        $updates = ['regression_flag' => $request->input('regression_flag') === '1'];
+        if ($request->filled('risk_level')) {
+            $updates['risk_level'] = $request->input('risk_level');
+        }
+
+        $updated = 0;
+        foreach ($testCases as $testCase) {
+            $testCase->update($updates);
+            $updated++;
+        }
+
+        return back()->with('status', "{$updated} test case ditandai ulang untuk regresi.");
+    }
+
     public function destroy(Request $request): RedirectResponse
     {
         $request->validate([

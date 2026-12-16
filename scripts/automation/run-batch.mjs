@@ -22,6 +22,7 @@ if (!token || !api) {
 }
 
 const base = `${api.replace(/\/$/, '')}/api/automation/batches/${token}`;
+const timeoutMs = Math.max(5000, Number(process.env.AUTOMATION_TEST_TIMEOUT) || 120000);
 let exitCode = 0;
 
 try {
@@ -41,7 +42,7 @@ try {
         }
         number++;
         console.log(`[batch] (${number}/${recordings.length}) menjalankan rekaman...`);
-        const result = await executeRecording(api, item.token);
+        const result = await executeRecording(api, item.token, { timeoutMs });
         console.log(`[batch] (${number}/${recordings.length}) ${result.status}: ${result.message}`);
         if (result.status !== 'passed') {
             exitCode = 1;

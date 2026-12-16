@@ -121,8 +121,210 @@
                                 <button type="submit" class="btn btn-primary" @disabled($recording->isRecording())>Simpan Pengecekan</button>
                             </div>
                         </form>
+
+                        <hr style="margin:16px 0;border:0;border-top:1px solid var(--border,#e5e7eb)">
+                        <h3 style="margin:0 0 6px;font-size:15px">Daftar Pengecekan Tambahan</h3>
+                        <p class="small muted" style="margin-top:0">
+                            Bisa lebih dari satu. Placeholder <span class="mono">&#123;&#123;nama&#125;&#125;</span> diisi dari Data Uji.
+                        </p>
+
+                        <form method="POST" action="{{ route('test-cases.automation.checks.update', $testCase) }}">
+                            @csrf
+                            @method('PUT')
+                            @php($existingChecks = $recording->checksArray())
+                            <div style="overflow-x:auto">
+                                <table class="data">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:130px">Tipe</th>
+                                            <th>Selector (jika perlu)</th>
+                                            <th>Nilai / Teks diharapkan</th>
+                                            <th style="width:100px">Status</th>
+                                            <th style="width:90px">Hapus</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach ($existingChecks as $ci => $check)
+                                            @php($checkId = (string) ($check['id'] ?? ''))
+                                            @php($checkResult = $checkId !== '' ? ($checkResults[$checkId] ?? null) : null)
+                                            <tr>
+                                                <td>
+                                                    <select name="checks[{{ $ci }}][type]" style="width:100%">
+                                                        @foreach (['text' => 'Teks tampil', 'url' => 'URL memuat', 'selector' => 'Elemen tampil', 'value' => 'Nilai input'] as $typeValue => $typeLabel)
+                                                            <option value="{{ $typeValue }}" @selected(($check['type'] ?? 'text') === $typeValue)>{{ $typeLabel }}</option>
+                                                        @endforeach
+                                                    </select>
+                                                </td>
+                                                <td><input type="text" name="checks[{{ $ci }}][selector]" value="{{ $check['selector'] ?? '' }}" style="width:100%;box-sizing:border-box"></td>
+                                                <td><input type="text" name="checks[{{ $ci }}][expected]" value="{{ $check['expected'] ?? '' }}" style="width:100%;box-sizing:border-box"></td>
+                                                <td>
+                                                    @if ($checkResult && ($checkResult['status'] ?? '') === 'ok')
+                                                        <span class="badge badge-passed">Lulus</span>
+                                                    @elseif ($checkResult && ($checkResult['status'] ?? '') === 'failed')
+                                                        <span class="badge badge-failed">Gagal</span>
+                                                    @else
+                                                        <span class="small muted">Belum dicek</span>
+                                                    @endif
+                                                </td>
+                                                <td>
+                                                    <input type="hidden" name="checks[{{ $ci }}][id]" value="{{ $checkId }}">
+                                                    <label class="small"><input type="checkbox" name="checks[{{ $ci }}][_delete]" value="1"> Hapus</label>
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                        <tr>
+                                            <td>
+                                                <select name="checks[{{ count($existingChecks) }}][type]" style="width:100%">
+                                                    @foreach (['text' => 'Teks tampil', 'url' => 'URL memuat', 'selector' => 'Elemen tampil', 'value' => 'Nilai input'] as $typeValue => $typeLabel)
+                                                        <option value="{{ $typeValue }}">{{ $typeLabel }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </td>
+                                            <td><input type="text" name="checks[{{ count($existingChecks) }}][selector]" placeholder="mis. .judul" style="width:100%;box-sizing:border-box"></td>
+                                            <td><input type="text" name="checks[{{ count($existingChecks) }}][expected]" placeholder="Baris baru" style="width:100%;box-sizing:border-box"></td>
+                                            <td><span class="small muted">Baru</span></td>
+                                            <td><input type="hidden" name="checks[{{ count($existingChecks) }}][id]" value=""></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-sm" style="margin-top:8px" @disabled($recording->isRecording())>Simpan Daftar Pengecekan</button>
+                        </form>
                     </div>
                 </div>
+
+                @if (! $recording->isRecording())
+                    <div class="card" id="testDataCard">
+                        <div class="card-header">
+                            <h2>Data Uji</h2>
+                            <span class="small muted">Satu baris <span class="mono">kunci=nilai</span></span>
+                        </div>
+                        <div class="card-body">
+                            <p class="small muted" style="margin-top:0">
+                                Nilai ini mengganti placeholder <span class="mono">&#123;&#123;nama&#125;&#125;</span> pada langkah, URL awal, dan pengecekan.
+                                Satu rekaman bisa dipakai untuk beberapa data tanpa merekam ulang. Data uji disimpan tanpa enkripsi.
+                            </p>
+                            <form method="POST" action="{{ route('test-cases.automation.data.update', $testCase) }}">
+                                @csrf
+                                @method('PUT')
+                                <div class="field">
+                                    <label for="test_data">Data uji (satu baris: kunci=nilai)</label>
+                                    <textarea id="test_data" name="test_data" rows="5" style="width:100%;box-sizing:border-box;font-family:monospace"
+                                              placeholder="email=tester@example.com&#10;password=rahasia123">@foreach ($recording->testDataArray() as $dataKey => $dataValue){{ $dataKey }}={{ $dataValue }}
+@endforeach</textarea>
+                                </div>
+                                <button type="submit" class="btn btn-primary btn-sm">Simpan Data Uji</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <div class="card" id="templatesCard">
+                        <div class="card-header">
+                            <h2>Template Langkah Bersama</h2>
+                            <span class="small muted">Pakai ulang di test case lain</span>
+                        </div>
+                        <div class="card-body">
+                            <form method="POST" action="{{ route('test-cases.automation.templates.store', $testCase) }}" class="flex" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
+                                @csrf
+                                <div class="field" style="flex:1;min-width:200px">
+                                    <label for="template_name">Simpan langkah rekaman ini sebagai template</label>
+                                    <input type="text" id="template_name" name="name" required maxlength="120" placeholder="mis. Login admin">
+                                </div>
+                                <button type="submit" class="btn btn-secondary">Simpan Template</button>
+                            </form>
+
+                            @if ($templates->isNotEmpty())
+                                <form method="POST" action="{{ route('test-cases.automation.templates.apply', $testCase) }}" class="flex" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
+                                    @csrf
+                                    <div class="field" style="flex:1;min-width:220px">
+                                        <label for="template_id">Tambahkan langkah dari template ke akhir rekaman</label>
+                                        <select id="template_id" name="template_id" required>
+                                            @foreach ($templates as $template)
+                                                <option value="{{ $template->id }}">{{ $template->name }} ({{ count(is_array($template->steps) ? $template->steps : []) }} langkah)</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <button type="submit" class="btn btn-primary">Terapkan Template</button>
+                                </form>
+
+                                <div style="overflow-x:auto">
+                                    <table class="data">
+                                        <thead>
+                                            <tr>
+                                                <th>Nama</th>
+                                                <th>Jumlah langkah</th>
+                                                <th>Dibuat</th>
+                                                <th style="width:90px">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach ($templates as $template)
+                                                <tr>
+                                                    <td class="small">{{ $template->name }}</td>
+                                                    <td class="small">{{ count(is_array($template->steps) ? $template->steps : []) }} langkah</td>
+                                                    <td class="small">{{ $template->created_at?->format('d/m/Y H:i') }}</td>
+                                                    <td>
+                                                        <form method="POST" action="{{ route('automation.templates.destroy', $template) }}" data-confirm="Hapus template {{ $template->name }}?">
+                                                            @csrf
+                                                            @method('DELETE')
+                                                            <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                                                        </form>
+                                                    </td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            @else
+                                <div class="small muted">Belum ada template langkah.</div>
+                            @endif
+                        </div>
+                    </div>
+
+                    @if ($versions->isNotEmpty())
+                        <div class="card" id="versionsCard">
+                            <div class="card-header">
+                                <h2>Riwayat Versi</h2>
+                                <span class="small muted">{{ $versions->count() }} versi</span>
+                            </div>
+                            <div class="card-body">
+                                <div style="overflow-x:auto">
+                                    <table class="data">
+                                        <thead>
+                                            <tr>
+                                                <th>Waktu</th>
+                                                <th>Catatan</th>
+                                                <th>Langkah</th>
+                                                <th style="width:100px">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach ($versions as $version)
+                                                <tr>
+                                                    <td class="small">{{ $version->created_at?->format('d/m/Y H:i') }}</td>
+                                                    <td class="small">
+                                                        {{ $version->note ?: '—' }}
+                                                        @if ($version->creator)
+                                                            <div class="muted">oleh {{ $version->creator->name }}</div>
+                                                        @endif
+                                                    </td>
+                                                    <td class="small">{{ count(is_array($version->steps) ? $version->steps : []) }} langkah</td>
+                                                    <td>
+                                                        <form method="POST" action="{{ route('test-cases.automation.versions.restore', [$testCase, $version]) }}"
+                                                              data-confirm="Kembalikan rekaman ke versi ini?">
+                                                            @csrf
+                                                            <button type="submit" class="btn btn-secondary btn-sm">Kembalikan</button>
+                                                        </form>
+                                                    </td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    @endif
+                @endif
             @endif
 
             <div class="card" id="recordingCard">
@@ -176,6 +378,7 @@
                                     <tr>
                                         <th style="width:44px">#</th>
                                         <th style="width:90px">Aksi</th>
+                                        <th>Deskripsi</th>
                                         <th>Target</th>
                                         <th>Nilai</th>
                                         <th style="width:120px">Ubah</th>
@@ -187,6 +390,7 @@
                                         <tr>
                                             <td>{{ $i + 1 }}</td>
                                             <td><span class="badge badge-blocked">{{ $action }}</span></td>
+                                            <td class="small">{{ $step['description'] ?? '—' }}</td>
                                             <td class="mono small">{{ $step['selector'] ?? '—' }}</td>
                                             <td class="small">
                                                 @if ($action === 'wait')

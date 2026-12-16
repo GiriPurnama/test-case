@@ -87,6 +87,18 @@ class TestCaseAutomationApiController extends Controller
             $recording->update($updates);
         }
 
+        // Tambahkan juga ke daftar pengecekan banyak.
+        if (! empty($updates['expected_selector'])) {
+            $checks = $recording->checksArray();
+            $checks[] = [
+                'id' => \Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(10)),
+                'type' => 'selector',
+                'selector' => $updates['expected_selector'],
+                'expected' => (string) ($updates['expected_text'] ?? ''),
+            ];
+            $recording->update(['checks' => $checks]);
+        }
+
         return response()->json([
             'status' => 'ok',
             'expected_text' => $recording->expected_text,
@@ -131,15 +143,37 @@ class TestCaseAutomationApiController extends Controller
             return response()->json(['message' => 'Rekaman tidak ditemukan.'], 404);
         }
 
+        $steps = array_map(function (array $step) use ($recording) {
+            if (isset($step['value']) && is_string($step['value'])) {
+                $step['value'] = $recording->resolvePlaceholders($step['value']);
+            }
+            if (isset($step['selector']) && is_string($step['selector'])) {
+                $step['selector'] = $recording->resolvePlaceholders($step['selector']);
+            }
+
+            return $step;
+        }, $recording->stepList());
+
+        $checks = array_map(function (array $check) use ($recording) {
+            foreach (['selector', 'expected'] as $key) {
+                if (isset($check[$key]) && is_string($check[$key])) {
+                    $check[$key] = $recording->resolvePlaceholders($check[$key]);
+                }
+            }
+
+            return $check;
+        }, $recording->checksArray());
+
         return response()->json([
             'status' => $recording->status,
-            'start_url' => $recording->start_url,
-            'expected_text' => $recording->expected_text,
-            'expected_url' => $recording->expected_url,
-            'expected_selector' => $recording->expected_selector,
-            'expected_value_selector' => $recording->expected_value_selector,
-            'expected_value' => $recording->expected_value,
-            'steps' => $recording->stepList(),
+            'start_url' => $recording->resolvePlaceholders($recording->start_url),
+            'expected_text' => $recording->resolvePlaceholders($recording->expected_text),
+            'expected_url' => $recording->resolvePlaceholders($recording->expected_url),
+            'expected_selector' => $recording->resolvePlaceholders($recording->expected_selector),
+            'expected_value_selector' => $recording->resolvePlaceholders($recording->expected_value_selector),
+            'expected_value' => $recording->resolvePlaceholders($recording->expected_value),
+            'steps' => $steps,
+            'checks' => $checks,
         ]);
     }
 
@@ -197,6 +231,25 @@ class TestCaseAutomationApiController extends Controller
         $this->automation->applyRunResult($recording, $data, $request->file('screenshot'));
 
         return response()->json(['message' => 'Hasil diterima.']);
+    }
+
+    /**
+     * Pemicu uji otomatis massal dari pipeline CI.
+     */
+    public function ciRun(): JsonResponse
+    {
+        try {
+            $batch = $this->automation->startBatch(null);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'status' => 'running',
+            'batch_id' => $batch->id,
+            'total' => $batch->total,
+            'token' => $batch->token,
+        ], 202);
     }
 
     private function findRecording(string $token): ?TestCaseRecording

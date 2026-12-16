@@ -38,6 +38,23 @@
                         <div class="prose-block mb-3">{{ $cycle->description }}</div>
                     @endif
 
+                    @if ($cycle->build_version || $cycle->environment || $cycle->scope || $cycle->exit_criteria)
+                        <div class="meta-grid" style="margin-bottom:12px">
+                            @if ($cycle->build_version)
+                                <div class="meta-item"><div class="label">Build / Versi</div><div class="value">{{ $cycle->build_version }}</div></div>
+                            @endif
+                            @if ($cycle->environment)
+                                <div class="meta-item"><div class="label">Environment</div><div class="value">{{ $cycle->environment }}</div></div>
+                            @endif
+                            @if ($cycle->scope)
+                                <div class="meta-item"><div class="label">Scope</div><div class="value small">{{ $cycle->scope }}</div></div>
+                            @endif
+                            @if ($cycle->exit_criteria)
+                                <div class="meta-item"><div class="label">Exit Criteria</div><div class="value small">{{ $cycle->exit_criteria }}</div></div>
+                            @endif
+                        </div>
+                    @endif
+
                     <div class="meta-grid">
                         <div class="meta-item">
                             <div class="label">Total Test Case</div>
@@ -78,6 +95,43 @@
                     @else
                         <div class="small muted mt-3">Ditutup {{ $cycle->closed_at?->format('d/m/Y H:i') ?? '—' }}@if ($cycle->gate_notes) · {{ $cycle->gate_notes }}@endif</div>
                     @endif
+
+                    <div class="mt-3" style="padding:10px;border:1px solid var(--border,#e5e7eb);border-radius:8px">
+                        @if ($cycle->signoff_decision)
+                            <div class="small">
+                                <strong>Keputusan Sign-off:</strong>
+                                @if ($cycle->signoff_decision === 'accepted')
+                                    <span class="badge badge-passed">Disetujui</span>
+                                @else
+                                    <span class="badge badge-failed">Ditolak</span>
+                                @endif
+                                @if ($cycle->signed_off_at)
+                                    · {{ $cycle->signed_off_at->format('d/m/Y H:i') }}
+                                @endif
+                                @if ($cycle->signoff_notes)
+                                    <div class="muted">Catatan: {{ $cycle->signoff_notes }}</div>
+                                @endif
+                            </div>
+                        @endif
+                        @if (! $cycle->locked)
+                            <form method="POST" action="{{ route('cycles.signoff', $cycle) }}" class="mt-2" style="display:grid;gap:6px">
+                                @csrf
+                                <div class="field">
+                                    <label class="small muted">Catatan keputusan (opsional)</label>
+                                    <input type="text" name="notes" maxlength="2000" class="input" placeholder="Catatan untuk keputusan UAT">
+                                </div>
+                                <div class="flex" style="gap:6px;flex-wrap:wrap">
+                                    <button type="submit" name="decision" value="accepted" class="btn btn-primary btn-sm" @disabled(! $cycle->gate['can_close'])>Setujui Hasil UAT</button>
+                                    <button type="submit" name="decision" value="rejected" class="btn btn-danger btn-sm">Tolak</button>
+                                </div>
+                            </form>
+                        @elseif (auth()->user()->isAdmin())
+                            <form method="POST" action="{{ route('cycles.unlock', $cycle) }}" class="mt-2" data-confirm="Buka kunci ronde ini? Snapshot sign-off tetap tersimpan.">
+                                @csrf
+                                <button type="submit" class="btn btn-secondary btn-sm">Buka Kunci (Admin)</button>
+                            </form>
+                        @endif
+                    </div>
 
                     <form method="POST" action="{{ route('cycles.assign', $cycle) }}" class="mt-3">
                         @csrf

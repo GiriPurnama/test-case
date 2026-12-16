@@ -30,6 +30,8 @@ class StoreTestCaseRequest extends FormRequest
             'build_version' => ['nullable', 'string', 'max:100'],
             'environment' => ['nullable', 'string', 'max:100'],
             'type' => ['required', Rule::in(TestCase::TYPES)],
+            'regression_flag' => ['nullable', 'boolean'],
+            'risk_level' => ['nullable', Rule::in(array_keys(TestCase::RISK_LEVELS))],
             'script_test' => ['required', 'string'],
             'procedure_test' => ['nullable', 'string'],
             'expected_result' => ['nullable', 'string'],

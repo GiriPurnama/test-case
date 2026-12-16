@@ -58,11 +58,13 @@ Route::post('/logout', [LoginController::class, 'destroy'])
 
 Route::get('/guide/{token}', [ManualGuideController::class, 'shared'])->name('manual-guide.shared');
 
-Route::middleware(['auth', 'password.changed'])->group(function () {
+Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(function () {
     Route::redirect('/', '/dashboard');
 
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
 
+    Route::get('/reports/quality', [\App\Http\Controllers\QualityReportController::class, 'index'])->name('reports.quality');
+    Route::get('/portal', [\App\Http\Controllers\PortalController::class, 'index'])->name('portal');
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::get('/profile/notifications', [ProfileController::class, 'notifications'])->name('profile.notifications');
     Route::put('/profile/notifications', [ProfileController::class, 'updateNotifications'])->name('profile.notifications.update');
@@ -89,6 +91,9 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::post('/test-cases/bulk-update', [TestCaseBulkController::class, 'update'])->name('test-cases.bulk-update');
         Route::post('/test-cases/bulk-delete', [TestCaseBulkController::class, 'destroy'])->name('test-cases.bulk-delete');
         Route::post('/test-cases/bulk-copy', [TestCaseBulkController::class, 'copy'])->name('test-cases.bulk-copy');
+        Route::post('/test-cases/bulk-regression', [TestCaseBulkController::class, 'regression'])->name('test-cases.bulk-regression');
+        Route::get('/test-cases/deleted', [TestCaseController::class, 'deleted'])->name('test-cases.deleted');
+        Route::post('/test-cases/deleted/{id}/restore', [TestCaseController::class, 'restore'])->name('test-cases.restore');
         Route::post('/test-cases/bulk-assign-cycle', [TestCaseBulkController::class, 'assignCycle'])->name('test-cases.bulk-assign-cycle');
         Route::post('/test-cases/bulk-assign-requirement', [TestCaseBulkController::class, 'assignRequirement'])->name('test-cases.bulk-assign-requirement');
         Route::post('/test-cases/bulk-assign-tag', [TestCaseBulkController::class, 'assignTag'])->name('test-cases.bulk-assign-tag');
@@ -108,6 +113,12 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::get('/test-cases/{test_case}/automation/status', [TestCaseAutomationController::class, 'status'])->name('test-cases.automation.status');
         Route::delete('/test-cases/{test_case}/automation/recording', [TestCaseAutomationController::class, 'reset'])->name('test-cases.automation.reset');
         Route::put('/test-cases/{test_case}/automation/assertions', [TestCaseAutomationController::class, 'updateAssertions'])->name('test-cases.automation.assertions.update');
+        Route::put('/test-cases/{test_case}/automation/checks', [TestCaseAutomationController::class, 'updateChecks'])->name('test-cases.automation.checks.update');
+        Route::put('/test-cases/{test_case}/automation/data', [TestCaseAutomationController::class, 'updateTestData'])->name('test-cases.automation.data.update');
+        Route::post('/test-cases/{test_case}/automation/versions/{version}/restore', [TestCaseAutomationController::class, 'restoreVersion'])->name('test-cases.automation.versions.restore');
+        Route::post('/test-cases/{test_case}/automation/templates', [TestCaseAutomationController::class, 'storeTemplate'])->name('test-cases.automation.templates.store');
+        Route::post('/test-cases/{test_case}/automation/templates/apply', [TestCaseAutomationController::class, 'applyTemplate'])->name('test-cases.automation.templates.apply');
+        Route::delete('/automation/templates/{template}', [TestCaseAutomationController::class, 'destroyTemplate'])->name('automation.templates.destroy');
         Route::post('/test-cases/{test_case}/automation/steps', [TestCaseAutomationController::class, 'storeStep'])->name('test-cases.automation.steps.store');
         Route::put('/test-cases/{test_case}/automation/steps/{index}', [TestCaseAutomationController::class, 'updateStep'])->name('test-cases.automation.steps.update');
         Route::post('/test-cases/{test_case}/automation/steps/{index}/move', [TestCaseAutomationController::class, 'moveStep'])->name('test-cases.automation.steps.move');
@@ -115,6 +126,9 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::get('/automation', [TestCaseAutomationController::class, 'batchIndex'])->name('automation.batch.index');
         Route::post('/automation/run', [TestCaseAutomationController::class, 'batchRun'])->name('automation.batch.run');
         Route::get('/automation/status', [TestCaseAutomationController::class, 'batchStatus'])->name('automation.batch.status');
+        Route::post('/automation/schedules', [TestCaseAutomationController::class, 'storeSchedule'])->name('automation.schedules.store');
+        Route::post('/automation/schedules/{schedule}/toggle', [TestCaseAutomationController::class, 'toggleSchedule'])->name('automation.schedules.toggle');
+        Route::delete('/automation/schedules/{schedule}', [TestCaseAutomationController::class, 'destroySchedule'])->name('automation.schedules.destroy');
         Route::get('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'index'])->name('test-case-steps.index');
         Route::post('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'store'])->name('test-case-steps.store');
         Route::post('/test-cases/{test_case}/steps/from-template', [TestCaseStepController::class, 'applyTemplate'])->name('test-case-steps.from-template');
@@ -199,6 +213,8 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::delete('/cycles/{cycle}', [UatCycleController::class, 'destroy'])->name('cycles.destroy');
         Route::post('/cycles/{cycle}/assign', [UatCycleController::class, 'assign'])->name('cycles.assign');
         Route::post('/cycles/{cycle}/close', [UatCycleController::class, 'close'])->name('cycles.close');
+        Route::post('/cycles/{cycle}/signoff', [UatCycleController::class, 'signoff'])->name('cycles.signoff');
+        Route::post('/cycles/{cycle}/unlock', [UatCycleController::class, 'unlock'])->middleware('admin')->name('cycles.unlock');
         Route::delete('/cycles/{cycle}/test-cases/{test_case}', [UatCycleController::class, 'remove'])->name('cycles.test-cases.remove');
 
         Route::get('/approvals', [ModuleApprovalController::class, 'index'])->name('approvals.index');
@@ -258,6 +274,11 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::get('/login-history', [LoginHistoryController::class, 'index'])->name('login-history.index');
         Route::get('/audit-trail', [AuditTrailController::class, 'index'])->name('audit-trail.index');
         Route::get('/settings/integrations', [IntegrationSettingsController::class, 'index'])->name('settings.integrations');
+        Route::get('/settings/environments', [\App\Http\Controllers\EnvironmentController::class, 'index'])->name('settings.environments');
+        Route::post('/settings/environments', [\App\Http\Controllers\EnvironmentController::class, 'store'])->name('settings.environments.store');
+        Route::delete('/settings/environments/{environment}', [\App\Http\Controllers\EnvironmentController::class, 'destroy'])->name('settings.environments.destroy');
+        Route::get('/settings/webhooks', [\App\Http\Controllers\WebhookLogController::class, 'index'])->name('settings.webhooks');
+        Route::post('/settings/webhooks/{log}/retry', [\App\Http\Controllers\WebhookLogController::class, 'retry'])->name('settings.webhooks.retry');
         Route::put('/settings/integrations', [IntegrationSettingsController::class, 'update'])->name('settings.integrations.update');
         Route::post('/settings/integrations/test', [IntegrationSettingsController::class, 'test'])->name('settings.integrations.test');
     });

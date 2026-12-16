@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\TestCase;
+use App\Models\WebhookLog;
 use App\Support\WebhookSigner;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -12,6 +13,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class SendTestCaseWebhook implements ShouldBeUnique, ShouldQueue
 {
@@ -69,10 +71,34 @@ class SendTestCaseWebhook implements ShouldBeUnique, ShouldQueue
 
         $body = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-        $response = Http::timeout(10)
-            ->withHeaders(WebhookSigner::headers($body, $this->event, $this->eventId))
-            ->withBody($body, 'application/json')
-            ->post($this->url);
+        try {
+            $response = Http::timeout(10)
+                ->withHeaders(WebhookSigner::headers($body, $this->event, $this->eventId))
+                ->withBody($body, 'application/json')
+                ->post($this->url);
+
+            WebhookLog::create([
+                'event' => $this->event,
+                'url' => $this->url,
+                'subject_type' => 'test_case',
+                'subject_id' => $this->testCase->id,
+                'attempts' => max(1, (int) $this->attempts()),
+                'status_code' => $response->status(),
+                'success' => $response->successful(),
+                'error' => $response->failed() ? Str::limit($response->body(), 500) : null,
+            ]);
+        } catch (\Throwable $exception) {
+            WebhookLog::create([
+                'event' => $this->event,
+                'url' => $this->url,
+                'subject_type' => 'test_case',
+                'subject_id' => $this->testCase->id,
+                'attempts' => max(1, (int) $this->attempts()),
+                'success' => false,
+                'error' => Str::limit($exception->getMessage(), 500),
+            ]);
+            throw $exception;
+        }
 
         if ($response->failed()) {
             Log::warning('Webhook UAT ditolak: '.$response->status(), [

@@ -47,6 +47,8 @@ class TestCaseFilters
             'cycle_id' => self::filled($values['cycle_id'] ?? null) ? (int) $values['cycle_id'] : null,
             'requirement_id' => self::filled($values['requirement_id'] ?? null) ? (int) $values['requirement_id'] : null,
             'finding' => in_array($finding, ['ada', 'tidak'], true) ? $finding : null,
+            'regression' => self::filled($values['regression'] ?? null) && (string) $values['regression'] === '1' ? '1' : null,
+            'risk_level' => self::filled($values['risk_level'] ?? null) ? (string) $values['risk_level'] : null,
         ];
     }
 
