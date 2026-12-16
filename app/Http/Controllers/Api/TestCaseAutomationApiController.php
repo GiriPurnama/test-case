@@ -50,13 +50,49 @@ class TestCaseAutomationApiController extends Controller
             unset($step['secret']);
         }
 
-        if ($recording->isRecording()) {
+        // Terima langkah juga saat status sudah dihentikan dari halaman aplikasi,
+        // agar isian terakhir dari jendela perekam yang sedang ditutup tidak hilang.
+        if ($recording->status !== TestCaseRecording::STATUS_FAILED) {
             $steps = $recording->rawSteps();
             $steps[] = $step;
             $recording->update(['steps' => $steps, 'error' => null]);
         }
 
         return response()->json(['count' => count($recording->rawSteps())]);
+    }
+
+    public function assertion(Request $request, string $token): JsonResponse
+    {
+        $recording = $this->findRecording($token);
+
+        if (! $recording) {
+            return response()->json(['message' => 'Rekaman tidak ditemukan.'], 404);
+        }
+
+        $data = $request->validate([
+            'expected_text' => ['nullable', 'string', 'max:255'],
+            'expected_url' => ['nullable', 'string', 'max:500'],
+            'expected_selector' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $updates = [];
+        foreach (['expected_text', 'expected_url', 'expected_selector'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $value = $data[$field] === null ? null : trim((string) $data[$field]);
+                $updates[$field] = $value === '' ? null : $value;
+            }
+        }
+
+        if ($updates !== []) {
+            $recording->update($updates);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'expected_text' => $recording->expected_text,
+            'expected_url' => $recording->expected_url,
+            'expected_selector' => $recording->expected_selector,
+        ]);
     }
 
     public function finish(Request $request, string $token): JsonResponse
@@ -96,6 +132,7 @@ class TestCaseAutomationApiController extends Controller
         }
 
         return response()->json([
+            'status' => $recording->status,
             'start_url' => $recording->start_url,
             'expected_text' => $recording->expected_text,
             'expected_url' => $recording->expected_url,

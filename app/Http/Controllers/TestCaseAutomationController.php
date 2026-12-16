@@ -51,6 +51,42 @@ class TestCaseAutomationController extends Controller
             ->with('status', 'Jendela perekam dibuka. Lakukan pengujian manual di jendela itu, lalu klik Selesai Rekam.');
     }
 
+    public function stop(TestCase $testCase): RedirectResponse
+    {
+        try {
+            $recording = $this->automation->stopRecording($testCase);
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        if ($recording->status === TestCaseRecording::STATUS_FAILED) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $recording->error ?: 'Perekaman dihentikan.');
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Perekaman dihentikan. Langkah sudah tersimpan dan dapat diedit.');
+    }
+
+    public function cancel(TestCase $testCase): RedirectResponse
+    {
+        try {
+            $this->automation->cancelRecording($testCase);
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Perekaman dibatalkan. Langkah tidak disimpan.');
+    }
+
     public function reset(TestCase $testCase): RedirectResponse
     {
         $testCase->recording()->delete();
@@ -124,6 +160,7 @@ class TestCaseAutomationController extends Controller
     public function updateStep(Request $request, TestCase $testCase, int $index): RedirectResponse
     {
         $data = $request->validate([
+            'action' => ['nullable', 'string', 'in:click,fill,select,check,uncheck,press,wait'],
             'selector' => ['nullable', 'string', 'max:1000'],
             'value' => ['nullable', 'string', 'max:5000'],
             'key' => ['nullable', 'string', 'max:30'],
@@ -140,6 +177,45 @@ class TestCaseAutomationController extends Controller
         return redirect()
             ->route('test-cases.automation.show', $testCase)
             ->with('status', 'Langkah '.(string) ($index + 1).' diperbarui.');
+    }
+
+    public function moveStep(Request $request, TestCase $testCase, int $index): RedirectResponse
+    {
+        $data = $request->validate([
+            'direction' => ['required', 'in:up,down'],
+        ]);
+
+        try {
+            $this->automation->moveStep($testCase, $index, $data['direction']);
+        } catch (RuntimeException $e) {
+            return redirect()
+                ->route('test-cases.automation.show', $testCase)
+                ->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Urutan langkah diperbarui.');
+    }
+
+    public function checkSelector(Request $request, TestCase $testCase): JsonResponse
+    {
+        $data = $request->validate([
+            'selector' => ['required', 'string', 'max:1000'],
+            'index' => ['nullable', 'integer', 'min:0'],
+        ]);
+
+        try {
+            $result = $this->automation->checkSelector(
+                $testCase,
+                (int) ($data['index'] ?? 0),
+                $data['selector']
+            );
+        } catch (RuntimeException $e) {
+            return response()->json(['count' => 0, 'visible' => 0, 'error' => $e->getMessage()], 422);
+        }
+
+        return response()->json($result);
     }
 
     public function destroyStep(TestCase $testCase, int $index): RedirectResponse

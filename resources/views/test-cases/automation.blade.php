@@ -30,8 +30,9 @@
                         Isi URL aplikasi yang diuji, lalu klik <strong>Mulai Rekam</strong>. Jendela browser terbuka —
                         lakukan pengujian seperti biasa (ketik email/username, klik tombol, dan seterusnya). Sistem
                         merekam setiap klik, isian, pilihan, dan tombol Enter. Isian pada kolom password disimpan
-                        terenkripsi dan disamarkan di halaman ini. Setelah selesai, klik
-                        <strong>Selesai Rekam</strong> di pojok kanan bawah jendela perekam.
+                        terenkripsi dan disamarkan di halaman ini. Klik <strong>Tandai Pengecekan</strong> lalu pilih
+                        elemen di halaman untuk menyimpan teks, URL, dan selector sebagai pengecekan hasil. Setelah selesai, klik
+                        <strong>Selesai Rekam</strong> di pojok kanan bawah jendela perekam atau <strong>Berhenti Rekam</strong> di halaman ini.
                     </p>
 
                     <form method="POST" action="{{ route('test-cases.automation.record', $testCase) }}" class="bulk-fields" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
@@ -49,6 +50,22 @@
                             </button>
                         </div>
                     </form>
+
+                    @if ($recording && $recording->isRecording())
+                        <div class="flex" style="gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">
+                            <form method="POST" action="{{ route('test-cases.automation.stop', $testCase) }}"
+                                  data-confirm="Hentikan perekaman? Langkah yang sudah terekam tetap disimpan.">
+                                @csrf
+                                <button type="submit" class="btn btn-danger">Berhenti Rekam</button>
+                            </form>
+                            <form method="POST" action="{{ route('test-cases.automation.cancel', $testCase) }}"
+                                  data-confirm="Batalkan perekaman? Semua langkah yang terekam akan dibuang.">
+                                @csrf
+                                <button type="submit" class="btn btn-secondary">Batalkan Rekam</button>
+                            </form>
+                            <span class="small muted">Berhenti Rekam menyimpan langkah. Batalkan Rekam membuang semua langkah.</span>
+                        </div>
+                    @endif
 
                     <div class="small muted" style="margin-top:10px">
                         Butuh Node.js + Playwright di komputer server: <span class="mono">npm install</span> lalu
@@ -133,8 +150,21 @@
                     @if ($recording && $recording->isRecording())
                         <div class="alert alert-success" style="margin-bottom:12px">
                             <div>
-                                Jendela perekam sedang terbuka. Lakukan pengujian manual di jendela itu lalu klik
-                                <strong>Selesai Rekam</strong>. Halaman ini memperbarui daftar langkah otomatis.
+                                Jendela perekam sedang terbuka. Lakukan pengujian manual di jendela itu, lalu klik
+                                <strong>Selesai Rekam</strong> di jendela perekam atau <strong>Berhenti Rekam</strong> di halaman ini.
+                                Halaman ini memperbarui daftar langkah otomatis.
+                                <div class="flex" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+                                    <form method="POST" action="{{ route('test-cases.automation.stop', $testCase) }}"
+                                          data-confirm="Hentikan perekaman? Langkah yang sudah terekam tetap disimpan.">
+                                        @csrf
+                                        <button type="submit" class="btn btn-danger btn-sm">Berhenti Rekam</button>
+                                    </form>
+                                    <form method="POST" action="{{ route('test-cases.automation.cancel', $testCase) }}"
+                                          data-confirm="Batalkan perekaman? Semua langkah yang terekam akan dibuang.">
+                                        @csrf
+                                        <button type="submit" class="btn btn-secondary btn-sm">Batalkan Rekam</button>
+                                    </form>
+                                </div>
                             </div>
                         </div>
                     @endif
@@ -177,14 +207,24 @@
                                                 @if (! $recording->isRecording())
                                                     <details>
                                                         <summary class="btn btn-secondary btn-sm">Edit</summary>
-                                                        <div style="margin-top:8px;min-width:220px">
-                                                            <form method="POST" action="{{ route('test-cases.automation.steps.update', [$testCase, $i]) }}" style="display:grid;gap:4px;margin-bottom:6px;min-width:220px">
+                                                        <div style="margin-top:8px;min-width:240px">
+                                                            <form method="POST" action="{{ route('test-cases.automation.steps.update', [$testCase, $i]) }}" style="display:grid;gap:4px;margin-bottom:6px;min-width:240px">
                                                                 @csrf
                                                                 @method('PUT')
-                                                                @if ($action !== 'wait')
-                                                                    <label class="small muted" style="display:block">Selector</label>
-                                                                    <input type="text" name="selector" value="{{ $step['selector'] ?? '' }}" style="width:100%;box-sizing:border-box;margin-bottom:6px">
-                                                                @endif
+                                                                <label class="small muted" style="display:block">Aksi</label>
+                                                                <select name="action" style="width:100%;box-sizing:border-box;margin-bottom:6px">
+                                                                    @foreach (['click', 'fill', 'select', 'check', 'uncheck', 'press', 'wait'] as $actionOption)
+                                                                        <option value="{{ $actionOption }}" @selected($action === $actionOption)>{{ $actionOption }}</option>
+                                                                    @endforeach
+                                                                </select>
+                                                                <label class="small muted" style="display:block">Selector / Kelas</label>
+                                                                <input type="text" name="selector" value="{{ $step['selector'] ?? '' }}" style="width:100%;box-sizing:border-box;margin-bottom:4px">
+                                                                <div class="flex" style="gap:4px;margin-bottom:6px;align-items:center">
+                                                                    <button type="button" class="btn btn-secondary btn-sm js-check-selector"
+                                                                            data-url="{{ route('test-cases.automation.selector-check', $testCase) }}"
+                                                                            data-index="{{ $i }}">Cek Selector</button>
+                                                                    <span class="small muted js-check-result" style="min-width:0"></span>
+                                                                </div>
                                                                 @if ($action === 'press' || ! empty($step['key']))
                                                                     <label class="small muted" style="display:block">Tombol</label>
                                                                     <input type="text" name="key" value="{{ $step['key'] ?? '' }}" style="width:100%;box-sizing:border-box;margin-bottom:6px">
@@ -198,11 +238,23 @@
                                                                 @endif
                                                                 <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
                                                             </form>
-                                                            <form method="POST" action="{{ route('test-cases.automation.steps.destroy', [$testCase, $i]) }}" data-confirm="Hapus langkah {{ $i + 1 }}?" style="margin-top:6px">
-                                                                @csrf
-                                                                @method('DELETE')
-                                                                <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
-                                                            </form>
+                                                            <div class="flex" style="gap:6px;margin-top:6px;flex-wrap:wrap">
+                                                                <form method="POST" action="{{ route('test-cases.automation.steps.move', [$testCase, $i]) }}">
+                                                                    @csrf
+                                                                    <input type="hidden" name="direction" value="up">
+                                                                    <button type="submit" class="btn btn-secondary btn-sm" @disabled($i === 0)>Naik</button>
+                                                                </form>
+                                                                <form method="POST" action="{{ route('test-cases.automation.steps.move', [$testCase, $i]) }}">
+                                                                    @csrf
+                                                                    <input type="hidden" name="direction" value="down">
+                                                                    <button type="submit" class="btn btn-secondary btn-sm" @disabled($i === count($recording->displaySteps()) - 1)>Turun</button>
+                                                                </form>
+                                                                <form method="POST" action="{{ route('test-cases.automation.steps.destroy', [$testCase, $i]) }}" data-confirm="Hapus langkah {{ $i + 1 }}?" style="margin-top:0">
+                                                                    @csrf
+                                                                    @method('DELETE')
+                                                                    <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                                                                </form>
+                                                            </div>
                                                         </div>
                                                     </details>
                                                 @endif
@@ -309,6 +361,63 @@
 @endsection
 
 @push('scripts')
+    <script>
+        (function () {
+            document.addEventListener('click', async (event) => {
+                const button = event.target && event.target.closest ? event.target.closest('.js-check-selector') : null;
+                if (!button) {
+                    return;
+                }
+                const form = button.closest('form');
+                const input = form ? form.querySelector('input[name="selector"]') : null;
+                const resultEl = form ? form.querySelector('.js-check-result') : null;
+                const selector = input ? input.value.trim() : '';
+                if (!selector) {
+                    if (resultEl) {
+                        resultEl.textContent = 'Isi selector dulu.';
+                    }
+                    return;
+                }
+                const csrf =
+                    (document.querySelector('meta[name="csrf-token"]') || {}).content ||
+                    (form.querySelector('input[name="_token"]') || {}).value || '';
+                const original = button.textContent;
+                button.disabled = true;
+                button.textContent = 'Mengecek...';
+                if (resultEl) {
+                    resultEl.textContent = '';
+                }
+                try {
+                    const response = await fetch(button.dataset.url, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Accept: 'application/json',
+                            'X-CSRF-TOKEN': csrf,
+                        },
+                        body: JSON.stringify({ selector, index: Number(button.dataset.index || 0) }),
+                    });
+                    const data = await response.json();
+                    if (resultEl) {
+                        if (data.error) {
+                            resultEl.textContent = data.error;
+                        } else if (!data.count) {
+                            resultEl.textContent = 'Tidak cocok (0 elemen).';
+                        } else {
+                            resultEl.textContent = `Cocok: ${data.count} elemen, ${data.visible} tampil.`;
+                        }
+                    }
+                } catch (error) {
+                    if (resultEl) {
+                        resultEl.textContent = 'Gagal mengecek selector.';
+                    }
+                } finally {
+                    button.disabled = false;
+                    button.textContent = original;
+                }
+            });
+        })();
+    </script>
     <script>
         (function () {
             const statusUrl = @json(route('test-cases.automation.status', $testCase));

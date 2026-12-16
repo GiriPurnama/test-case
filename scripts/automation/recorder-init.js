@@ -6,6 +6,9 @@
     window.__testflowRecorder = true;
 
     const seen = [];
+    const pendingFills = new Map();
+    const fillTimers = new Map();
+    const pendingPromises = new Set();
 
     function escapeValue(value) {
         return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -22,6 +25,28 @@
         return raw.trim().replace(/\s+/g, ' ').slice(0, 60);
     }
 
+    function isUnique(selector) {
+        try {
+            return document.querySelectorAll(selector).length === 1;
+        } catch (error) {
+            return false;
+        }
+    }
+
+    const UTILITY_CLASS = /^(is-|has-|ng-|v-|active$|open$|show$|shown$|selected$|hover$|focus$|disabled$|collapsed$|expanded$|loading$|hidden$|sr-only$|visually-hidden$)/;
+
+    function stableClasses(element) {
+        return Array.from(element.classList || []).filter((name) => name && !UTILITY_CLASS.test(name));
+    }
+
+    function classSelector(element, tag) {
+        const classes = stableClasses(element).slice(0, 2);
+        if (!classes.length) {
+            return null;
+        }
+        return tag + '.' + classes.map((name) => CSS.escape(name)).join('.');
+    }
+
     function selectorFor(element) {
         if (!element || element.nodeType !== 1) {
             return null;
@@ -35,9 +60,28 @@
         }
         const tag = element.tagName.toLowerCase();
         const name = element.getAttribute('name');
+        const type = element.getAttribute('type');
+
+        // Utamakan selector berbasis nama class agar mudah dikenali dan diedit.
+        const classSel = classSelector(element, tag);
+        if (classSel) {
+            let candidate = classSel;
+            if (tag === 'input' && type) {
+                candidate += `[type="${escapeValue(type)}"]`;
+            }
+            if (name) {
+                candidate += `[name="${escapeValue(name)}"]`;
+            }
+            if (isUnique(candidate)) {
+                return candidate;
+            }
+            if (isUnique(classSel)) {
+                return classSel;
+            }
+        }
+
         if (name) {
             let selector = `${tag}[name="${escapeValue(name)}"]`;
-            const type = element.getAttribute('type');
             if (tag === 'input' && type) {
                 selector += `[type="${escapeValue(type)}"]`;
             }
@@ -54,6 +98,12 @@
         if (tag === 'button' || tag === 'a' || element.getAttribute('role') === 'button') {
             const text = textOf(element);
             if (text) {
+                if (classSel) {
+                    const byClassText = `${classSel}:has-text("${escapeValue(text)}")`;
+                    if (isUnique(byClassText)) {
+                        return byClassText;
+                    }
+                }
                 return `${tag}:has-text("${escapeValue(text)}")`;
             }
         }
@@ -64,6 +114,10 @@
             if (current.id) {
                 parts.unshift('#' + CSS.escape(current.id));
                 break;
+            }
+            const cls = stableClasses(current).slice(0, 1)[0];
+            if (cls) {
+                part += '.' + CSS.escape(cls);
             }
             const parent = current.parentElement;
             if (parent) {
@@ -81,24 +135,171 @@
     function send(step) {
         const key = JSON.stringify([step.action, step.selector, step.value ?? '', step.key ?? '']);
         if (seen.length && seen[seen.length - 1] === key) {
-            return;
+            return Promise.resolve();
         }
         seen.push(key);
         step.url = location.href;
         if (typeof window.__testflowRecord === 'function') {
-            window.__testflowRecord(step).catch(() => {});
+            const result = window.__testflowRecord(step);
+            if (result && typeof result.then === 'function') {
+                pendingPromises.add(result);
+                const cleanup = () => pendingPromises.delete(result);
+                result.then(cleanup, cleanup);
+            }
+            return result;
         }
+        return Promise.resolve();
     }
 
     function fromRecorderUi(target) {
         return !!(target && target.closest && target.closest('[data-testflow-recorder]'));
     }
 
+    let picking = false;
+    let pickingButton = null;
+
+    function assertTextOf(element) {
+        if (element.matches && element.matches('input, textarea, select')) {
+            return (element.getAttribute('aria-label') || element.getAttribute('placeholder') || '').trim().slice(0, 120);
+        }
+        const raw = element.innerText || element.textContent || element.getAttribute('aria-label') || '';
+        return raw.trim().replace(/\s+/g, ' ').slice(0, 120);
+    }
+
+    function setPicking(next) {
+        picking = next;
+        if (document.body) {
+            document.body.style.cursor = picking ? 'crosshair' : '';
+        }
+        if (pickingButton) {
+            pickingButton.textContent = picking ? 'Klik elemen di halaman...' : 'Tandai Pengecekan';
+            pickingButton.style.background = picking ? '#059669' : '#334155';
+        }
+    }
+
+    function captureAssertion(target) {
+        const selector = selectorFor(target);
+        const payload = { expected_url: location.pathname + location.search };
+        const text = assertTextOf(target);
+        if (text) {
+            payload.expected_text = text;
+        }
+        if (selector) {
+            payload.expected_selector = selector;
+        }
+        setPicking(false);
+        const bar = document.getElementById('testflow-recorder-bar');
+        const status = bar ? bar.querySelector('[data-testflow-recorder-status]') : null;
+        if (status) {
+            status.textContent = 'Menyimpan pengecekan...';
+        }
+        if (typeof window.__testflowAssert === 'function') {
+            Promise.resolve(window.__testflowAssert(payload))
+                .then((result) => {
+                    if (status) {
+                        status.textContent = result ? `Pengecekan tersimpan: ${selector || '-'}` : 'Gagal menyimpan pengecekan.';
+                    }
+                })
+                .catch(() => {
+                    if (status) {
+                        status.textContent = 'Gagal menyimpan pengecekan.';
+                    }
+                });
+        }
+    }
+
+    function isTextInput(element) {
+        return (
+            !!element.matches &&
+            element.matches(
+                'input:not([type="file"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea'
+            )
+        );
+    }
+
+    function queueFill(element, immediate) {
+        const selector = selectorFor(element);
+        if (!selector) {
+            return;
+        }
+        const secret = element.matches('input[type="password"]');
+        const step = {
+            action: 'fill',
+            selector,
+            value: element.value,
+            ...(secret ? { secret: true } : {}),
+        };
+        pendingFills.set(selector, step);
+        clearTimeout(fillTimers.get(selector));
+        fillTimers.delete(selector);
+        if (immediate) {
+            flushSelector(selector);
+            return;
+        }
+        // Kolom password hanya dikirim saat blur / selesai rekam.
+        if (secret) {
+            return;
+        }
+        fillTimers.set(
+            selector,
+            setTimeout(() => {
+                fillTimers.delete(selector);
+                flushSelector(selector);
+            }, 500)
+        );
+    }
+
+    function flushSelector(selector) {
+        const step = pendingFills.get(selector);
+        if (!step) {
+            return;
+        }
+        pendingFills.delete(selector);
+        clearTimeout(fillTimers.get(selector));
+        fillTimers.delete(selector);
+        send(step);
+    }
+
+    // Dipanggil skrip Node sebelum menutup jendela perekam, agar isian terakhir ikut tersimpan.
+    window.__testflowFlush = function () {
+        for (const selector of Array.from(pendingFills.keys())) {
+            flushSelector(selector);
+        }
+        return Promise.all(Array.from(pendingPromises)).catch(() => {});
+    };
+
+    document.addEventListener(
+        'input',
+        (event) => {
+            const element = event.target;
+            if (!element || !element.matches || fromRecorderUi(element)) {
+                return;
+            }
+            if (isTextInput(element)) {
+                queueFill(element, false);
+            }
+        },
+        true
+    );
+
     document.addEventListener(
         'click',
         (event) => {
             const raw = event.target;
-            if (!raw || !raw.closest || fromRecorderUi(raw)) {
+            if (!raw || !raw.closest) {
+                return;
+            }
+            if (picking) {
+                if (fromRecorderUi(raw)) {
+                    return;
+                }
+                event.preventDefault();
+                event.stopPropagation();
+                event.stopImmediatePropagation();
+                captureAssertion(raw.closest('button, a, [role="button"], input, select, textarea, label') || raw);
+                return;
+            }
+            if (fromRecorderUi(raw)) {
                 return;
             }
             if (raw.closest('select, option, label, datalist')) {
@@ -129,18 +330,8 @@
                 send({ action: 'select', selector: selectorFor(element), value: element.value });
             } else if (element.matches('input[type="checkbox"], input[type="radio"]')) {
                 send({ action: element.checked ? 'check' : 'uncheck', selector: selectorFor(element) });
-            } else if (
-                element.matches(
-                    'input:not([type="file"]):not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="checkbox"]):not([type="radio"]), textarea'
-                )
-            ) {
-                const secret = element.matches('input[type="password"]');
-                send({
-                    action: 'fill',
-                    selector: selectorFor(element),
-                    value: element.value,
-                    ...(secret ? { secret: true } : {}),
-                });
+            } else if (isTextInput(element)) {
+                queueFill(element, true);
             }
         },
         true
@@ -185,21 +376,45 @@
         dot.style.cssText = 'color:#ef4444;font-size:12px;';
         const label = document.createElement('span');
         label.textContent = 'Merekam TestFlow';
+        const status = document.createElement('span');
+        status.setAttribute('data-testflow-recorder-status', '1');
+        status.style.cssText = 'color:#a7f3d0;font-size:12px;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        const pickButton = document.createElement('button');
+        pickButton.type = 'button';
+        pickButton.textContent = 'Tandai Pengecekan';
+        pickButton.style.cssText =
+            'background:#334155;color:#fff;border:0;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer;';
+        pickButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            setPicking(!picking);
+            if (!picking && status) {
+                status.textContent = '';
+            }
+        });
+        pickingButton = pickButton;
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = 'Selesai Rekam';
         button.style.cssText =
             'background:#2563eb;color:#fff;border:0;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer;';
-        button.addEventListener('click', (event) => {
+        button.addEventListener('click', async (event) => {
             event.preventDefault();
             event.stopPropagation();
             button.textContent = 'Menyimpan...';
             button.disabled = true;
+            if (typeof window.__testflowFlush === 'function') {
+                try {
+                    await window.__testflowFlush();
+                } catch (error) {
+                    // lanjutkan proses selesai
+                }
+            }
             if (typeof window.__testflowFinish === 'function') {
                 window.__testflowFinish();
             }
         });
-        bar.append(dot, label, button);
+        bar.append(dot, label, status, pickButton, button);
         document.body.appendChild(bar);
     }
 

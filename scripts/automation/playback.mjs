@@ -124,50 +124,46 @@ export async function runPlayback(config) {
 
         await page.goto(config.start_url, { waitUntil: 'domcontentloaded', timeout: 45000 });
 
+        const stepTimeout = Math.max(1000, Number(process.env.AUTOMATION_STEP_TIMEOUT) || 15000);
         let index = 0;
         for (const step of steps) {
             index++;
             const locator = step.selector ? page.locator(step.selector).first() : null;
             try {
+                if (step.action !== 'wait') {
+                    if (!locator) {
+                        throw new Error('Selector kosong.');
+                    }
+                    // Tunggu elemen tampil dulu sebelum beraksi agar halaman sempat memuat.
+                    try {
+                        await locator.waitFor({ state: 'visible', timeout: stepTimeout });
+                    } catch {
+                        throw new Error(
+                            `Elemen tidak ditemukan atau tidak tampil dalam ${Math.round(stepTimeout / 1000)} detik: ${step.selector}`
+                        );
+                    }
+                }
                 switch (step.action) {
                     case 'wait':
                         await page.waitForTimeout(Math.min(60000, Math.max(0, Number(step.value) || 1000)));
                         break;
                     case 'click':
-                        if (!locator) {
-                            throw new Error('Selector kosong.');
-                        }
-                        await locator.click({ timeout: 10000 });
+                        await locator.click({ timeout: stepTimeout });
                         break;
                     case 'fill':
-                        if (!locator) {
-                            throw new Error('Selector kosong.');
-                        }
-                        await locator.fill(String(step.value ?? ''), { timeout: 10000 });
+                        await locator.fill(String(step.value ?? ''), { timeout: stepTimeout });
                         break;
                     case 'select':
-                        if (!locator) {
-                            throw new Error('Selector kosong.');
-                        }
-                        await locator.selectOption(String(step.value ?? ''), { timeout: 10000 });
+                        await locator.selectOption(String(step.value ?? ''), { timeout: stepTimeout });
                         break;
                     case 'check':
-                        if (!locator) {
-                            throw new Error('Selector kosong.');
-                        }
-                        await locator.check({ timeout: 10000 });
+                        await locator.check({ timeout: stepTimeout });
                         break;
                     case 'uncheck':
-                        if (!locator) {
-                            throw new Error('Selector kosong.');
-                        }
-                        await locator.uncheck({ timeout: 10000 });
+                        await locator.uncheck({ timeout: stepTimeout });
                         break;
                     case 'press':
-                        if (!locator) {
-                            throw new Error('Selector kosong.');
-                        }
-                        await locator.press(step.key || 'Enter', { timeout: 10000 });
+                        await locator.press(step.key || 'Enter', { timeout: stepTimeout });
                         break;
                     default:
                         throw new Error(`Aksi tidak dikenal: ${step.action}`);
@@ -189,6 +185,8 @@ export async function runPlayback(config) {
                     status: 'failed',
                     message: detail,
                 });
+                // Simpan screenshot saat langkah gagal untuk evidence.
+                screenshot = await page.screenshot({ type: 'png', fullPage: false }).catch(() => null);
                 throw new Error(`Langkah ${index} (${step.action} ${step.selector ?? '-'}) gagal: ${detail}`);
             }
         }

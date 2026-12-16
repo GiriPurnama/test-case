@@ -23,6 +23,7 @@ Route::middleware(['uat.api', 'throttle:uat-api'])->group(function () {
 Route::prefix('automation/recordings/{token}')->group(function () {
     Route::post('/steps', [TestCaseAutomationApiController::class, 'appendStep'])->name('api.automation.steps');
     Route::post('/finish', [TestCaseAutomationApiController::class, 'finish'])->name('api.automation.finish');
+    Route::post('/assertion', [TestCaseAutomationApiController::class, 'assertion'])->name('api.automation.assertion');
     Route::get('/config', [TestCaseAutomationApiController::class, 'config'])->name('api.automation.config');
     Route::post('/result', [TestCaseAutomationApiController::class, 'result'])->name('api.automation.result');
 });

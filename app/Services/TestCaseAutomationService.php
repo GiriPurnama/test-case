@@ -59,6 +59,42 @@ class TestCaseAutomationService
     }
 
     /**
+     * Hentikan sesi rekam dari halaman aplikasi. Langkah yang sudah masuk tetap disimpan.
+     */
+    public function stopRecording(TestCase $testCase): TestCaseRecording
+    {
+        $recording = $testCase->recording;
+
+        if (! $recording || ! $recording->isRecording()) {
+            throw new RuntimeException('Tidak ada perekaman yang sedang berlangsung.');
+        }
+
+        $hasSteps = $recording->rawSteps() !== [];
+
+        $recording->update([
+            'status' => $hasSteps ? TestCaseRecording::STATUS_RECORDED : TestCaseRecording::STATUS_FAILED,
+            'error' => $hasSteps ? null : 'Belum ada langkah yang terekam.',
+            'recorded_at' => now(),
+        ]);
+
+        return $recording->fresh();
+    }
+
+    /**
+     * Batalkan sesi rekam dan buang semua langkahnya.
+     */
+    public function cancelRecording(TestCase $testCase): void
+    {
+        $recording = $testCase->recording;
+
+        if (! $recording || ! $recording->isRecording()) {
+            throw new RuntimeException('Tidak ada perekaman yang sedang berlangsung.');
+        }
+
+        $testCase->recording()->delete();
+    }
+
+    /**
      * Jalankan ulang langkah rekaman secara otomatis.
      */
     public function startRun(TestCase $testCase, ?User $user): TestCaseAutomationRun
@@ -217,6 +253,18 @@ class TestCaseAutomationService
             $step['selector'] = $selector !== '' ? $selector : null;
         }
 
+        if (array_key_exists('action', $data)) {
+            $action = trim((string) ($data['action'] ?? ''));
+            if ($action !== '' && in_array($action, self::ALLOWED_ACTIONS, true) && $action !== ($step['action'] ?? '')) {
+                $step['action'] = $action;
+                unset($step['secret'], $step['key'], $step['text']);
+                if ($action === 'wait') {
+                    $step['selector'] = null;
+                    $step['value'] = (string) max(0, min(60000, (int) ($step['value'] ?? 1000)));
+                }
+            }
+        }
+
         if (array_key_exists('key', $data)) {
             $key = trim((string) ($data['key'] ?? ''));
             if ($key !== '') {
@@ -240,6 +288,64 @@ class TestCaseAutomationService
         $recording->update(['steps' => array_values($steps)]);
 
         return $recording->fresh();
+    }
+
+    /**
+     * Pindahkan satu langkah ke atas atau ke bawah.
+     */
+    public function moveStep(TestCase $testCase, int $index, string $direction): TestCaseRecording
+    {
+        $recording = $this->editableRecording($testCase);
+        $steps = $recording->rawSteps();
+
+        if (! array_key_exists($index, $steps)) {
+            throw new RuntimeException('Langkah tidak ditemukan.');
+        }
+
+        $target = $direction === 'up' ? $index - 1 : $index + 1;
+        if (! array_key_exists($target, $steps)) {
+            throw new RuntimeException($direction === 'up'
+                ? 'Langkah sudah berada di paling atas.'
+                : 'Langkah sudah berada di paling bawah.');
+        }
+
+        [$steps[$index], $steps[$target]] = [$steps[$target], $steps[$index]];
+        $recording->update(['steps' => array_values($steps)]);
+
+        return $recording->fresh();
+    }
+
+    /**
+     * Cek apakah selector cocok dengan elemen di halaman setelah langkah sebelumnya.
+     *
+     * @return array{count:int, visible:int, error:?string}
+     */
+    public function checkSelector(TestCase $testCase, int $index, string $selector): array
+    {
+        $recording = $this->editableRecording($testCase);
+        $selector = trim($selector);
+
+        if ($selector === '') {
+            throw new RuntimeException('Selector kosong.');
+        }
+
+        $result = $this->runNodeJson(
+            [
+                $this->nodeBinary(),
+                base_path('scripts/automation/check-selector.mjs'),
+                '--token='.$recording->token,
+                '--api='.rtrim(url('/'), '/'),
+                '--index='.(string) $index,
+                '--selector='.$selector,
+            ],
+            45000
+        );
+
+        return [
+            'count' => (int) ($result['count'] ?? 0),
+            'visible' => (int) ($result['visible'] ?? 0),
+            'error' => isset($result['error']) ? (string) $result['error'] : null,
+        ];
     }
 
     /**
@@ -407,6 +513,73 @@ class TestCaseAutomationService
                 throw new RuntimeException('Proses Node gagal dijalankan: '.Str::limit($error, 500));
             }
         }
+    }
+
+    private const ALLOWED_ACTIONS = ['click', 'fill', 'select', 'check', 'uncheck', 'press', 'wait'];
+
+    /**
+     * Jalankan skrip Node dan baca baris JSON terakhir dari keluarannya.
+     *
+     * @param  array<int, string>  $command
+     * @return array<string, mixed>
+     */
+    protected function runNodeJson(array $command, int $timeoutMs): array
+    {
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
+
+        $env = getenv();
+        $process = @proc_open($command, $descriptors, $pipes, base_path(), is_array($env) ? $env : null);
+
+        if (! is_resource($process)) {
+            throw new RuntimeException('Proses Node tidak dapat dijalankan.');
+        }
+
+        fclose($pipes[0]);
+        stream_set_blocking($pipes[1], false);
+        stream_set_blocking($pipes[2], false);
+
+        $stdout = '';
+        $stderr = '';
+        $deadline = microtime(true) + $timeoutMs / 1000;
+        $exitCode = null;
+
+        while (true) {
+            $stdout .= (string) stream_get_contents($pipes[1]);
+            $stderr .= (string) stream_get_contents($pipes[2]);
+            $status = proc_get_status($process);
+
+            if (! $status['running']) {
+                $exitCode = $status['exitcode'];
+                break;
+            }
+
+            if (microtime(true) > $deadline) {
+                proc_terminate($process);
+                throw new RuntimeException('Pengecekan selector terlalu lama (melebihi batas waktu).');
+            }
+
+            usleep(100_000);
+        }
+
+        $stdout .= (string) stream_get_contents($pipes[1]);
+        $stderr .= (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($process);
+
+        $lines = array_values(array_filter(array_map('trim', explode("\n", $stdout)), fn ($line) => $line !== ''));
+        $decoded = $lines !== [] ? json_decode((string) end($lines), true) : null;
+
+        if (! is_array($decoded)) {
+            $detail = trim($stderr) !== '' ? trim($stderr) : trim($stdout);
+            throw new RuntimeException('Pengecekan selector gagal: '.(Str::limit($detail, 300) ?: 'tidak ada keluaran.'));
+        }
+
+        return $decoded;
     }
 
     protected function nodeBinary(): string
