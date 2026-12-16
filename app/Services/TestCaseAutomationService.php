@@ -45,13 +45,13 @@ class TestCaseAutomationService
         $recording->save();
 
         try {
-            RunAutomationProcess::dispatch([
+            $this->runProcess([
                 $this->nodeBinary(),
                 base_path('scripts/automation/record.mjs'),
                 '--token='.$recording->token,
                 '--url='.$startUrl,
-                '--api='.rtrim(url('/'), '/'),
-            ], null, null, $recording->id);
+                '--api='.$this->applicationBaseUrl(),
+            ]);
         } catch (\Throwable $e) {
             $recording->update([
                 'status' => TestCaseRecording::STATUS_FAILED,
@@ -100,8 +100,10 @@ class TestCaseAutomationService
 
     /**
      * Jalankan ulang langkah rekaman secara otomatis.
+     *
+     * @param  bool|null  $headed  true berarti jendela browser terlihat, null memakai bawaan konfigurasi.
      */
-    public function startRun(TestCase $testCase, ?User $user): TestCaseAutomationRun
+    public function startRun(TestCase $testCase, ?User $user, ?bool $headed = null): TestCaseAutomationRun
     {
         $recording = $testCase->recording;
 
@@ -123,13 +125,14 @@ class TestCaseAutomationService
         ]);
 
         try {
-            RunAutomationProcess::dispatch([
+            $this->runProcess([
                 $this->nodeBinary(),
                 base_path('scripts/automation/run.mjs'),
                 '--token='.$recording->token,
-                '--api='.rtrim(url('/'), '/'),
+                '--api='.$this->applicationBaseUrl(),
                 '--base-url='.($this->environmentBaseUrl($testCase) ?? ''),
-            ], $run->id, null, null);
+                $this->resolveHeaded($headed) ? '--headed' : '--headless',
+            ]);
         } catch (\Throwable $e) {
             $run->update([
                 'status' => TestCaseAutomationRun::STATUS_FAILED,
@@ -142,8 +145,10 @@ class TestCaseAutomationService
 
     /**
      * Jalankan semua test case yang punya rekaman langkah, satu per satu.
+     *
+     * @param  bool|null  $headed  true berarti jendela browser terlihat, null memakai bawaan konfigurasi.
      */
-    public function startBatch(?User $user, ?int $projectId = null): TestCaseAutomationBatch
+    public function startBatch(?User $user, ?int $projectId = null, ?bool $headed = null): TestCaseAutomationBatch
     {
         if (TestCaseAutomationBatch::query()->where('status', TestCaseAutomationBatch::STATUS_RUNNING)->exists()) {
             throw new RuntimeException('Uji otomatis massal masih berjalan. Tunggu sampai selesai.');
@@ -188,12 +193,13 @@ class TestCaseAutomationService
         }
 
         try {
-            RunAutomationProcess::dispatch([
+            $this->runProcess([
                 $this->nodeBinary(),
                 base_path('scripts/automation/run-batch.mjs'),
                 '--token='.$batch->token,
-                '--api='.rtrim(url('/'), '/'),
-            ], null, $batch->id, null);
+                '--api='.$this->applicationBaseUrl(),
+                $this->resolveHeaded($headed) ? '--headed' : '--headless',
+            ]);
         } catch (\Throwable $e) {
             $message = 'Tidak dapat menjalankan browser otomatis: '.$e->getMessage();
             $batch->runs()->where('status', TestCaseAutomationRun::STATUS_RUNNING)->update([
@@ -492,7 +498,7 @@ class TestCaseAutomationService
                 $this->nodeBinary(),
                 base_path('scripts/automation/check-selector.mjs'),
                 '--token='.$recording->token,
-                '--api='.rtrim(url('/'), '/'),
+                '--api='.$this->applicationBaseUrl(),
                 '--index='.(string) $index,
                 '--selector='.$selector,
             ],
@@ -921,5 +927,37 @@ class TestCaseAutomationService
     protected function nodeBinary(): string
     {
         return (string) (config('uat.automation_node') ?: env('AUTOMATION_NODE_BINARY', 'node'));
+    }
+
+    /**
+     * Apakah jendela browser harus terlihat saat uji otomatis berjalan.
+     * Null memakai bawaan konfigurasi (uat.automation_headless).
+     */
+    protected function resolveHeaded(?bool $headed = null): bool
+    {
+        if ($headed !== null) {
+            return $headed;
+        }
+
+        return ! (bool) config('uat.automation_headless', false);
+    }
+
+    /**
+     * URL dasar aplikasi yang dapat dijangkau skrip Node (memakai host:port request bila tersedia).
+     */
+    protected function applicationBaseUrl(): string
+    {
+        if (! app()->runningInConsole()) {
+            try {
+                $request = request();
+                if ($request) {
+                    return rtrim($request->getSchemeAndHttpHost(), '/');
+                }
+            } catch (\Throwable $e) {
+                // abaikan dan pakai fallback
+            }
+        }
+
+        return rtrim((string) config('app.url', 'http://localhost'), '/');
     }
 }

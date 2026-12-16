@@ -144,6 +144,83 @@ class TestCaseAutomationTest extends BaseTestCase
         $this->assertSame(0, TestCaseAutomationRun::count());
     }
 
+    public function test_run_shows_browser_when_checkbox_is_checked(): void
+    {
+        $user = User::factory()->create();
+        $case = TestCase::factory()->create();
+
+        $this->mock(TestCaseAutomationService::class, function ($mock) use ($user, $case) {
+            $mock->shouldReceive('startRun')
+                ->once()
+                ->withArgs(function (TestCase $passedCase, ?User $passedUser, ?bool $headed) use ($case, $user) {
+                    return $passedCase->is($case)
+                        && $passedUser->is($user)
+                        && $headed === true;
+                })
+                ->andReturn(new TestCaseAutomationRun(['status' => TestCaseAutomationRun::STATUS_RUNNING]));
+        });
+
+        $this->actingAs($user)
+            ->post(route('test-cases.automation.run', $case), ['headed' => '1'])
+            ->assertRedirect(route('test-cases.automation.show', $case))
+            ->assertSessionHas('status');
+    }
+
+    public function test_run_can_execute_without_visible_browser(): void
+    {
+        $user = User::factory()->create();
+        $case = TestCase::factory()->create();
+
+        $this->mock(TestCaseAutomationService::class, function ($mock) {
+            $mock->shouldReceive('startRun')
+                ->once()
+                ->withArgs(fn (TestCase $passedCase, ?User $passedUser, ?bool $headed) => $headed === false)
+                ->andReturn(new TestCaseAutomationRun(['status' => TestCaseAutomationRun::STATUS_RUNNING]));
+        });
+
+        $this->actingAs($user)
+            ->post(route('test-cases.automation.run', $case), ['headed' => '0'])
+            ->assertRedirect(route('test-cases.automation.show', $case))
+            ->assertSessionHas('status');
+    }
+
+    public function test_run_defaults_to_visible_browser_when_option_is_absent(): void
+    {
+        $user = User::factory()->create();
+        $case = TestCase::factory()->create();
+
+        config(['uat.automation_headless' => false]);
+
+        $this->mock(TestCaseAutomationService::class, function ($mock) {
+            $mock->shouldReceive('startRun')
+                ->once()
+                ->withArgs(fn (TestCase $passedCase, ?User $passedUser, ?bool $headed) => $headed === true)
+                ->andReturn(new TestCaseAutomationRun(['status' => TestCaseAutomationRun::STATUS_RUNNING]));
+        });
+
+        $this->actingAs($user)
+            ->post(route('test-cases.automation.run', $case))
+            ->assertRedirect(route('test-cases.automation.show', $case));
+    }
+
+    public function test_automation_page_offers_browser_visibility_toggle(): void
+    {
+        $user = User::factory()->create();
+        $case = TestCase::factory()->create();
+        $this->makeRecording($case, [
+            'status' => TestCaseRecording::STATUS_RECORDED,
+            'steps' => [['action' => 'click', 'selector' => '#login']],
+        ]);
+
+        config(['uat.automation_headless' => false]);
+
+        $this->actingAs($user)
+            ->get(route('test-cases.automation.show', $case))
+            ->assertOk()
+            ->assertSee('Tampilkan browser')
+            ->assertSee('name="headed"', false);
+    }
+
     public function test_status_endpoint_exposes_recording_and_latest_run(): void
     {
         $user = User::factory()->create();

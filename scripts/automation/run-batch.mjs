@@ -2,9 +2,9 @@
  * Penjalan uji otomatis massal: menjalankan semua rekaman dalam satu batch
  * satu per satu.
  *
- *   node scripts/automation/run-batch.mjs --token=<batch_token> --api=<base_url>
+ *   node scripts/automation/run-batch.mjs --token=<batch_token> --api=<base_url> [--headed|--headless]
  */
-import { executeRecording, shortError } from './playback.mjs';
+import { executeRecording, headlessFromArgs, shortError } from './playback.mjs';
 
 const args = Object.fromEntries(
     process.argv.slice(2).map((arg) => {
@@ -23,6 +23,7 @@ if (!token || !api) {
 
 const base = `${api.replace(/\/$/, '')}/api/automation/batches/${token}`;
 const timeoutMs = Math.max(5000, Number(process.env.AUTOMATION_TEST_TIMEOUT) || 120000);
+const headless = headlessFromArgs(args);
 let exitCode = 0;
 
 try {
@@ -42,7 +43,7 @@ try {
         }
         number++;
         console.log(`[batch] (${number}/${recordings.length}) menjalankan rekaman...`);
-        const result = await executeRecording(api, item.token, { timeoutMs });
+        const result = await executeRecording(api, item.token, { timeoutMs, headless });
         console.log(`[batch] (${number}/${recordings.length}) ${result.status}: ${result.message}`);
         if (result.status !== 'passed') {
             exitCode = 1;

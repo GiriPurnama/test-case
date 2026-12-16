@@ -39,7 +39,7 @@
                         @csrf
                         <div class="field" style="flex:2;min-width:280px">
                             <label for="start_url">URL Awal Aplikasi</label>
-                            <input type="url" id="start_url" name="start_url" required
+                            <input type="url" id="start_url" name="start_url" required class="input"
                                    placeholder="https://aplikasi-anda.example/login"
                                    value="{{ old('start_url', $recording?->start_url) }}">
                             <div class="hint">Halaman pertama yang dibuka saat merekam dan saat dijalankan ulang.</div>
@@ -89,31 +89,31 @@
                             @method('PUT')
                             <div class="field">
                                 <label for="expected_text">Teks tampil di halaman</label>
-                                <input type="text" id="expected_text" name="expected_text" maxlength="255"
+                                <input type="text" id="expected_text" name="expected_text" maxlength="255" class="input"
                                        placeholder="mis. Dashboard"
                                        value="{{ old('expected_text', $recording->expected_text) }}">
                             </div>
                             <div class="field">
                                 <label for="expected_url">URL halaman memuat</label>
-                                <input type="text" id="expected_url" name="expected_url" maxlength="500"
+                                <input type="text" id="expected_url" name="expected_url" maxlength="500" class="input"
                                        placeholder="mis. /dashboard"
                                        value="{{ old('expected_url', $recording->expected_url) }}">
                             </div>
                             <div class="field">
                                 <label for="expected_selector">Elemen tampil (selector)</label>
-                                <input type="text" id="expected_selector" name="expected_selector" maxlength="1000"
+                                <input type="text" id="expected_selector" name="expected_selector" maxlength="1000" class="input"
                                        placeholder="mis. #dashboard atau h1:has-text(&quot;Beranda&quot;)"
                                        value="{{ old('expected_selector', $recording->expected_selector) }}">
                             </div>
                             <div class="field">
                                 <label for="expected_value_selector">Selector kolom input</label>
-                                <input type="text" id="expected_value_selector" name="expected_value_selector" maxlength="1000"
+                                <input type="text" id="expected_value_selector" name="expected_value_selector" maxlength="1000" class="input"
                                        placeholder="mis. #email"
                                        value="{{ old('expected_value_selector', $recording->expected_value_selector) }}">
                             </div>
                             <div class="field">
                                 <label for="expected_value">Nilai input yang diharapkan</label>
-                                <input type="text" id="expected_value" name="expected_value" maxlength="255"
+                                <input type="text" id="expected_value" name="expected_value" maxlength="255" class="input"
                                        placeholder="mis. tester@example.com"
                                        value="{{ old('expected_value', $recording->expected_value) }}">
                             </div>
@@ -136,7 +136,7 @@
                                 <table class="data">
                                     <thead>
                                         <tr>
-                                            <th style="width:130px">Tipe</th>
+                                            <th style="width:160px">Tipe</th>
                                             <th>Selector (jika perlu)</th>
                                             <th>Nilai / Teks diharapkan</th>
                                             <th style="width:100px">Status</th>
@@ -149,14 +149,14 @@
                                             @php($checkResult = $checkId !== '' ? ($checkResults[$checkId] ?? null) : null)
                                             <tr>
                                                 <td>
-                                                    <select name="checks[{{ $ci }}][type]" style="width:100%">
+                                                    <select name="checks[{{ $ci }}][type]" class="select">
                                                         @foreach (['text' => 'Teks tampil', 'url' => 'URL memuat', 'selector' => 'Elemen tampil', 'value' => 'Nilai input'] as $typeValue => $typeLabel)
                                                             <option value="{{ $typeValue }}" @selected(($check['type'] ?? 'text') === $typeValue)>{{ $typeLabel }}</option>
                                                         @endforeach
                                                     </select>
                                                 </td>
-                                                <td><input type="text" name="checks[{{ $ci }}][selector]" value="{{ $check['selector'] ?? '' }}" style="width:100%;box-sizing:border-box"></td>
-                                                <td><input type="text" name="checks[{{ $ci }}][expected]" value="{{ $check['expected'] ?? '' }}" style="width:100%;box-sizing:border-box"></td>
+                                                <td><input type="text" name="checks[{{ $ci }}][selector]" class="input" value="{{ $check['selector'] ?? '' }}"></td>
+                                                <td><input type="text" name="checks[{{ $ci }}][expected]" class="input" value="{{ $check['expected'] ?? '' }}"></td>
                                                 <td>
                                                     @if ($checkResult && ($checkResult['status'] ?? '') === 'ok')
                                                         <span class="badge badge-passed">Lulus</span>
@@ -168,20 +168,20 @@
                                                 </td>
                                                 <td>
                                                     <input type="hidden" name="checks[{{ $ci }}][id]" value="{{ $checkId }}">
-                                                    <label class="small"><input type="checkbox" name="checks[{{ $ci }}][_delete]" value="1"> Hapus</label>
+                                                    <label class="checkbox small"><input type="checkbox" name="checks[{{ $ci }}][_delete]" value="1"> Hapus</label>
                                                 </td>
                                             </tr>
                                         @endforeach
                                         <tr>
                                             <td>
-                                                <select name="checks[{{ count($existingChecks) }}][type]" style="width:100%">
+                                                <select name="checks[{{ count($existingChecks) }}][type]" class="select">
                                                     @foreach (['text' => 'Teks tampil', 'url' => 'URL memuat', 'selector' => 'Elemen tampil', 'value' => 'Nilai input'] as $typeValue => $typeLabel)
                                                         <option value="{{ $typeValue }}">{{ $typeLabel }}</option>
                                                     @endforeach
                                                 </select>
                                             </td>
-                                            <td><input type="text" name="checks[{{ count($existingChecks) }}][selector]" placeholder="mis. .judul" style="width:100%;box-sizing:border-box"></td>
-                                            <td><input type="text" name="checks[{{ count($existingChecks) }}][expected]" placeholder="Baris baru" style="width:100%;box-sizing:border-box"></td>
+                                            <td><input type="text" name="checks[{{ count($existingChecks) }}][selector]" class="input" placeholder="mis. .judul"></td>
+                                            <td><input type="text" name="checks[{{ count($existingChecks) }}][expected]" class="input" placeholder="Baris baru"></td>
                                             <td><span class="small muted">Baru</span></td>
                                             <td><input type="hidden" name="checks[{{ count($existingChecks) }}][id]" value=""></td>
                                         </tr>
@@ -209,7 +209,7 @@
                                 @method('PUT')
                                 <div class="field">
                                     <label for="test_data">Data uji (satu baris: kunci=nilai)</label>
-                                    <textarea id="test_data" name="test_data" rows="5" style="width:100%;box-sizing:border-box;font-family:monospace"
+                                    <textarea id="test_data" name="test_data" rows="5" class="textarea mono"
                                               placeholder="email=tester@example.com&#10;password=rahasia123">@foreach ($recording->testDataArray() as $dataKey => $dataValue){{ $dataKey }}={{ $dataValue }}
 @endforeach</textarea>
                                 </div>
@@ -228,7 +228,7 @@
                                 @csrf
                                 <div class="field" style="flex:1;min-width:200px">
                                     <label for="template_name">Simpan langkah rekaman ini sebagai template</label>
-                                    <input type="text" id="template_name" name="name" required maxlength="120" placeholder="mis. Login admin">
+                                    <input type="text" id="template_name" name="name" required maxlength="120" class="input" placeholder="mis. Login admin">
                                 </div>
                                 <button type="submit" class="btn btn-secondary">Simpan Template</button>
                             </form>
@@ -238,7 +238,7 @@
                                     @csrf
                                     <div class="field" style="flex:1;min-width:220px">
                                         <label for="template_id">Tambahkan langkah dari template ke akhir rekaman</label>
-                                        <select id="template_id" name="template_id" required>
+                                        <select id="template_id" name="template_id" required class="select">
                                             @foreach ($templates as $template)
                                                 <option value="{{ $template->id }}">{{ $template->name }} ({{ count(is_array($template->steps) ? $template->steps : []) }} langkah)</option>
                                             @endforeach
@@ -409,59 +409,73 @@
                                             </td>
                                             <td>
                                                 @if (! $recording->isRecording())
-                                                    <details>
-                                                        <summary class="btn btn-secondary btn-sm">Edit</summary>
-                                                        <div style="margin-top:8px;min-width:240px">
-                                                            <form method="POST" action="{{ route('test-cases.automation.steps.update', [$testCase, $i]) }}" style="display:grid;gap:4px;margin-bottom:6px;min-width:240px">
-                                                                @csrf
-                                                                @method('PUT')
-                                                                <label class="small muted" style="display:block">Aksi</label>
-                                                                <select name="action" style="width:100%;box-sizing:border-box;margin-bottom:6px">
-                                                                    @foreach (['click', 'fill', 'select', 'check', 'uncheck', 'press', 'wait'] as $actionOption)
-                                                                        <option value="{{ $actionOption }}" @selected($action === $actionOption)>{{ $actionOption }}</option>
-                                                                    @endforeach
-                                                                </select>
-                                                                <label class="small muted" style="display:block">Selector / Kelas</label>
-                                                                <input type="text" name="selector" value="{{ $step['selector'] ?? '' }}" style="width:100%;box-sizing:border-box;margin-bottom:4px">
-                                                                <div class="flex" style="gap:4px;margin-bottom:6px;align-items:center">
-                                                                    <button type="button" class="btn btn-secondary btn-sm js-check-selector"
-                                                                            data-url="{{ route('test-cases.automation.selector-check', $testCase) }}"
-                                                                            data-index="{{ $i }}">Cek Selector</button>
-                                                                    <span class="small muted js-check-result" style="min-width:0"></span>
-                                                                </div>
-                                                                @if ($action === 'press' || ! empty($step['key']))
-                                                                    <label class="small muted" style="display:block">Tombol</label>
-                                                                    <input type="text" name="key" value="{{ $step['key'] ?? '' }}" style="width:100%;box-sizing:border-box;margin-bottom:6px">
-                                                                @endif
-                                                                @if (in_array($action, ['fill', 'select', 'wait', 'press'], true))
-                                                                    <label class="small muted" style="display:block">{{ $action === 'wait' ? 'Lama tunggu (ms)' : 'Nilai' }}</label>
-                                                                    <input type="text" name="value"
-                                                                           value="{{ $action === 'wait' || empty($step['secret']) ? ($step['value'] ?? '') : '' }}"
-                                                                           placeholder="{{ ! empty($step['secret']) ? 'Kosongkan untuk tidak mengubah' : '' }}"
-                                                                           style="width:100%;box-sizing:border-box;margin-bottom:6px">
-                                                                @endif
-                                                                <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
-                                                            </form>
-                                                            <div class="flex" style="gap:6px;margin-top:6px;flex-wrap:wrap">
-                                                                <form method="POST" action="{{ route('test-cases.automation.steps.move', [$testCase, $i]) }}">
-                                                                    @csrf
-                                                                    <input type="hidden" name="direction" value="up">
-                                                                    <button type="submit" class="btn btn-secondary btn-sm" @disabled($i === 0)>Naik</button>
-                                                                </form>
-                                                                <form method="POST" action="{{ route('test-cases.automation.steps.move', [$testCase, $i]) }}">
-                                                                    @csrf
-                                                                    <input type="hidden" name="direction" value="down">
-                                                                    <button type="submit" class="btn btn-secondary btn-sm" @disabled($i === count($recording->displaySteps()) - 1)>Turun</button>
-                                                                </form>
-                                                                <form method="POST" action="{{ route('test-cases.automation.steps.destroy', [$testCase, $i]) }}" data-confirm="Hapus langkah {{ $i + 1 }}?" style="margin-top:0">
-                                                                    @csrf
-                                                                    @method('DELETE')
-                                                                    <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
-                                                                </form>
-                                                            </div>
-                                                        </div>
-                                                    </details>
+                                                    <button type="button" class="btn btn-secondary btn-sm js-step-edit-toggle"
+                                                            data-target="step-edit-{{ $i }}"
+                                                            aria-controls="step-edit-{{ $i }}"
+                                                            aria-expanded="false">Edit</button>
                                                 @endif
+                                            </td>
+                                        </tr>
+                                        <tr class="step-edit-row" id="step-edit-{{ $i }}" hidden>
+                                            <td colspan="6">
+                                                <form method="POST" action="{{ route('test-cases.automation.steps.update', [$testCase, $i]) }}"
+                                                      class="step-edit-form">
+                                                    @csrf
+                                                    @method('PUT')
+                                                    <div class="field">
+                                                        <label class="small muted" for="step-action-{{ $i }}">Aksi</label>
+                                                        <select name="action" id="step-action-{{ $i }}" class="select">
+                                                            @foreach (['click', 'fill', 'select', 'check', 'uncheck', 'press', 'wait'] as $actionOption)
+                                                                <option value="{{ $actionOption }}" @selected($action === $actionOption)>{{ $actionOption }}</option>
+                                                            @endforeach
+                                                        </select>
+                                                    </div>
+                                                    <div class="field">
+                                                        <label class="small muted" for="step-selector-{{ $i }}">Selector / Kelas</label>
+                                                        <input type="text" name="selector" id="step-selector-{{ $i }}" value="{{ $step['selector'] ?? '' }}" class="input">
+                                                        <div class="flex" style="gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
+                                                            <button type="button" class="btn btn-secondary btn-sm js-check-selector"
+                                                                    data-url="{{ route('test-cases.automation.selector-check', $testCase) }}"
+                                                                    data-index="{{ $i }}">Cek Selector</button>
+                                                            <span class="small muted js-check-result"></span>
+                                                        </div>
+                                                    </div>
+                                                    @if ($action === 'press' || ! empty($step['key']))
+                                                        <div class="field">
+                                                            <label class="small muted" for="step-key-{{ $i }}">Tombol</label>
+                                                            <input type="text" name="key" id="step-key-{{ $i }}" value="{{ $step['key'] ?? '' }}" class="input">
+                                                        </div>
+                                                    @endif
+                                                    @if (in_array($action, ['fill', 'select', 'wait', 'press'], true))
+                                                        <div class="field">
+                                                            <label class="small muted" for="step-value-{{ $i }}">{{ $action === 'wait' ? 'Lama tunggu (ms)' : 'Nilai' }}</label>
+                                                            <input type="text" name="value" id="step-value-{{ $i }}"
+                                                                   value="{{ $action === 'wait' || empty($step['secret']) ? ($step['value'] ?? '') : '' }}"
+                                                                   placeholder="{{ ! empty($step['secret']) ? 'Kosongkan untuk tidak mengubah' : '' }}"
+                                                                   class="input">
+                                                        </div>
+                                                    @endif
+                                                    <div class="field step-edit-actions">
+                                                        <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+                                                    </div>
+                                                </form>
+                                                <div class="flex" style="gap:6px;margin-top:10px;flex-wrap:wrap">
+                                                    <form method="POST" action="{{ route('test-cases.automation.steps.move', [$testCase, $i]) }}">
+                                                        @csrf
+                                                        <input type="hidden" name="direction" value="up">
+                                                        <button type="submit" class="btn btn-secondary btn-sm" @disabled($i === 0)>Naik</button>
+                                                    </form>
+                                                    <form method="POST" action="{{ route('test-cases.automation.steps.move', [$testCase, $i]) }}">
+                                                        @csrf
+                                                        <input type="hidden" name="direction" value="down">
+                                                        <button type="submit" class="btn btn-secondary btn-sm" @disabled($i === count($recording->displaySteps()) - 1)>Turun</button>
+                                                    </form>
+                                                    <form method="POST" action="{{ route('test-cases.automation.steps.destroy', [$testCase, $i]) }}" data-confirm="Hapus langkah {{ $i + 1 }}?" style="margin-top:0">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                                                    </form>
+                                                </div>
                                             </td>
                                         </tr>
                                     @endforeach
@@ -479,21 +493,27 @@
                             @csrf
                             <div class="field">
                                 <label for="duration">Tambah langkah tunggu (milidetik)</label>
-                                <input type="number" id="duration" name="duration" min="100" max="60000" step="100" value="1000" required>
+                                <input type="number" id="duration" name="duration" min="100" max="60000" step="100" value="1000" required class="input">
                             </div>
                             <button type="submit" class="btn btn-secondary">Tambah Tunggu</button>
                         </form>
                     @endif
 
                     @if ($recording)
-                        <div class="flex" style="gap:8px;flex-wrap:wrap;margin-top:14px">
+                        <div class="flex" style="gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center">
                             @if ($recording->isRecorded())
                                 @php($isRunning = $runs->firstWhere('status', \App\Models\TestCaseAutomationRun::STATUS_RUNNING))
-                                <form method="POST" action="{{ route('test-cases.automation.run', $testCase) }}">
+                                <form method="POST" action="{{ route('test-cases.automation.run', $testCase) }}"
+                                      class="flex" style="gap:12px;flex-wrap:wrap;align-items:center">
                                     @csrf
+                                    <input type="hidden" name="headed" value="0">
                                     <button type="submit" class="btn btn-primary" @disabled((bool) $isRunning)>
                                         {{ $isRunning ? 'Sedang Menjalankan...' : 'Jalankan Otomatis' }}
                                     </button>
+                                    <label class="checkbox" title="Tampilkan jendela Chromium saat langkah dijalankan">
+                                        <input type="checkbox" name="headed" value="1" @checked($showBrowser)>
+                                        Tampilkan browser
+                                    </label>
                                 </form>
                                 @if ($isRunning)
                                     <form method="POST" action="{{ route('test-cases.automation.run.cancel', $testCase) }}" data-confirm="Batalkan uji otomatis yang sedang berjalan?">
@@ -501,9 +521,15 @@
                                         <button type="submit" class="btn btn-danger btn-sm">Batalkan Uji</button>
                                     </form>
                                 @elseif ($runs->first() && in_array($runs->first()->status, [\App\Models\TestCaseAutomationRun::STATUS_FAILED, \App\Models\TestCaseAutomationRun::STATUS_CANCELLED], true))
-                                    <form method="POST" action="{{ route('test-cases.automation.run.retry', [$testCase, $runs->first()]) }}">
+                                    <form method="POST" action="{{ route('test-cases.automation.run.retry', [$testCase, $runs->first()]) }}"
+                                          class="flex" style="gap:12px;flex-wrap:wrap;align-items:center">
                                         @csrf
+                                        <input type="hidden" name="headed" value="0">
                                         <button type="submit" class="btn btn-secondary btn-sm">Ulangi Uji Terakhir</button>
+                                        <label class="checkbox">
+                                            <input type="checkbox" name="headed" value="1" @checked($showBrowser)>
+                                            Tampilkan browser
+                                        </label>
                                     </form>
                                 @endif
                             @endif
@@ -512,6 +538,10 @@
                                 @method('DELETE')
                                 <button type="submit" class="btn btn-danger btn-sm">Hapus Rekaman</button>
                             </form>
+                            <span class="small muted">
+                                Centang <strong>Tampilkan browser</strong> agar jendela Chromium terlihat di layar
+                                computer selama langkah dijalankan. Tanpa centang, browser berjalan tanpa jendela.
+                            </span>
                         </div>
                     @endif
                 </div>
@@ -576,6 +606,28 @@
 @endsection
 
 @push('scripts')
+    <script>
+        (function () {
+            document.addEventListener('click', (event) => {
+                const button = event.target && event.target.closest ? event.target.closest('.js-step-edit-toggle') : null;
+                if (!button) {
+                    return;
+                }
+                const row = document.getElementById(button.dataset.target);
+                if (!row) {
+                    return;
+                }
+                const willOpen = row.hasAttribute('hidden');
+                if (willOpen) {
+                    row.removeAttribute('hidden');
+                } else {
+                    row.setAttribute('hidden', 'hidden');
+                }
+                button.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+                button.textContent = willOpen ? 'Tutup' : 'Edit';
+            });
+        })();
+    </script>
     <script>
         (function () {
             document.addEventListener('click', async (event) => {

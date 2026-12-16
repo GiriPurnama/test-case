@@ -22,11 +22,16 @@
                     <span class="small muted">{{ $recordings->count() }} siap dijalankan</span>
                 </div>
                 <div class="card-body">
-                    <form method="POST" action="{{ route('automation.batch.run') }}" style="margin-bottom:12px">
+                    <form method="POST" action="{{ route('automation.batch.run') }}" class="flex" style="gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
                         @csrf
+                        <input type="hidden" name="headed" value="0">
                         <button type="submit" class="btn btn-primary" @disabled($recordings->isEmpty() || (bool) $activeBatch)>
                             {{ $activeBatch ? 'Uji Massal Sedang Berjalan...' : 'Jalankan Semua ('.$recordings->count().')' }}
                         </button>
+                        <label class="checkbox" title="Tampilkan jendela Chromium saat rekaman dijalankan">
+                            <input type="checkbox" name="headed" value="1" @checked($showBrowser ?? false)>
+                            Tampilkan browser
+                        </label>
                     </form>
 
                     @if ($activeBatch)
@@ -98,7 +103,7 @@
                         @csrf
                         <div class="field">
                             <label for="interval_minutes">Jalankan setiap (menit)</label>
-                            <input type="number" id="interval_minutes" name="interval_minutes" min="5" max="10080" step="5" value="60" required>
+                            <input type="number" id="interval_minutes" name="interval_minutes" min="5" max="10080" step="5" value="60" required class="input">
                         </div>
                         <div class="field">
                             <label for="test_project_id">Proyek</label>

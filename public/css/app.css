@@ -413,6 +413,19 @@ table.data tbody tr:last-child td { border-bottom: none; }
 .nowrap { white-space: nowrap; }
 .mono { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; }
 
+/* Baris form ubah langkah pada tabel langkah terekam */
+table.data tr.step-edit-row td { background: var(--slate-soft); padding: 14px; }
+table.data tr.step-edit-row[hidden] { display: none; }
+.step-edit-form {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    align-items: end;
+}
+.step-edit-form .field { min-width: 0; }
+.step-edit-form .step-edit-actions { display: flex; align-items: flex-end; }
+.step-edit-form .step-edit-actions .btn { width: auto; }
+
 .badge {
     display: inline-flex;
     align-items: center;

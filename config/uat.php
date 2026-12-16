@@ -275,6 +275,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Tampilan Jendela Browser saat Uji Otomatis
+    |--------------------------------------------------------------------------
+    |
+    | false (bawaan) berarti jendela Chromium terlihat di layar computer saat
+    | langkah dijalankan ulang. Set true untuk menjalankan tanpa jendela
+    | (headless), misalnya saat server tidak memiliki display.
+    |
+    */
+
+    'automation_headless' => (bool) env('UAT_AUTOMATION_HEADLESS', false),
+
+    /*
+    |--------------------------------------------------------------------------
     | Batas Waktu & Retensi Uji Otomatis
     |--------------------------------------------------------------------------
     |

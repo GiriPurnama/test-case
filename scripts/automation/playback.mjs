@@ -8,6 +8,41 @@ export function shortError(error) {
     return String(error && error.message ? error.message : error).split('\n')[0].slice(0, 400);
 }
 
+/**
+ * Bacak opsi baris perintah (--headed / --headless) menjadi nilai headless.
+ * Mengembalikan undefined bila tidak ada opsi sehingga mode bawaan/env dipakai.
+ */
+export function headlessFromArgs(args = {}) {
+    const truthy = (value) => ['true', '1', 'yes', 'on'].includes(String(value ?? '').trim().toLowerCase());
+
+    if (args.headed !== undefined) {
+        return !truthy(args.headed);
+    }
+
+    if (args.headless !== undefined) {
+        return truthy(args.headless);
+    }
+
+    return undefined;
+}
+
+/**
+ * Tentukan apakah browser dijalankan tanpa jendela (headless).
+ * Urutan: opsi eksplisit > env AUTOMATION_HEADLESS > bawaan (headless).
+ */
+export function resolveHeadless(options = {}) {
+    if (typeof options.headless === 'boolean') {
+        return options.headless;
+    }
+
+    const env = process.env.AUTOMATION_HEADLESS;
+    if (env !== undefined && env !== null && String(env).trim() !== '') {
+        return String(env).trim().toLowerCase() !== 'false';
+    }
+
+    return true;
+}
+
 function recordingBase(api, token) {
     return `${String(api).replace(/\/$/, '')}/api/automation/recordings/${token}`;
 }
@@ -147,6 +182,11 @@ export async function runPlayback(config, options = {}) {
     const startedAt = Date.now();
     const timeoutMs = Math.max(5000, Number(options.timeoutMs || process.env.AUTOMATION_TEST_TIMEOUT) || 120000);
     const deadline = startedAt + timeoutMs;
+    const headless = resolveHeadless(options);
+    // Saat jendela browser terlihat, beri jeda singkat agar hasil akhir bisa dilihat pengguna.
+    const closeDelayMs = headless
+        ? 0
+        : Math.max(0, Number(options.closeDelayMs ?? process.env.AUTOMATION_CLOSE_DELAY_MS ?? 3000));
     const log = [];
     let status = 'passed';
     let message = 'Semua langkah berhasil dijalankan.';
@@ -161,7 +201,7 @@ export async function runPlayback(config, options = {}) {
             throw new Error('Rekaman belum berisi langkah.');
         }
 
-        browser = await chromium.launch({ headless: process.env.AUTOMATION_HEADLESS !== 'false' });
+        browser = await chromium.launch({ headless });
         const context = await browser.newContext({ viewport: { width: 1366, height: 850 } });
         const page = await context.newPage();
 
@@ -245,6 +285,9 @@ export async function runPlayback(config, options = {}) {
         message = shortError(error);
     } finally {
         if (browser) {
+            if (closeDelayMs > 0) {
+                await new Promise((resolve) => setTimeout(resolve, closeDelayMs));
+            }
             await browser.close().catch(() => {});
         }
     }

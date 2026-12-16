@@ -44,6 +44,7 @@ class TestCaseAutomationController extends Controller
             'versions' => $recording ? $recording->versions()->with('creator')->limit(30)->get() : collect(),
             'templates' => AutomationStepTemplate::query()->orderByDesc('id')->limit(30)->get(),
             'checkResults' => $checkResults,
+            'showBrowser' => $this->defaultShowBrowser(),
         ]);
     }
 
@@ -127,8 +128,10 @@ class TestCaseAutomationController extends Controller
     {
         $this->authorize('update', $testCase);
 
+        $headed = $this->resolveHeaded($request);
+
         try {
-            $this->automation->startRun($testCase, $request->user());
+            $this->automation->startRun($testCase, $request->user(), $headed);
         } catch (RuntimeException $e) {
             return redirect()
                 ->route('test-cases.automation.show', $testCase)
@@ -137,7 +140,9 @@ class TestCaseAutomationController extends Controller
 
         return redirect()
             ->route('test-cases.automation.show', $testCase)
-            ->with('status', 'Uji otomatis dijalankan. Status akan diperbarui otomatis.');
+            ->with('status', $headed
+                ? 'Uji otomatis dijalankan. Jendela browser akan terlihat di layar computer.'
+                : 'Uji otomatis dijalankan. Status akan diperbarui otomatis.');
     }
 
     public function updateAssertions(Request $request, TestCase $testCase): RedirectResponse
@@ -474,6 +479,7 @@ class TestCaseAutomationController extends Controller
             'activeBatch' => $batches->firstWhere('status', TestCaseAutomationBatch::STATUS_RUNNING),
             'schedules' => $schedules,
             'projects' => \App\Models\TestProject::query()->visibleTo($user)->orderBy('name')->get(),
+            'showBrowser' => $this->defaultShowBrowser(),
         ]);
     }
 
@@ -526,8 +532,10 @@ class TestCaseAutomationController extends Controller
 
     public function batchRun(Request $request): RedirectResponse
     {
+        $headed = $this->resolveHeaded($request);
+
         try {
-            $batch = $this->automation->startBatch($request->user());
+            $batch = $this->automation->startBatch($request->user(), null, $headed);
         } catch (RuntimeException $e) {
             return redirect()
                 ->route('automation.batch.index')
@@ -577,7 +585,7 @@ class TestCaseAutomationController extends Controller
         abort_unless((int) $run->test_case_id === (int) $testCase->id, 404);
 
         try {
-            $this->automation->startRun($testCase, $request->user());
+            $this->automation->startRun($testCase, $request->user(), $this->resolveHeaded($request));
         } catch (RuntimeException $e) {
             return redirect()
                 ->route('test-cases.automation.show', $testCase)
@@ -625,6 +633,27 @@ class TestCaseAutomationController extends Controller
         return redirect()
             ->route('automation.batch.index')
             ->with('status', 'Uji otomatis massal dibatalkan.');
+    }
+
+    /**
+     * Baca pilihan "tampilkan browser" pada form uji otomatis.
+     * Field hidden + checkbox memastikan nilai selalu terkirim.
+     */
+    private function resolveHeaded(Request $request): bool
+    {
+        if ($request->has('headed')) {
+            return $request->boolean('headed');
+        }
+
+        return $this->defaultShowBrowser();
+    }
+
+    /**
+     * Bawaan checkbox "tampilkan browser" mengikuti konfigurasi uat.automation_headless.
+     */
+    private function defaultShowBrowser(): bool
+    {
+        return ! (bool) config('uat.automation_headless', false);
     }
 
     private function authorizeSchedule(Request $request, TestCaseAutomationSchedule $schedule): void
