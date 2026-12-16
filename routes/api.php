@@ -5,6 +5,9 @@ use App\Http\Controllers\Api\TestCaseApiController;
 use App\Http\Controllers\Api\TestCaseAutomationApiController;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/openapi.json', [\App\Http\Controllers\Api\OpenApiController::class, 'json'])->name('api.openapi');
+Route::get('/docs', [\App\Http\Controllers\Api\OpenApiController::class, 'docs'])->name('api.docs');
+
 Route::middleware(['uat.api', 'throttle:uat-api'])->group(function () {
     Route::get('/findings', [FindingApiController::class, 'index'])->name('api.findings.index');
     Route::post('/findings', [FindingApiController::class, 'store'])->name('api.findings.store');

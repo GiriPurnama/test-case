@@ -4,14 +4,18 @@ namespace App\Exports;
 
 use App\Models\UatFinding;
 use Illuminate\Support\Collection;
+use App\Exports\Concerns\SafeSpreadsheetCells;
+use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 
-class FindingsExport implements FromArray, WithEvents, WithTitle
+class FindingsExport implements WithCustomValueBinder, FromArray, WithEvents, WithTitle
 {
+    use SafeSpreadsheetCells;
+
     public const HEADINGS = [
         'No', 'Judul Temuan', 'Deskripsi', 'Severity', 'Prioritas', 'Status', 'Test Case', 'Modul',
         'Proyek', 'PIC', 'Target Selesai', 'Sisa Waktu (hari)', 'Estimasi (md)', 'Dibuat', 'Umur (hari)', 'Ditutup Pada',

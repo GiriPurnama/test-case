@@ -31,6 +31,12 @@ class TrackerWebhookController extends Controller
             return response()->json(['ok' => true, 'duplicate' => true]);
         }
 
+        $normalized = $this->normalizePayload($request);
+
+        if ($normalized !== []) {
+            $request->merge($normalized);
+        }
+
         $data = $request->validate([
             'issue_key' => ['required_without:finding_id', 'nullable', 'string', 'max:100'],
             'finding_id' => ['nullable', 'integer'],
@@ -49,10 +55,17 @@ class TrackerWebhookController extends Controller
 
         $map = [
             'open' => 'terbuka',
+            'to do' => 'terbuka',
+            'to_do' => 'terbuka',
+            'new' => 'terbuka',
+            'reopened' => 'terbuka',
             'in progress' => 'proses',
             'in_progress' => 'proses',
+            'active' => 'proses',
+            'doing' => 'proses',
             'resolved' => 'siap_uji',
             'ready for retest' => 'siap_uji',
+            'fixed' => 'siap_uji',
             'closed' => 'selesai',
             'done' => 'selesai',
         ];
@@ -107,6 +120,37 @@ class TrackerWebhookController extends Controller
             'status' => $finding->fresh()->status,
             'warning' => $warning,
         ]);
+    }
+
+    /**
+     * Normalisasi payload webhook native Jira / Azure DevOps menjadi format internal.
+     *
+     * @return array<string, mixed>
+     */
+    private function normalizePayload(Request $request): array
+    {
+        $all = $request->all();
+
+        // Jira: { issue: { key }, issue_event_type_name, changelog, comment: { body } }
+        if (isset($all['issue']['key'])) {
+            return array_filter([
+                'issue_key' => (string) $all['issue']['key'],
+                'status' => $all['issue']['fields']['status']['name'] ?? null,
+                'assignee_email' => $all['issue']['fields']['assignee']['emailAddress'] ?? null,
+                'comment' => $all['comment']['body'] ?? null,
+            ], fn ($value) => $value !== null && $value !== '');
+        }
+
+        // Azure DevOps: { resource: { id, fields: { "System.State": ..., "System.History": ... } } }
+        if (isset($all['resource']['id'])) {
+            return array_filter([
+                'issue_key' => (string) $all['resource']['id'],
+                'status' => $all['resource']['fields']['System.State'] ?? null,
+                'comment' => $all['resource']['fields']['System.History'] ?? null,
+            ], fn ($value) => $value !== null && $value !== '');
+        }
+
+        return [];
     }
 
     private function signatureValid(Request $request): bool

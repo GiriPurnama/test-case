@@ -17,6 +17,12 @@ class TestCaseAssignmentController extends Controller
      */
     public function update(Request $request, TestCase $testCase): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
+        if ($testCase->isFrozenFor($request->user())) {
+            return back()->withErrors(['change' => 'Test case berada pada ronde UAT yang sudah ditutup. Perubahan hanya dapat dilakukan administrator.']);
+        }
+
         $data = $request->validate([
             'tester_id' => ['nullable', 'integer', 'exists:users,id'],
         ]);

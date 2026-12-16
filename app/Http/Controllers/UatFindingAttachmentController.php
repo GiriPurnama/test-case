@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\UatFinding;
 use App\Models\UatFindingAttachment;
 use App\Models\UatFindingAudit;
+use App\Support\FileAccessLogger;
 use App\Support\StorageQuota;
 use App\Support\UatFindingAuditLogger;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +17,7 @@ class UatFindingAttachmentController extends Controller
 {
     public function store(Request $request, UatFinding $finding): RedirectResponse
     {
-        $this->authorizeFinding($request, $finding);
+        $this->authorize('update', $finding);
 
         $request->validate([
             'files' => ['required', 'array', 'max:10'],
@@ -67,7 +68,7 @@ class UatFindingAttachmentController extends Controller
             $attachment = $finding->attachments()->create([
                 'path' => $path,
                 'original_name' => $file->getClientOriginalName(),
-                'mime_type' => $file->getClientMimeType(),
+                'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
                 'size' => $file->getSize(),
                 'uploaded_by' => $request->user()->id,
             ]);
@@ -85,7 +86,7 @@ class UatFindingAttachmentController extends Controller
 
     public function update(Request $request, UatFinding $finding, UatFindingAttachment $attachment): RedirectResponse|JsonResponse
     {
-        $this->authorizeFinding($request, $finding);
+        $this->authorize('update', $finding);
         $this->ensureBelongs($finding, $attachment);
 
         $request->validate([
@@ -113,7 +114,7 @@ class UatFindingAttachmentController extends Controller
         $attachment->update([
             'path' => $path,
             'original_name' => $file->getClientOriginalName(),
-            'mime_type' => $file->getClientMimeType(),
+            'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
             'size' => $file->getSize(),
         ]);
 
@@ -133,31 +134,50 @@ class UatFindingAttachmentController extends Controller
 
     public function download(UatFinding $finding, UatFindingAttachment $attachment)
     {
-        $this->authorizeFinding(request(), $finding);
+        $this->authorize('view', $finding);
         $this->ensureBelongs($finding, $attachment);
         abort_unless(Storage::disk('local')->exists($attachment->path), 404);
+
+        FileAccessLogger::log($attachment, \App\Models\FileAccessLog::ACTION_DOWNLOAD, $attachment->original_name);
 
         return Storage::disk('local')->download($attachment->path, $attachment->original_name);
     }
 
     public function preview(UatFinding $finding, UatFindingAttachment $attachment)
     {
-        $this->authorizeFinding(request(), $finding);
+        $this->authorize('view', $finding);
         $this->ensureBelongs($finding, $attachment);
         abort_unless(Storage::disk('local')->exists($attachment->path), 404);
+        abort_unless($attachment->isPreviewable(), 404);
+
+        FileAccessLogger::log($attachment, \App\Models\FileAccessLog::ACTION_PREVIEW, $attachment->original_name);
+
+        $mime = match ($attachment->extension()) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'pdf' => 'application/pdf',
+            'webm' => 'video/webm',
+            'mp4' => 'video/mp4',
+            default => 'application/octet-stream',
+        };
 
         return response()->file(Storage::disk('local')->path($attachment->path), [
-            'Content-Type' => $attachment->mime_type ?: 'application/octet-stream',
+            'Content-Type' => $mime,
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => 'sandbox',
         ]);
     }
 
     public function destroy(Request $request, UatFinding $finding, UatFindingAttachment $attachment): RedirectResponse
     {
-        $this->authorizeFinding($request, $finding);
+        $this->authorize('update', $finding);
         $this->ensureBelongs($finding, $attachment);
 
         Storage::disk('local')->delete($attachment->path);
         $name = $attachment->original_name;
+        FileAccessLogger::log($attachment, \App\Models\FileAccessLog::ACTION_DELETE, $name);
         $attachment->delete();
 
         UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_ATTACHMENT_REMOVED, [

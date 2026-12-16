@@ -14,6 +14,8 @@ class TestCaseStepController extends Controller
 {
     public function index(TestCase $testCase): View
     {
+        $this->authorize('view', $testCase);
+
         $testCase->load('steps.tester');
 
         return view('test-cases.steps', [
@@ -34,6 +36,12 @@ class TestCaseStepController extends Controller
      */
     public function applyTemplate(Request $request, TestCase $testCase): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
+        if ($testCase->isFrozenFor($request->user())) {
+            return back()->withErrors(['change' => 'Test case berada pada ronde UAT yang sudah ditutup. Perubahan hanya dapat dilakukan administrator.']);
+        }
+
         $data = $request->validate([
             'step_template_id' => ['required', 'integer', 'exists:step_templates,id'],
         ]);
@@ -54,6 +62,12 @@ class TestCaseStepController extends Controller
 
     public function store(Request $request, TestCase $testCase): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
+        if ($testCase->isFrozenFor($request->user())) {
+            return back()->withErrors(['change' => 'Test case berada pada ronde UAT yang sudah ditutup. Perubahan hanya dapat dilakukan administrator.']);
+        }
+
         $data = $request->validate([
             'step' => ['required', 'string', 'max:2000'],
             'expected' => ['nullable', 'string', 'max:2000'],
@@ -74,6 +88,14 @@ class TestCaseStepController extends Controller
 
     public function update(Request $request, TestCaseStep $step): RedirectResponse
     {
+        $testCase = $step->testCase;
+        abort_unless($testCase, 404);
+        $this->authorize('update', $testCase);
+
+        if ($testCase->isFrozenFor($request->user())) {
+            return back()->withErrors(['change' => 'Test case berada pada ronde UAT yang sudah ditutup. Perubahan hanya dapat dilakukan administrator.']);
+        }
+
         $data = $request->validate([
             'step' => ['required', 'string', 'max:2000'],
             'expected' => ['nullable', 'string', 'max:2000'],
@@ -97,6 +119,14 @@ class TestCaseStepController extends Controller
 
     public function destroy(TestCaseStep $step): RedirectResponse
     {
+        $testCase = $step->testCase;
+        abort_unless($testCase, 404);
+        $this->authorize('update', $testCase);
+
+        if ($testCase->isFrozenFor(request()->user())) {
+            return back()->withErrors(['change' => 'Test case berada pada ronde UAT yang sudah ditutup. Perubahan hanya dapat dilakukan administrator.']);
+        }
+
         $testCaseId = $step->test_case_id;
         $step->delete();
 

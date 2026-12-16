@@ -20,16 +20,17 @@ class DashboardController extends Controller
 {
     public function __invoke(Request $request): View
     {
+        $user = $request->user();
         $filters = TestCaseFilters::fromRequest($request, defaultRange: true);
 
-        $cacheKey = 'dashboard.stats.'.md5(json_encode($filters));
+        $cacheKey = 'dashboard.stats.'.$user->id.'.'.md5(json_encode($filters));
         $minutes = (int) config('uat.dashboard_cache_minutes', 5);
 
-        $stats = Cache::remember($cacheKey, now()->addMinutes($minutes), function () use ($filters) {
-            return $this->computeStats($filters);
+        $stats = Cache::remember($cacheKey, now()->addMinutes($minutes), function () use ($filters, $user) {
+            return $this->computeStats($filters, $user);
         });
 
-        $query = TestCase::query()->filter($filters);
+        $query = TestCase::query()->visibleTo($user)->filter($filters);
 
         $counts = (clone $query)
             ->select('result', DB::raw('count(*) as total'))
@@ -84,13 +85,13 @@ class DashboardController extends Controller
             'typeStats' => $typeStats,
             'dailyStats' => $dailyStats,
             'recent' => $recent,
-            'projects' => TestProject::orderBy('name')->get(),
-            'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+            'projects' => TestProject::query()->visibleTo($user)->orderBy('name')->get(),
+            'modules' => TestCase::query()->visibleTo($user)->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
             'findingStats' => $this->findingStats(),
             'findingModuleStats' => $this->findingModuleStats(),
             'findingAging' => $this->findingAging(),
-            'guideReadiness' => $this->guideReadiness($filters),
-            'testerWorkload' => $this->testerWorkload(),
+            'guideReadiness' => $this->guideReadiness($filters, $user),
+            'testerWorkload' => $this->testerWorkload($user),
             'developerWorkload' => $this->developerWorkload(),
             'activeCycles' => $this->activeCycles(),
         ]);
@@ -102,9 +103,9 @@ class DashboardController extends Controller
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
      */
-    private function computeStats(array $filters): array
+    private function computeStats(array $filters, User $user): array
     {
-        $query = TestCase::query()->filter($filters);
+        $query = TestCase::query()->visibleTo($user)->filter($filters);
 
         $counts = (clone $query)
             ->select('result', DB::raw('count(*) as total'))
@@ -193,9 +194,10 @@ class DashboardController extends Controller
      * @param  array<string, mixed>  $filters
      * @return array<string, int|float>
      */
-    private function guideReadiness(array $filters): array
+    private function guideReadiness(array $filters, User $user): array
     {
         $passedCases = TestCase::query()
+            ->visibleTo($user)
             ->filter($filters)
             ->where('result', TestCase::RESULT_PASSED)
             ->with(['evidences', 'findings'])
@@ -210,17 +212,23 @@ class DashboardController extends Controller
             'with_images' => $withImages,
             'with_open_findings' => $withOpenFindings,
             'percent' => $passed > 0 ? round($withImages / $passed * 100, 1) : 0.0,
-            'exports' => ManualGuideExport::query()->count(),
-            'final_exports' => ManualGuideExport::query()->where('status', 'final')->count(),
+            'exports' => ManualGuideExport::query()
+                ->when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
+                ->count(),
+            'final_exports' => ManualGuideExport::query()
+                ->when(! $user->isAdmin(), fn ($query) => $query->where('user_id', $user->id))
+                ->where('status', 'final')
+                ->count(),
         ];
     }
 
     /**
      * Beban kerja per tester.
      */
-    private function testerWorkload(): Collection
+    private function testerWorkload(User $user): Collection
     {
         return TestCase::query()
+            ->visibleTo($user)
             ->whereNotNull('tester_id')
             ->select('tester_id', DB::raw('count(*) as total'))
             ->selectRaw('sum(case when result = ? then 1 else 0 end) as passed', [TestCase::RESULT_PASSED])
@@ -251,14 +259,18 @@ class DashboardController extends Controller
      */
     private function activeCycles(): Collection
     {
+        $user = auth()->user();
+
         return UatCycle::query()
             ->where('status', 'aktif')
+            ->when($user, fn ($query) => $query->whereHas('testCases', fn ($case) => $case->visibleTo($user)))
             ->withCount('testCases')
             ->orderByDesc('id')
             ->limit(5)
             ->get()
-            ->map(function (UatCycle $cycle) {
+            ->map(function (UatCycle $cycle) use ($user) {
                 $counts = TestCase::query()
+                    ->when($user, fn ($query) => $query->visibleTo($user))
                     ->whereHas('cycles', fn ($query) => $query->where('uat_cycles.id', $cycle->id))
                     ->selectRaw('count(*) as total')
                     ->selectRaw('sum(case when result = ? then 1 else 0 end) as passed', [TestCase::RESULT_PASSED])

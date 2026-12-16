@@ -132,6 +132,7 @@ class UatFindingController extends Controller
     public function store(StoreFindingRequest $request, NotificationService $notifications, ChatNotifier $chat): RedirectResponse
     {
         $data = $request->validated();
+        $this->ensureVisibleReferences($request, $data);
 
         if ($request->user()->isDeveloper()) {
             // Developer membuat temuan terbuka dan hanya boleh menugaskan dirinya sendiri.
@@ -216,6 +217,7 @@ class UatFindingController extends Controller
         $finding->load(['testCase', 'assignee', 'project.members', 'attachments.uploader', 'audits.user', 'comments.user', 'tags', 'watchers']);
 
         $duplicates = UatFinding::query()
+            ->visibleTo(request()->user())
             ->whereKeyNot($finding->id)
             ->where(function ($query) use ($finding) {
                 if ($finding->test_case_id) {
@@ -449,6 +451,7 @@ class UatFindingController extends Controller
         abort_if($request->user()->cannot('update', $finding), 403);
 
         $data = $request->validated();
+        $this->ensureVisibleReferences($request, $data);
 
         if ($request->user()->isDeveloper()) {
             $this->guardDeveloperFields($finding, $data);
@@ -529,7 +532,11 @@ class UatFindingController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
             'retest_build' => ['nullable', 'string', 'max:100'],
             'attachments' => ['nullable', 'array', 'max:10'],
-            'attachments.*' => ['file', 'max:10240'],
+            'attachments.*' => [
+                'file',
+                'max:35840',
+                'mimes:jpg,jpeg,png,webp,gif,webm,mp4,pdf,doc,docx,xls,xlsx,txt,zip,log',
+            ],
         ]);
 
         if (! $finding->isReadyForTest()) {
@@ -624,6 +631,7 @@ class UatFindingController extends Controller
             ->findOrFail($id);
 
         $this->authorizeProject($finding);
+        abort_if($request->user()->cannot('delete', $finding), 403);
 
         $finding->restore();
 
@@ -637,6 +645,7 @@ class UatFindingController extends Controller
     public function pushTracker(Request $request, UatFinding $finding, FindingIssueTracker $tracker): RedirectResponse
     {
         $this->authorizeProject($finding);
+        $this->authorizeFindingAccess($finding);
         abort_if($request->user()->cannot('update', $finding), 403);
 
         if ($finding->isSyncedToTracker()) {
@@ -685,6 +694,28 @@ class UatFindingController extends Controller
         $project = $finding->effectiveProject();
 
         abort_if($project && ! $project->isVisibleTo(request()->user()), 403);
+    }
+
+    /**
+     * Pastikan proyek/test case yang dirujuk berada dalam jangkauan pengguna.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function ensureVisibleReferences(Request $request, array $data): void
+    {
+        $user = $request->user();
+
+        if (! empty($data['test_case_id'])) {
+            $testCase = TestCase::find($data['test_case_id']);
+
+            abort_if($testCase && ! $user->can('view', $testCase), 403, 'Test case tidak dapat diakses.');
+        }
+
+        if (! empty($data['test_project_id'])) {
+            $project = TestProject::find($data['test_project_id']);
+
+            abort_if($project && ! $project->isVisibleTo($user), 403, 'Proyek tidak dapat diakses.');
+        }
     }
 
     /**
@@ -953,7 +984,7 @@ class UatFindingController extends Controller
             $attachment = $finding->attachments()->create([
                 'path' => $path,
                 'original_name' => $file->getClientOriginalName(),
-                'mime_type' => $file->getClientMimeType(),
+                'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
                 'size' => $file->getSize(),
                 'uploaded_by' => $request->user()->id,
             ]);

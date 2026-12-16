@@ -46,6 +46,9 @@ class User extends Authenticatable
         'two_factor_confirmed_at',
         'two_factor_recovery_codes',
         'notification_preferences',
+        'invite_token',
+        'invite_expires_at',
+        'invited_by',
     ];
 
     /**
@@ -57,6 +60,7 @@ class User extends Authenticatable
         'two_factor_secret',
         'two_factor_confirmed_at',
         'two_factor_recovery_codes',
+        'invite_token',
     ];
 
     /**
@@ -82,6 +86,7 @@ class User extends Authenticatable
             'two_factor_secret' => 'encrypted',
             'two_factor_confirmed_at' => 'datetime',
             'two_factor_recovery_codes' => 'encrypted:array',
+            'invite_expires_at' => 'datetime',
         ];
     }
 

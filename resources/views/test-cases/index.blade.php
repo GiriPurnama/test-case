@@ -9,6 +9,7 @@
             <h2>Daftar Test Case</h2>
             <p>{{ number_format($testCases->total(), 0, ',', '.') }} test case ditemukan sesuai filter.</p>
         </div>
+        @if (! auth()->user()->isDeveloper())
         <div class="page-actions">
             <a href="{{ route('test-cases.import') }}" class="btn btn-secondary">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
@@ -23,6 +24,7 @@
                 Test Case Baru
             </a>
         </div>
+        @endif
     </div>
 
     <div class="card filter-card">
@@ -148,7 +150,7 @@
                     @endforelse
                 </div>
 
-                <form method="POST" action="{{ route('saved-filters.store') }}" class="flex" style="gap:6px">
+                <form method="POST" action="{{ route('saved-filters.store') }}" class="flex saved-filter-form" style="gap:6px">
                     @csrf
                     @foreach ($filters as $key => $value)
                         @if (! in_array($key, ['from', 'to'], true) && $value !== null && $value !== '')
@@ -165,6 +167,7 @@
         </div>
     </div>
 
+    @if (! auth()->user()->isDeveloper())
     <form method="POST" action="{{ route('test-cases.bulk-update') }}" id="bulkForm">
         @csrf
         <input type="hidden" name="select_all" id="bulkSelectAll" value="0">
@@ -261,13 +264,16 @@
             </div>
         </div>
     </form>
+    @endif
 
     <div class="card">
         <div class="table-wrap">
             <table class="data">
                 <thead>
                     <tr>
-                        <th scope="col" style="width:36px"><input type="checkbox" id="checkAll" data-total="{{ $testCases->total() }}" title="Pilih semua test case sesuai filter (lintas halaman)"></th>
+                        @if (! auth()->user()->isDeveloper())
+                        <th scope="col" style="width:36px"><input type="checkbox" id="checkAll" data-total="{{ $testCases->total() }}" title="Pilih semua test case sesuai filter (lintas halaman)" aria-label="Pilih semua test case sesuai filter"></th>
+                        @endif
                         <th scope="col" style="width:52px">No</th>
                         <th scope="col">Test ID</th>
                         <th scope="col">Modul / Fungsi</th>
@@ -281,7 +287,9 @@
                 <tbody>
                     @forelse ($testCases as $case)
                         <tr>
-                            <td><input type="checkbox" class="case-checkbox" name="ids[]" value="{{ $case->id }}" form="bulkForm"></td>
+                            @if (! auth()->user()->isDeveloper())
+                            <td><input type="checkbox" class="case-checkbox" name="ids[]" value="{{ $case->id }}" form="bulkForm" aria-label="Pilih test case {{ $case->test_id }}"></td>
+                            @endif
                             <td class="cell-muted">{{ $case->no ?? $loop->iteration }}</td>
                             <td class="mono nowrap">{{ $case->test_id ?: '-' }}</td>
                             <td>
@@ -304,12 +312,17 @@
                                     <a href="{{ route('test-cases.show', $case) }}" class="icon-btn" title="Detail">
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                                     </a>
+                                    @if (! auth()->user()->isDeveloper())
                                     <a href="{{ route('test-cases.copy', $case) }}" class="icon-btn" title="Copy test case">
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                                     </a>
+                                    @endif
+                                    @can('update', $case)
                                     <a href="{{ route('test-cases.edit', $case) }}" class="icon-btn" title="Edit">
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                                     </a>
+                                    @endcan
+                                    @can('delete', $case)
                                     <form method="POST" action="{{ route('test-cases.destroy', $case) }}" data-confirm="Hapus test case {{ $case->test_id }}? Tindakan ini tidak dapat dibatalkan.">
                                         @csrf
                                         @method('DELETE')
@@ -317,6 +330,7 @@
                                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                                         </button>
                                     </form>
+                                    @endcan
                                 </div>
                             </td>
                         </tr>
@@ -327,10 +341,12 @@
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
                                     <h3>Belum ada test case</h3>
                                     <p>Buat test case baru secara manual atau impor dari file Excel.</p>
+                                    @if (! auth()->user()->isDeveloper())
                                     <div class="flex" style="justify-content:center">
                                         <a href="{{ route('test-cases.create') }}" class="btn btn-primary">Buat Test Case</a>
                                         <a href="{{ route('test-cases.import') }}" class="btn btn-secondary">Import Excel</a>
                                     </div>
+                                    @endif
                                 </div>
                             </td>
                         </tr>

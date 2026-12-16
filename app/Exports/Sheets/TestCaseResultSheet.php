@@ -2,6 +2,8 @@
 
 namespace App\Exports\Sheets;
 
+use App\Exports\Concerns\SafeSpreadsheetCells;
+use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithEvents;
@@ -11,8 +13,10 @@ use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 
-class TestCaseResultSheet implements FromArray, WithEvents, WithTitle
+class TestCaseResultSheet implements WithCustomValueBinder, FromArray, WithEvents, WithTitle
 {
+    use SafeSpreadsheetCells;
+
     public const HEADINGS = [
         'No', 'Modul', 'Kode Fitur', 'Fungsi / Sub-Modul', 'Test ID', 'Ref. BRD / UAT',
         'Type Test', 'Script Test (Skenario Uji)', 'Procedure Test (Langkah Pengujian)',

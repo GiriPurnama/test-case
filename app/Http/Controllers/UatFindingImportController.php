@@ -74,14 +74,22 @@ class UatFindingImportController extends Controller
         $created = 0;
         $skipped = 0;
 
+        $user = $request->user();
+
         foreach ($rows as $row) {
             $testCase = $row['test_id'] !== ''
-                ? TestCase::query()->where('test_id', $row['test_id'])->first()
+                ? TestCase::query()->visibleTo($user)->where('test_id', $row['test_id'])->first()
                 : null;
 
             $project = $row['project'] !== ''
-                ? TestProject::query()->where('name', $row['project'])->first()
+                ? TestProject::query()->visibleTo($user)->where('name', $row['project'])->first()
                 : $testCase?->project;
+
+            if ($row['project'] !== '' && ! $project) {
+                $skipped++;
+
+                continue;
+            }
 
             $assignee = $row['assignee_email'] !== ''
                 ? User::query()->where('email', $row['assignee_email'])->first()
@@ -90,6 +98,13 @@ class UatFindingImportController extends Controller
             $severity = array_key_exists($row['severity'], UatFinding::SEVERITIES) ? $row['severity'] : 'sedang';
             $status = array_key_exists($row['status'], UatFinding::STATUSES) ? $row['status'] : 'terbuka';
             $priority = array_key_exists($row['priority'], UatFinding::PRIORITIES) ? $row['priority'] : 'medium';
+
+            // Status selesai/ditutup tidak boleh masuk lewat import (harus lewat uji ulang).
+            if (in_array($status, UatFinding::CLOSED_STATUSES, true)) {
+                $skipped++;
+
+                continue;
+            }
 
             try {
                 $dueDate = $row['due_date'] !== '' ? Carbon::parse($row['due_date']) : null;

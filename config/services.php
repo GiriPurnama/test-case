@@ -35,6 +35,17 @@ return [
         'timeout' => (int) env('MINIMAX_TIMEOUT', 90),
     ],
 
+    'oidc' => [
+        'issuer' => env('OIDC_ISSUER'),
+        'client_id' => env('OIDC_CLIENT_ID'),
+        'client_secret' => env('OIDC_CLIENT_SECRET'),
+        'redirect' => env('OIDC_REDIRECT_URI'),
+        'scopes' => env('OIDC_SCOPES', 'openid profile email'),
+        'authorize_url' => env('OIDC_AUTHORIZE_URL'),
+        'token_url' => env('OIDC_TOKEN_URL'),
+        'userinfo_url' => env('OIDC_USERINFO_URL'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

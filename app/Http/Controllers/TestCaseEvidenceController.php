@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\TestCase;
 use App\Models\TestCaseAudit;
 use App\Models\TestCaseEvidence;
+use App\Support\FileAccessLogger;
 use App\Support\StorageQuota;
 use App\Support\TestCaseAuditLogger;
 use Illuminate\Http\RedirectResponse;
@@ -145,6 +146,7 @@ class TestCaseEvidenceController extends Controller
         Storage::disk('local')->delete($evidence->path);
 
         $name = $evidence->original_name;
+        FileAccessLogger::log($evidence, \App\Models\FileAccessLog::ACTION_DELETE, $name);
         $evidence->delete();
 
         TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, [
@@ -164,6 +166,8 @@ class TestCaseEvidenceController extends Controller
 
         abort_unless($disk->exists($evidence->path), 404);
 
+        FileAccessLogger::log($evidence, \App\Models\FileAccessLog::ACTION_DOWNLOAD, $evidence->original_name);
+
         return $disk->download($evidence->path, $evidence->original_name);
     }
 
@@ -179,9 +183,24 @@ class TestCaseEvidenceController extends Controller
 
         abort_unless($disk->exists($evidence->path), 404);
 
+        FileAccessLogger::log($evidence, \App\Models\FileAccessLog::ACTION_PREVIEW, $evidence->original_name);
+
+        $mime = match ($evidence->extension()) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'pdf' => 'application/pdf',
+            'webm' => 'video/webm',
+            'mp4' => 'video/mp4',
+            default => 'application/octet-stream',
+        };
+
         return $disk->response($evidence->path, $evidence->original_name, [
-            'Content-Type' => $evidence->mime_type ?: $disk->mimeType($evidence->path) ?: 'application/octet-stream',
+            'Content-Type' => $mime,
             'Content-Disposition' => 'inline; filename="'.addslashes($evidence->original_name).'"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => 'sandbox',
         ]);
     }
 
@@ -267,6 +286,8 @@ class TestCaseEvidenceController extends Controller
             }
 
             $used[$name] = true;
+
+            FileAccessLogger::log($evidence, \App\Models\FileAccessLog::ACTION_DOWNLOAD, $name);
             $zip->addFile($absolute, $name);
         }
 

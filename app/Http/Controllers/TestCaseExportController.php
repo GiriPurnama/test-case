@@ -26,7 +26,7 @@ class TestCaseExportController extends Controller
         $range = PeriodRange::make($period, $date);
         $filters = $this->filters($request, $range);
 
-        $query = TestCase::query()->filter($filters);
+        $query = TestCase::query()->visibleTo($request->user())->filter($filters);
 
         return view('exports.index', [
             'period' => $period,
@@ -37,8 +37,8 @@ class TestCaseExportController extends Controller
             'previewPassed' => (clone $query)->where('result', TestCase::RESULT_PASSED)->count(),
             'previewFailed' => (clone $query)->where('result', TestCase::RESULT_FAILED)->count(),
             'previewCases' => (clone $query)->ordered()->limit(25)->get(),
-            'projects' => TestProject::orderBy('name')->get(),
-            'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
+            'modules' => TestCase::query()->visibleTo($request->user())->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
         ]);
     }
 
@@ -62,7 +62,11 @@ class TestCaseExportController extends Controller
             'meta' => $meta,
             'summary' => new UatReportSummary($cases),
             'signoff' => $signoff,
-            'approvals' => ModuleApproval::query()->with('project')->orderBy('module')->get(),
+            'approvals' => ModuleApproval::query()
+                ->with('project')
+                ->when($project, fn ($query) => $query->where('test_project_id', $project->id))
+                ->orderBy('module')
+                ->get(),
             'includeEvidence' => $request->boolean('include_evidence'),
         ])->setPaper('a4', 'landscape');
 
@@ -154,6 +158,7 @@ class TestCaseExportController extends Controller
         $filters = $this->filters($request, $range);
 
         $cases = TestCase::query()
+            ->visibleTo($request->user())
             ->with(['project', 'evidences'])
             ->filter($filters)
             ->orderBy('module')
@@ -161,8 +166,8 @@ class TestCaseExportController extends Controller
             ->get();
 
         $project = ! empty($filters['project_id'])
-            ? TestProject::find($filters['project_id'])
-            : TestProject::orderBy('id')->first();
+            ? TestProject::query()->visibleTo($request->user())->find($filters['project_id'])
+            : TestProject::query()->visibleTo($request->user())->orderBy('id')->first();
 
         $meta = [
             'application' => $project?->application_name ?: ($project?->name ?? 'Semua Aplikasi'),

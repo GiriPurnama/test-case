@@ -14,6 +14,8 @@ class TestCaseRequirementController extends Controller
      */
     public function store(Request $request, TestCase $testCase): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
         $data = $request->validate([
             'requirement_id' => ['required', 'integer', 'exists:requirements,id'],
         ]);
@@ -28,6 +30,8 @@ class TestCaseRequirementController extends Controller
      */
     public function destroy(TestCase $testCase, Requirement $requirement): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
         $testCase->requirements()->detach($requirement->id);
 
         return back()->with('status', 'Tautan requirement berhasil dilepas.');
@@ -38,6 +42,8 @@ class TestCaseRequirementController extends Controller
      */
     public function sync(Request $request, TestCase $testCase): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
         $data = $request->validate([
             'requirement_ids' => ['sometimes', 'array'],
             'requirement_ids.*' => ['integer', 'exists:requirements,id'],

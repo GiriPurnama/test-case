@@ -289,4 +289,17 @@ return [
     'automation_retention_days' => (int) env('UAT_AUTOMATION_RETENTION_DAYS', 90),
     'webhook_log_retention_days' => (int) env('UAT_WEBHOOK_LOG_RETENTION_DAYS', 30),
 
+
+    'pii_retention_days' => (int) env('UAT_PII_RETENTION_DAYS', 365),
+    'file_access_log_retention_days' => (int) env('UAT_FILE_ACCESS_LOG_RETENTION_DAYS', 730),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Provider Issue Tracker (generic | jira | azure)
+    |--------------------------------------------------------------------------
+    */
+
+    'tracker_provider' => env('UAT_TRACKER_PROVIDER', 'generic'),
+    'jira_email' => env('UAT_JIRA_EMAIL', ''),
+    'tracker_base_url' => env('UAT_TRACKER_BASE_URL', ''),
 ];

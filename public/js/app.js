@@ -102,6 +102,31 @@ document.addEventListener('DOMContentLoaded', function () {
 
             caseCheckboxes.forEach(function (box) { box.checked = checkAll.checked; });
             syncBulkSelection();
+
+    var themeBtn = document.getElementById('themeToggle');
+    function syncThemeIcon() {
+        if (!themeBtn) return;
+        var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+        themeBtn.textContent = dark ? '☀' : '☾';
+    }
+    if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+            var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            if (dark) {
+                document.documentElement.removeAttribute('data-theme');
+                try { localStorage.setItem('theme', 'light'); } catch (e) {}
+            } else {
+                document.documentElement.setAttribute('data-theme', 'dark');
+                try { localStorage.setItem('theme', 'dark'); } catch (e) {}
+            }
+            syncThemeIcon();
+        });
+    }
+    syncThemeIcon();
+
+    document.querySelectorAll('[title]:not([aria-label])').forEach(function (el) {
+        el.setAttribute('aria-label', el.getAttribute('title'));
+    });
         });
     }
 

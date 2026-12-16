@@ -45,7 +45,7 @@ class ManualGuideController extends Controller
             'filters' => $filters,
             'result' => (string) $request->query('result', TestCase::RESULT_PASSED),
             'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
-            'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+            'modules' => TestCase::query()->visibleTo($request->user())->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
             'aiReady' => $minimax->isConfigured(),
             'guideDefaults' => [
                 'title' => $project?->guide_title,

@@ -62,8 +62,21 @@ class FindingApiController extends Controller
 
         $data['status'] = $data['status'] ?? 'terbuka';
         $data['priority'] = $data['priority'] ?? 'medium';
+
+        $user = $this->actingUser($request);
+        $this->guardReferences($request, $data, $user);
+
+        if (in_array($data['status'], UatFinding::CLOSED_STATUSES, true)) {
+            abort(422, 'Temuan baru tidak dapat dibuat dengan status selesai/ditutup.');
+        }
+
+        if ($user && $user->isDeveloper()) {
+            $data['status'] = 'terbuka';
+            $data['assignee_id'] = $user->id;
+        }
+
         $data['due_date'] = $data['due_date'] ?? $this->defaultDueDate($data['severity'], $data['priority'], $data['estimated_mandays'] ?? null);
-        $data['created_by'] = $this->actingUser(request())?->id;
+        $data['created_by'] = $user?->id;
         $data['updated_by'] = $data['created_by'];
 
         $finding = UatFinding::create($data);
@@ -75,6 +88,12 @@ class FindingApiController extends Controller
     public function update(Request $request, UatFinding $finding): JsonResponse
     {
         $this->authorizeVisibility($request, $finding);
+
+        $user = $this->actingUser($request);
+
+        if ($user) {
+            abort_unless($user->can('update', $finding), 403, 'Temuan tidak dapat diubah oleh pengguna ini.');
+        }
 
         $data = $request->validate([
             'title' => ['sometimes', 'string', 'max:200'],
@@ -88,14 +107,26 @@ class FindingApiController extends Controller
             'custom_fields' => ['sometimes', 'nullable', 'array'],
         ]);
 
+        if ($user && $user->isDeveloper()) {
+            if (array_key_exists('assignee_id', $data) && (int) $data['assignee_id'] !== (int) $finding->assignee_id) {
+                abort(403, 'Developer tidak dapat memindahkan penugasan temuan.');
+            }
+
+            foreach (['severity', 'priority'] as $field) {
+                if (array_key_exists($field, $data) && $data[$field] !== $finding->{$field}) {
+                    abort(403, 'Developer tidak dapat mengubah klasifikasi temuan.');
+                }
+            }
+        }
+
         if (isset($data['status'])) {
-            $this->assertTransition($request, $finding, $data['status']);
+            $this->assertTransition($request, $finding, $data['status'], $user);
             $data['closed_at'] = in_array($data['status'], UatFinding::CLOSED_STATUSES, true) ? ($finding->closed_at ?? now()) : null;
             $data['ready_at'] = $data['status'] === 'siap_uji' ? ($finding->ready_at ?? now()) : null;
         }
 
         $changes = UatFindingAuditLogger::diff($finding, $data);
-        $finding->update($data + ['updated_by' => $this->actingUser($request)?->id ?? $finding->updated_by]);
+        $finding->update($data + ['updated_by' => $user?->id ?? $finding->updated_by]);
 
         if ($changes !== []) {
             UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, $changes, $this->actingUser($request));
@@ -224,9 +255,15 @@ class FindingApiController extends Controller
     /**
      * Transisi status dijaga: lompat langsung dari terbuka ke selesai butuh force=1.
      */
-    private function assertTransition(Request $request, UatFinding $finding, string $status): void
+    private function assertTransition(Request $request, UatFinding $finding, string $status, ?User $user): void
     {
-        if ($status === $finding->status || $request->boolean('force')) {
+        if ($status === $finding->status) {
+            return;
+        }
+
+        if ($request->boolean('force')) {
+            abort_unless($user === null || $user->isAdmin(), 403, 'Paksa transisi status hanya dapat dilakukan admin.');
+
             return;
         }
 
@@ -236,11 +273,41 @@ class FindingApiController extends Controller
             'siap_uji' => ['proses', 'selesai', 'ditutup'],
         ];
 
+        if (in_array($status, UatFinding::CLOSED_STATUSES, true) && $finding->status !== 'siap_uji' && ! ($user?->isAdmin())) {
+            abort(422, 'Temuan hanya dapat ditutup setelah Siap Diuji.');
+        }
+
         abort_unless(
             in_array($status, $allowed[$finding->status] ?? [], true),
             422,
             'Transisi status dari "'.$finding->statusLabel().'" ke "'.$status.'" tidak diizinkan. Gunakan force=1 bila memang disengaja.'
         );
+    }
+
+    /**
+     * Validasi rujukan proyek/test case terhadap pengguna yang bertindak.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function guardReferences(Request $request, array $data, ?User $user): void
+    {
+        if (! $user) {
+            return;
+        }
+
+        if (! empty($data['test_case_id'])) {
+            $testCase = \App\Models\TestCase::find($data['test_case_id']);
+            abort_if($testCase && ! \App\Models\TestCase::query()->visibleTo($user)->whereKey($testCase->id)->exists(), 403, 'Test case tidak dapat diakses.');
+        }
+
+        if (! empty($data['test_project_id'])) {
+            $project = \App\Models\TestProject::find($data['test_project_id']);
+            abort_if($project && ! $project->isVisibleTo($user), 403, 'Proyek tidak dapat diakses.');
+
+            if ($project && ! $user->isAdmin() && $user->projectRole($project->id) === 'viewer') {
+                abort(403, 'Peran viewer hanya dapat membaca.');
+            }
+        }
     }
 
     /**

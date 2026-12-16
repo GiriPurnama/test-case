@@ -29,19 +29,25 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                 Uji Otomatis
             </a>
+            @if (! auth()->user()->isDeveloper())
             <a href="{{ route('test-cases.copy', $testCase) }}" class="btn btn-secondary">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                 Copy
             </a>
+            @endif
+            @can('update', $testCase)
             <a href="{{ route('test-cases.edit', $testCase) }}" class="btn btn-primary">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                 Edit
             </a>
+            @endcan
+            @can('delete', $testCase)
             <form method="POST" action="{{ route('test-cases.destroy', $testCase) }}" data-confirm="Hapus test case {{ $testCase->test_id }}?">
                 @csrf
                 @method('DELETE')
                 <button type="submit" class="btn btn-danger">Hapus</button>
             </form>
+            @endcan
         </div>
     </div>
 
@@ -79,6 +85,10 @@
                             <div class="value">{{ $testCase->environment ?: '—' }}</div>
                         </div>
                         <div class="meta-item">
+                            <div class="label">Suite / Folder</div>
+                            <div class="value">{{ $testCase->suite?->pathLabel() ?? '—' }}</div>
+                        </div>
+                        <div class="meta-item">
                             <div class="label">Versi Test Case</div>
                             <div class="value">
                                 v{{ (int) $testCase->version }}
@@ -101,6 +111,34 @@
                         <h3>Expected Result (Hasil yang Diharapkan)</h3>
                         <div class="prose-block">{{ $testCase->expected_result ?: '—' }}</div>
                     </div>
+
+                    @if (! empty($testCase->datasets))
+                        <div class="detail-section">
+                            <h3>Data Uji Terparameter ({{ count($testCase->datasets) }} set)</h3>
+                            <div class="table-wrap">
+                                <table class="data">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Dataset</th>
+                                            <th scope="col">Nilai</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach ($testCase->datasets as $dataset)
+                                            <tr>
+                                                <td class="cell-title">{{ $dataset['name'] ?? 'Data' }}</td>
+                                                <td>
+                                                    @foreach (($dataset['values'] ?? []) as $key => $value)
+                                                        <span class="code-inline">{{ $key }}={{ $value }}</span>
+                                                    @endforeach
+                                                </td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    @endif
                 </div>
             </div>
 

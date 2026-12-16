@@ -11,6 +11,8 @@ class TestCaseTagController extends Controller
 {
     public function store(Request $request, TestCase $testCase): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:50'],
             'color' => ['nullable', 'string', 'max:20'],
@@ -28,6 +30,8 @@ class TestCaseTagController extends Controller
 
     public function destroy(TestCase $testCase, Tag $tag): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
         $testCase->tags()->detach($tag->id);
 
         return back()->with('status', 'Tag "'.$tag->name.'" berhasil dilepas.');

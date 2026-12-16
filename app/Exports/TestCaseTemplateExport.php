@@ -11,8 +11,10 @@ use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 
-class TestCaseTemplateExport implements FromArray, ShouldAutoSize, WithEvents, WithTitle
+class TestCaseTemplateExport implements WithCustomValueBinder, FromArray, ShouldAutoSize, WithEvents, WithTitle
 {
+    use SafeSpreadsheetCells;
+
     public function array(): array
     {
         return [

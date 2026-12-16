@@ -31,6 +31,7 @@ class GlobalSearchController extends Controller
                 ->get();
 
             $cases = TestCase::query()
+                ->visibleTo($request->user())
                 ->with('project')
                 ->where(function ($query) use ($like) {
                     $query->where('test_id', 'like', $like)
@@ -43,6 +44,7 @@ class GlobalSearchController extends Controller
                 ->get();
 
             $findings = UatFinding::query()
+                ->visibleTo($request->user())
                 ->with(['testCase', 'project'])
                 ->where(function ($query) use ($like) {
                     $query->where('title', 'like', $like)

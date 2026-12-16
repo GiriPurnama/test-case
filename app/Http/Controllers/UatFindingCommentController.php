@@ -18,7 +18,7 @@ class UatFindingCommentController extends Controller
 {
     public function store(Request $request, UatFinding $finding, FindingIssueTracker $tracker, NotificationService $notifications): RedirectResponse
     {
-        $this->authorizeFinding($request, $finding);
+        $this->authorize('update', $finding);
 
         $data = $request->validate([
             'body' => ['required', 'string', 'max:5000'],
@@ -49,6 +49,8 @@ class UatFindingCommentController extends Controller
 
         FindingActivity::dispatch($finding, 'comment');
 
+        app(\App\Services\FindingWebhook::class)->notify($finding, 'finding.comment');
+
         if ($finding->isSyncedToTracker()) {
             try {
                 $tracker->pushComment($finding, $comment);
@@ -63,7 +65,7 @@ class UatFindingCommentController extends Controller
 
     public function destroy(Request $request, UatFinding $finding, UatFindingComment $comment): RedirectResponse
     {
-        $this->authorizeFinding($request, $finding);
+        $this->authorize('update', $finding);
 
         abort_unless((int) $comment->uat_finding_id === (int) $finding->id, 404);
         abort_unless($comment->user_id === $request->user()->id || $request->user()->isAdmin(), 403);

@@ -22,7 +22,7 @@ class TestCaseImportController extends Controller
     public function create(): View
     {
         return view('test-cases.import', [
-            'projects' => TestProject::orderBy('name')->get(),
+            'projects' => TestProject::query()->visibleTo(request()->user())->orderBy('name')->get(),
             'defaultDate' => Carbon::today()->toDateString(),
         ]);
     }
@@ -30,6 +30,7 @@ class TestCaseImportController extends Controller
     public function store(Request $request, TestCaseSpreadsheetParser $parser, TestCaseImporter $importer): RedirectResponse
     {
         $data = $this->validateUpload($request);
+        $this->ensureVisibleProject($request, (int) $data['test_project_id']);
 
         try {
             $parsed = $parser->parse($request->file('file')->getRealPath());
@@ -61,6 +62,7 @@ class TestCaseImportController extends Controller
     public function preview(Request $request, TestCaseSpreadsheetParser $parser): View|RedirectResponse
     {
         $data = $this->validateUpload($request);
+        $this->ensureVisibleProject($request, (int) $data['test_project_id']);
 
         try {
             $parsed = $parser->parse($request->file('file')->getRealPath());
@@ -126,6 +128,8 @@ class TestCaseImportController extends Controller
             'token.regex' => 'Token file import tidak valid.',
         ]);
 
+        $this->ensureVisibleProject($request, (int) $data['test_project_id']);
+
         $path = 'imports/'.$data['token'];
 
         if (! Storage::disk('local')->exists($path)) {
@@ -178,6 +182,17 @@ class TestCaseImportController extends Controller
             'file.extensions' => 'File harus berformat Excel (.xlsx/.xls) atau CSV.',
             'file.max' => 'Ukuran file maksimal 5 MB.',
         ]);
+    }
+
+    private function ensureVisibleProject(Request $request, int $projectId): void
+    {
+        $project = TestProject::find($projectId);
+
+        abort_if($project && ! $project->isVisibleTo($request->user()), 403, 'Proyek tidak dapat diakses.');
+
+        if ($project && ! $request->user()->isAdmin() && $request->user()->projectRole($project->id) === 'viewer') {
+            abort(403, 'Peran viewer hanya dapat membaca.');
+        }
     }
 
     /**

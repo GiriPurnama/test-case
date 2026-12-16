@@ -16,7 +16,9 @@
             <a href="{{ route('findings.board', request()->except('page')) }}" class="btn btn-secondary">Papan Kanban</a>
             <a href="{{ route('findings.analytics') }}" class="btn btn-secondary">Analitik</a>
             <a href="{{ route('findings.deleted') }}" class="btn btn-secondary">Recycle Bin</a>
-            <a href="{{ route('findings.import') }}" class="btn btn-secondary">Import</a>
+            @if (! auth()->user()->isDeveloper())
+                <a href="{{ route('findings.import') }}" class="btn btn-secondary">Import</a>
+            @endif
             <a href="{{ route('findings.export.pdf', request()->except('page')) }}" class="btn btn-secondary">Export PDF</a>
             <a href="{{ route('findings.export.excel', request()->except('page')) }}" class="btn btn-secondary">Export Excel</a>
             <a href="{{ route('findings.create') }}" class="btn btn-primary">
@@ -161,7 +163,9 @@
                         <label>&nbsp;</label>
                         <div class="flex">
                             <button type="submit" class="btn btn-primary" style="flex:1">Terapkan ke Terpilih</button>
+                            @if (! auth()->user()->isDeveloper())
                             <button type="submit" class="btn btn-danger" formaction="{{ route('findings.bulk-delete') }}" data-confirm="Hapus semua temuan yang dipilih?">Hapus</button>
+                            @endif
                         </div>
                         @error('bulk')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
@@ -226,9 +230,11 @@
                                     <a href="{{ route('findings.show', $finding) }}" class="icon-btn" title="Detail">
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                                     </a>
+                                    @can('update', $finding)
                                     <a href="{{ route('findings.edit', $finding) }}" class="icon-btn" title="Edit">
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                                     </a>
+                                    @endcan
                                 </div>
                             </td>
                         </tr>

@@ -140,9 +140,28 @@
                         </div>
 
                         <div class="field col-6">
+                            <label for="test_suite_id">Suite / Folder</label>
+                            <select id="test_suite_id" name="test_suite_id" class="select">
+                                <option value="">Tanpa suite</option>
+                                @foreach (($suites ?? collect()) as $suite)
+                                    <option value="{{ $suite->id }}" @selected((string) old('test_suite_id', $testCase->test_suite_id) === (string) $suite->id)>{{ $suite->project?->name }} — {{ $suite->pathLabel() }}</option>
+                                @endforeach
+                            </select>
+                            <div class="hint">Kelola suite di halaman detail proyek.</div>
+                            @error('test_suite_id')<div class="error-text">{{ $message }}</div>@enderror
+                        </div>
+
+                        <div class="field col-6">
                             <label for="procedure_test">Procedure Test (Langkah Pengujian)</label>
                             <textarea id="procedure_test" name="procedure_test" class="textarea" rows="6" placeholder="1. Login&#10;2. Buka halaman…&#10;3. Periksa hasil…">{{ old('procedure_test', $testCase->procedure_test) }}</textarea>
                             @error('procedure_test')<div class="error-text">{{ $message }}</div>@enderror
+                        </div>
+
+                        <div class="field col-6">
+                            <label for="datasets_text">Data Uji Terparameter (satu baris satu dataset)</label>
+                            <textarea id="datasets_text" name="datasets_text" class="textarea" rows="3" placeholder="Login valid: email=admin@testcase.test, password=rahasia&#10;Login kosong: email=, password=">{{ old('datasets_text', \App\Models\TestCase::datasetsToText($testCase->datasets)) }}</textarea>
+                            <div class="hint">Format: <code>Nama: kunci=nilai, kunci2=nilai</code>. Tiap baris menjadi satu set data uji.</div>
+                            @error('datasets_text')<div class="error-text">{{ $message }}</div>@enderror
                         </div>
 
                         <div class="field col-6">

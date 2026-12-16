@@ -169,6 +169,8 @@ class TestProjectController extends Controller
 
     public function edit(TestProject $project): View
     {
+        abort_if(! $project->isVisibleTo(request()->user()), 403);
+
         return view('projects.form', [
             'project' => $project,
             'users' => User::query()->where('is_active', true)->orderBy('name')->get(),
@@ -177,6 +179,8 @@ class TestProjectController extends Controller
 
     public function update(Request $request, TestProject $project): RedirectResponse
     {
+        abort_if(! $project->isVisibleTo($request->user()), 403);
+
         $project->update($this->validated($request, $project));
         $this->syncMembers($request, $project);
 
@@ -185,6 +189,8 @@ class TestProjectController extends Controller
 
     public function destroy(TestProject $project): RedirectResponse
     {
+        abort_if(! $project->isVisibleTo(request()->user()), 403);
+
         if ($project->testCases()->exists()) {
             return back()->withErrors([
                 'project' => 'Proyek tidak dapat dihapus karena masih memiliki test case. Pindahkan atau hapus test case terlebih dahulu.',

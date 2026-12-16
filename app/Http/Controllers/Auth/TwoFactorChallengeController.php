@@ -9,6 +9,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use PragmaRX\Google2FA\Google2FA;
@@ -41,6 +42,16 @@ class TwoFactorChallengeController extends Controller
             return redirect()->route('login')->withErrors(['email' => 'Sesi login kedaluwarsa. Silakan login ulang.']);
         }
 
+        $throttleKey = '2fa:'.$user->id.'|'.$request->ip();
+
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+
+            throw ValidationException::withMessages([
+                'code' => "Terlalu banyak percobaan kode autentikasi. Coba lagi dalam {$seconds} detik.",
+            ]);
+        }
+
         $code = preg_replace('/\s+/', '', $data['code']);
         $totpValid = $google2fa->verifyKey($user->two_factor_secret, $code, 1);
         $recoveryUsed = false;
@@ -50,6 +61,8 @@ class TwoFactorChallengeController extends Controller
         }
 
         if (! $totpValid && ! $recoveryUsed) {
+            RateLimiter::hit($throttleKey, 60);
+
             LoginHistory::create([
                 'user_id' => $user->id,
                 'email' => $user->email,
@@ -63,6 +76,8 @@ class TwoFactorChallengeController extends Controller
                 'code' => 'Kode autentikasi tidak valid. Periksa aplikasi authenticator Anda.',
             ]);
         }
+
+        RateLimiter::clear($throttleKey);
 
         $remember = (bool) $request->session()->pull('login.2fa.remember', false);
         $request->session()->forget('login.2fa.user_id');

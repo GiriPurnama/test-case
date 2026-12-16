@@ -28,12 +28,16 @@
                     <button type="submit" class="btn btn-secondary">Kirim ke Issue Tracker</button>
                 </form>
             @endif
+            @can('update', $finding)
             <a href="{{ route('findings.edit', $finding) }}" class="btn btn-primary">Edit</a>
+            @endcan
+            @can('delete', $finding)
             <form method="POST" action="{{ route('findings.destroy', $finding) }}" data-confirm="Hapus temuan ini?">
                 @csrf
                 @method('DELETE')
                 <button type="submit" class="btn btn-danger">Hapus</button>
             </form>
+            @endcan
         </div>
     </div>
 

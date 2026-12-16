@@ -63,6 +63,7 @@ class TestCaseController extends Controller
     public function deleted(Request $request): View
     {
         $cases = TestCase::onlyTrashed()
+            ->visibleTo($request->user())
             ->with('project')
             ->orderByDesc('deleted_at')
             ->paginate(20);
@@ -70,9 +71,13 @@ class TestCaseController extends Controller
         return view('test-cases.deleted', ['cases' => $cases]);
     }
 
-    public function restore(int $id): RedirectResponse
+    public function restore(Request $request, int $id): RedirectResponse
     {
-        $case = TestCase::onlyTrashed()->findOrFail($id);
+        $case = TestCase::onlyTrashed()
+            ->visibleTo($request->user())
+            ->findOrFail($id);
+        $this->authorize('delete', $case);
+
         $case->restore();
 
         return back()->with('status', 'Test case '.($case->test_id ?: '#'.$case->id).' dikembalikan.');
@@ -87,13 +92,18 @@ class TestCaseController extends Controller
                 'result' => TestCase::RESULT_NOT_RUN,
                 'no' => (int) TestCase::max('no') + 1,
             ]),
-            'projects' => TestProject::orderBy('name')->get(),
+            'projects' => TestProject::query()->visibleTo(request()->user())->orderBy('name')->get(),
+            'suites' => \App\Models\TestSuite::query()->with('project')->whereIn('test_project_id', TestProject::query()->visibleTo(request()->user())->pluck('id'))->orderBy('name')->get(),
         ]);
     }
 
     public function store(StoreTestCaseRequest $request): RedirectResponse
     {
         $data = $request->validated();
+        $data['datasets'] = TestCase::parseDatasets($request->input('datasets_text'));
+        unset($data['datasets_text']);
+        $this->ensureVisibleProject($request, $data['test_project_id'] ?? null);
+        $this->ensureSuiteBelongsToProject($data['test_suite_id'] ?? null, $data['test_project_id'] ?? null);
         $data['regression_flag'] = $request->boolean('regression_flag');
         $data['risk_level'] = $data['risk_level'] ?? 'medium';
         $data['created_by'] = $request->user()->id;
@@ -107,8 +117,10 @@ class TestCaseController extends Controller
             ->with('status', 'Test case berhasil dibuat.');
     }
 
-    public function copy(TestCase $testCase): View
+    public function copy(Request $request, TestCase $testCase): View
     {
+        $this->authorize('view', $testCase);
+
         $copy = $testCase->replicate();
         $copy->no = (int) TestCase::max('no') + 1;
         $copy->test_id = $testCase->test_id ? $testCase->test_id.'-COPY' : null;
@@ -124,7 +136,8 @@ class TestCaseController extends Controller
 
         return view('test-cases.form', [
             'testCase' => $copy,
-            'projects' => TestProject::orderBy('name')->get(),
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
+            'suites' => \App\Models\TestSuite::query()->with('project')->whereIn('test_project_id', TestProject::query()->visibleTo($request->user())->pluck('id'))->orderBy('name')->get(),
             'source' => $testCase,
         ]);
     }
@@ -135,6 +148,7 @@ class TestCaseController extends Controller
 
         $testCase->load([
             'project',
+            'suite',
             'creator',
             'tester',
             'evidences.uploader',
@@ -161,6 +175,7 @@ class TestCaseController extends Controller
         return view('test-cases.form', [
             'testCase' => $testCase,
             'projects' => TestProject::query()->visibleTo(request()->user())->orderBy('name')->get(),
+            'suites' => \App\Models\TestSuite::query()->with('project')->whereIn('test_project_id', TestProject::query()->visibleTo(request()->user())->pluck('id'))->orderBy('name')->get(),
         ]);
     }
 
@@ -180,11 +195,15 @@ class TestCaseController extends Controller
     {
         $this->authorize('update', $testCase);
 
-        if (config('uat.freeze_closed_cycles') && $testCase->hasClosedCycle() && ! $request->user()->isAdmin()) {
+        if ($testCase->isFrozenFor($request->user())) {
             return back()->withErrors(['change' => 'Test case berada pada ronde UAT yang sudah ditutup. Perubahan hanya dapat dilakukan administrator.']);
         }
 
         $data = $request->validated();
+        $data['datasets'] = TestCase::parseDatasets($request->input('datasets_text'));
+        unset($data['datasets_text']);
+        $this->ensureVisibleProject($request, $data['test_project_id'] ?? null);
+        $this->ensureSuiteBelongsToProject($data['test_suite_id'] ?? null, $data['test_project_id'] ?? $testCase->test_project_id);
         $data['regression_flag'] = $request->boolean('regression_flag');
         $data['risk_level'] = $data['risk_level'] ?? $testCase->risk_level ?? 'medium';
         $changes = TestCaseAuditLogger::diff($testCase, $data);
@@ -219,6 +238,12 @@ class TestCaseController extends Controller
      */
     public function quickUpdate(Request $request, TestCase $testCase): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
+        if ($testCase->isFrozenFor($request->user())) {
+            return back()->withErrors(['change' => 'Test case berada pada ronde UAT yang sudah ditutup. Perubahan hanya dapat dilakukan administrator.']);
+        }
+
         $data = $request->validate([
             'result' => ['required', Rule::in(TestCase::RESULTS)],
             'test_date' => ['nullable', 'date'],
@@ -255,10 +280,7 @@ class TestCaseController extends Controller
     {
         $this->authorize('delete', $testCase);
 
-        foreach ($testCase->evidences as $evidence) {
-            Storage::disk('local')->delete($evidence->path);
-        }
-
+        // Hapus lunak: file evidence tetap disimpan agar dapat dipulihkan.
         TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_DELETED, [
             'Test Case' => ['old' => $testCase->test_id, 'new' => '—'],
         ]);
@@ -269,7 +291,29 @@ class TestCaseController extends Controller
             ->with('status', 'Test case berhasil dihapus (arsip, dapat dipulihkan admin).');
     }
 
-    /**
-     * @return array<string, mixed>
-     */
+    private function ensureSuiteBelongsToProject(mixed $suiteId, mixed $projectId): void
+    {
+        if (! $suiteId) {
+            return;
+        }
+
+        $suite = \App\Models\TestSuite::find($suiteId);
+
+        abort_if($suite && (int) $suite->test_project_id !== (int) $projectId, 422, 'Suite harus berasal dari proyek yang dipilih.');
+    }
+
+    private function ensureVisibleProject(Request $request, mixed $projectId): void
+    {
+        if (! $projectId) {
+            return;
+        }
+
+        $project = TestProject::find($projectId);
+
+        abort_if($project && ! $project->isVisibleTo($request->user()), 403, 'Proyek tidak dapat diakses.');
+
+        if ($project && ! $request->user()->isAdmin() && $request->user()->projectRole($project->id) === 'viewer') {
+            abort(403, 'Peran viewer hanya dapat membaca.');
+        }
+    }
 }

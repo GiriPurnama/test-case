@@ -54,6 +54,10 @@ class ChangeLog extends Model
     {
         $class = class_basename($this->auditable_type);
 
+        if ($this->auditable_type === TestCase::class && $this->auditable?->test_id) {
+            return (string) $this->auditable->test_id;
+        }
+
         return $class.' #'.$this->auditable_id;
     }
 
@@ -69,6 +73,8 @@ class ChangeLog extends Model
             UatCycle::class => route('cycles.index'),
             Tag::class => route('tags.index'),
             ModuleApproval::class => route('approvals.index'),
+            ProjectPhase::class => $this->auditable?->test_project_id ? route('projects.show', $this->auditable->test_project_id) : null,
+            Release::class => $this->auditable?->test_project_id ? route('releases.index', ['project_id' => $this->auditable->test_project_id]) : null,
             default => null,
         };
     }

@@ -40,12 +40,19 @@
                 <input type="checkbox" name="remember" value="1" {{ old('remember') ? 'checked' : '' }}>
                 Ingat saya
             </label>
+            <a href="{{ route('password.request') }}" class="small">Lupa password?</a>
         </div>
 
         <button type="submit" class="btn btn-primary btn-block" style="padding:11px">
             Masuk ke Dashboard
         </button>
     </form>
+
+    @if (\App\Http\Controllers\Auth\SsoController::configured())
+        <div class="flex" style="margin-top:14px">
+            <a href="{{ route('auth.sso.redirect') }}" class="btn btn-secondary btn-block">Masuk dengan SSO (OIDC)</a>
+        </div>
+    @endif
 
    
 @endsection

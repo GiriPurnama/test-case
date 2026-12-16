@@ -63,6 +63,7 @@ class UatFindingAnalyticsController extends Controller
 
         $reopened = UatFindingAudit::query()
             ->where('action', 'updated')
+            ->whereIn('uat_finding_id', (clone $base)->pluck('uat_findings.id'))
             ->get()
             ->filter(function (UatFindingAudit $audit) {
                 $status = $audit->changes['Status'] ?? null;
@@ -134,8 +135,8 @@ class UatFindingAnalyticsController extends Controller
 
         return view('findings.analytics', [
             'filters' => $filters,
-            'projects' => TestProject::orderBy('name')->get(),
-            'modules' => TestCase::query()->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
+            'modules' => TestCase::query()->visibleTo($request->user())->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
             'stats' => compact('total', 'open', 'overdue', 'avgResolution', 'reopenRate', 'reopened', 'retestPassRate', 'defectDensity'),
             'moduleStats' => $moduleStats,
             'projectStats' => $projectStats,

@@ -156,7 +156,9 @@ class TestCaseAutomationService
             ->when($projectId, fn ($query) => $query->whereHas('testCase', fn ($case) => $case->where('test_project_id', $projectId)))
             ->orderBy('id')
             ->get()
-            ->filter(fn (TestCaseRecording $recording) => $recording->testCase !== null && $recording->isRecorded())
+            ->filter(fn (TestCaseRecording $recording) => $recording->testCase !== null
+                && $recording->isRecorded()
+                && (! $user || $user->can('update', $recording->testCase)))
             ->reject(fn (TestCaseRecording $recording) => $recording->testCase->automationRuns()
                 ->where('status', TestCaseAutomationRun::STATUS_RUNNING)
                 ->exists())
@@ -531,6 +533,11 @@ class TestCaseAutomationService
     public function applyRunResult(TestCaseRecording $recording, array $data, ?UploadedFile $screenshot = null): TestCaseAutomationRun
     {
         $testCase = $recording->testCase;
+
+        if (! $testCase) {
+            throw new RuntimeException('Test case untuk rekaman ini tidak ditemukan.');
+        }
+
         $passed = ($data['status'] ?? 'failed') === TestCaseAutomationRun::STATUS_PASSED;
 
         $run = $testCase->automationRuns()

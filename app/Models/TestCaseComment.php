@@ -11,7 +11,15 @@ class TestCaseComment extends Model
         'test_case_id',
         'user_id',
         'body',
+        'mentions',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'mentions' => 'array',
+        ];
+    }
 
     public function testCase(): BelongsTo
     {

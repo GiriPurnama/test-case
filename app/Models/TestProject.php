@@ -64,6 +64,11 @@ class TestProject extends Model
         return $this->guide_options[$key] ?? $default;
     }
 
+    public function suites(): HasMany
+    {
+        return $this->hasMany(TestSuite::class)->orderBy('sort_order')->orderBy('name');
+    }
+
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(User::class)->withPivot('role')->withTimestamps();

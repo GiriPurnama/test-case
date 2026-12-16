@@ -83,6 +83,16 @@ Schedule::command('uat:prune-logs')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping();
 
+Schedule::command('uat:user-digest')
+    ->dailyAt('07:15')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();
+
+Schedule::command('uat:prune-pii')
+    ->monthlyOn(1, '04:30')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();
+
 Schedule::command('uat:notify-failed-jobs')
     ->dailyAt('07:00')
     ->timezone(config('app.timezone'))

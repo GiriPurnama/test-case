@@ -51,11 +51,13 @@ class TestCaseBulkController extends Controller
             ]);
         }
 
-        $testCases = $this->selectedTestCases($request);
+        $testCases = $this->selectedTestCases($request)
+            ->filter(fn (TestCase $case) => $request->user()->can('update', $case) && ! $case->isFrozenFor($request->user()))
+            ->values();
 
         if ($testCases->isEmpty()) {
             return back()->withInput()->withErrors([
-                'ids' => 'Pilih minimal satu test case terlebih dahulu.',
+                'ids' => 'Tidak ada test case terpilih yang dapat Anda ubah.',
             ]);
         }
 
@@ -94,10 +96,12 @@ class TestCaseBulkController extends Controller
             'risk_level' => ['nullable', 'in:low,medium,high,critical'],
         ]);
 
-        $testCases = $this->selectedTestCases($request);
+        $testCases = $this->selectedTestCases($request)
+            ->filter(fn (TestCase $case) => $request->user()->can('update', $case) && ! $case->isFrozenFor($request->user()))
+            ->values();
 
         if ($testCases->isEmpty()) {
-            return back()->withInput()->withErrors(['ids' => 'Pilih minimal satu test case terlebih dahulu.']);
+            return back()->withInput()->withErrors(['ids' => 'Tidak ada test case terpilih yang dapat Anda ubah.']);
         }
 
         $updates = ['regression_flag' => $request->input('regression_flag') === '1'];
@@ -122,22 +126,25 @@ class TestCaseBulkController extends Controller
             'ids.*' => ['integer', 'exists:test_cases,id'],
         ]);
 
-        $testCases = $this->selectedTestCases($request);
+        $testCases = $this->selectedTestCases($request)
+            ->filter(fn (TestCase $case) => $request->user()->can('delete', $case) && ! $case->isFrozenFor($request->user()))
+            ->values();
 
         if ($testCases->isEmpty()) {
             return back()->withInput()->withErrors([
-                'ids' => 'Pilih minimal satu test case terlebih dahulu.',
+                'ids' => 'Tidak ada test case terpilih yang dapat Anda hapus.',
             ]);
         }
 
         $deleted = 0;
 
-        DB::transaction(function () use ($testCases, &$deleted) {
+        DB::transaction(function () use ($testCases, $request, &$deleted) {
             foreach ($testCases as $testCase) {
-                foreach ($testCase->evidences as $evidence) {
-                    Storage::disk('local')->delete($evidence->path);
-                }
+                TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_BULK_UPDATED, [
+                    'Dihapus' => ['old' => 'Aktif', 'new' => 'Terhapus'],
+                ], $request->user());
 
+                // Hapus lunak: file evidence dipertahankan untuk pemulihan.
                 $testCase->delete();
                 $deleted++;
             }
@@ -155,7 +162,9 @@ class TestCaseBulkController extends Controller
             'copy_date' => ['nullable', 'date'],
         ]);
 
-        $testCases = $this->selectedTestCases($request);
+        $testCases = $this->selectedTestCases($request)
+            ->filter(fn (TestCase $case) => $request->user()->can('view', $case))
+            ->values();
 
         if ($testCases->isEmpty()) {
             return back()->withInput()->withErrors([
@@ -206,7 +215,9 @@ class TestCaseBulkController extends Controller
             'cycle_id.exists' => 'Ronde UAT yang dipilih tidak ditemukan.',
         ]);
 
-        $testCases = $this->selectedTestCases($request);
+        $testCases = $this->selectedTestCases($request)
+            ->filter(fn (TestCase $case) => $request->user()->can('update', $case))
+            ->values();
 
         if ($testCases->isEmpty()) {
             return back()->withInput()->withErrors([
@@ -215,6 +226,11 @@ class TestCaseBulkController extends Controller
         }
 
         $cycle = UatCycle::findOrFail($data['cycle_id']);
+
+        if ($cycle->locked) {
+            return back()->withErrors(['cycle_id' => 'Ronde sudah disetujui (sign-off) dan dikunci. Admin dapat membuka kunci terlebih dahulu.']);
+        }
+
         $cycle->testCases()->syncWithoutDetaching($testCases->pluck('id')->all());
 
         return back()->with('status', "{$testCases->count()} test case ditambahkan ke ronde {$cycle->name}.");
@@ -234,7 +250,9 @@ class TestCaseBulkController extends Controller
             'requirement_id.required' => 'Pilih requirement terlebih dahulu.',
         ]);
 
-        $testCases = $this->selectedTestCases($request);
+        $testCases = $this->selectedTestCases($request)
+            ->filter(fn (TestCase $case) => $request->user()->can('update', $case))
+            ->values();
 
         if ($testCases->isEmpty()) {
             return back()->withInput()->withErrors([
@@ -262,7 +280,9 @@ class TestCaseBulkController extends Controller
             'tag_id.required' => 'Pilih tag terlebih dahulu.',
         ]);
 
-        $testCases = $this->selectedTestCases($request);
+        $testCases = $this->selectedTestCases($request)
+            ->filter(fn (TestCase $case) => $request->user()->can('update', $case))
+            ->values();
 
         if ($testCases->isEmpty()) {
             return back()->withInput()->withErrors([
@@ -302,6 +322,7 @@ class TestCaseBulkController extends Controller
 
             return TestCase::query()
                 ->visibleTo($request->user())
+                ->with('project')
                 ->filter($filters)
                 ->ordered()
                 ->limit(2000);
@@ -309,6 +330,7 @@ class TestCaseBulkController extends Controller
 
         return TestCase::query()
             ->visibleTo($request->user())
+            ->with('project')
             ->whereIn('id', (array) $request->input('ids', []))
             ->ordered();
     }

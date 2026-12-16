@@ -18,6 +18,12 @@ class TestCaseRunController extends Controller
      */
     public function store(Request $request, TestCase $testCase): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
+        if ($testCase->isFrozenFor($request->user())) {
+            return back()->withErrors(['change' => 'Test case berada pada ronde UAT yang sudah ditutup. Perubahan hanya dapat dilakukan administrator.']);
+        }
+
         $data = $request->validate([
             'result' => ['required', Rule::in(TestCase::RESULTS)],
             'test_date' => ['nullable', 'date'],

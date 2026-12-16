@@ -119,6 +119,8 @@ class UatFindingBulkController extends Controller
             ->whereIn('id', $data['ids'])
             ->get();
 
+        $deleted = 0;
+
         foreach ($findings as $finding) {
             if ($request->user()->cannot('delete', $finding)) {
                 continue;
@@ -129,10 +131,11 @@ class UatFindingBulkController extends Controller
             ], $request->user());
 
             $finding->delete();
+            $deleted++;
         }
 
         return redirect()->route('findings.index')
-            ->with('status', $findings->count().' temuan berhasil dihapus.');
+            ->with('status', $deleted.' temuan berhasil dihapus.');
     }
 
     /**

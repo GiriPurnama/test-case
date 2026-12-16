@@ -6,6 +6,7 @@ use App\Models\AppNotification;
 use App\Models\AppSetting;
 use App\Models\ModuleApproval;
 use App\Models\ProjectPhase;
+use App\Models\Release;
 use App\Models\Requirement;
 use App\Models\Tag;
 use App\Models\TestCase;
@@ -100,6 +101,7 @@ class AppServiceProvider extends ServiceProvider
     private const AUDITED_MODELS = [
         ModuleApproval::class,
         ProjectPhase::class,
+        Release::class,
         Requirement::class,
         Tag::class,
         TestCase::class,

@@ -47,6 +47,32 @@
     </div>
 
     <div class="card">
+        <div class="card-header">
+            <div>
+                <h2>Undang Pengguna</h2>
+                <p>Kirim tautan undangan ke email pengguna. Tautan berlaku 7 hari.</p>
+            </div>
+        </div>
+        <div class="card-body">
+            <form method="POST" action="{{ route('users.invite') }}" class="flex" style="gap:8px;flex-wrap:wrap">
+                @csrf
+                <input type="text" name="name" class="input" placeholder="Nama lengkap" required style="flex:1 1 180px">
+                <input type="email" name="email" class="input" placeholder="email@perusahaan.com" required style="flex:1 1 220px">
+                <select name="role" class="select" style="flex:0 1 160px">
+                    <option value="tester">Tester</option>
+                    <option value="developer">Developer</option>
+                    <option value="stakeholder">Stakeholder</option>
+                    <option value="admin">Admin</option>
+                </select>
+                <button type="submit" class="btn btn-primary">Kirim Undangan</button>
+            </form>
+            @error('name')<div class="error-text">{{ $message }}</div>@enderror
+            @error('email')<div class="error-text">{{ $message }}</div>@enderror
+            @error('role')<div class="error-text">{{ $message }}</div>@enderror
+        </div>
+    </div>
+
+    <div class="card">
         <div class="table-wrap">
             <table class="data">
                 <thead>

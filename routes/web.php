@@ -1,6 +1,9 @@
 <?php
 
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\PasswordResetController;
+use App\Http\Controllers\Auth\SsoController;
+use App\Http\Controllers\Auth\UserInvitationController;
 use App\Http\Controllers\Auth\RegisterUserController;
 use App\Http\Controllers\Auth\TwoFactorChallengeController;
 use App\Http\Controllers\AuditTrailController;
@@ -50,6 +53,15 @@ Route::middleware('guest')->group(function () {
 
     Route::get('/two-factor-challenge', [TwoFactorChallengeController::class, 'create'])->name('two-factor.challenge');
     Route::post('/two-factor-challenge', [TwoFactorChallengeController::class, 'store'])->name('two-factor.verify');
+
+    Route::get('/forgot-password', [PasswordResetController::class, 'request'])->name('password.request');
+    Route::post('/forgot-password', [PasswordResetController::class, 'email'])->name('password.email');
+    Route::get('/reset-password/{token}', [PasswordResetController::class, 'showResetForm'])->name('password.reset');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->name('password.update');
+
+
+    Route::get('/auth/sso/redirect', [SsoController::class, 'redirect'])->name('auth.sso.redirect');
+    Route::get('/auth/sso/callback', [SsoController::class, 'callback'])->name('auth.sso.callback');
 });
 
 Route::post('/logout', [LoginController::class, 'destroy'])
@@ -57,6 +69,9 @@ Route::post('/logout', [LoginController::class, 'destroy'])
     ->name('logout');
 
 Route::get('/guide/{token}', [ManualGuideController::class, 'shared'])->name('manual-guide.shared');
+
+Route::get('/invitation/{token}', [UserInvitationController::class, 'show'])->name('invitation.accept');
+Route::post('/invitation/{token}', [UserInvitationController::class, 'accept'])->name('invitation.accept.store');
 
 Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(function () {
     Route::redirect('/', '/dashboard');
@@ -254,6 +269,17 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
     Route::post('/saved-finding-views', [SavedFindingViewController::class, 'store'])->name('saved-finding-views.store');
     Route::delete('/saved-finding-views/{view}', [SavedFindingViewController::class, 'destroy'])->name('saved-finding-views.destroy');
 
+    Route::get('/projects/{project}/activity', [\App\Http\Controllers\ProjectActivityController::class, 'index'])->name('projects.activity');
+    Route::get('/releases', [\App\Http\Controllers\ReleaseController::class, 'index'])->name('releases.index');
+
+    Route::middleware('not.developer')->group(function () {
+        Route::post('/releases', [\App\Http\Controllers\ReleaseController::class, 'store'])->name('releases.store');
+        Route::put('/releases/{release}', [\App\Http\Controllers\ReleaseController::class, 'update'])->name('releases.update');
+        Route::post('/releases/{release}/release', [\App\Http\Controllers\ReleaseController::class, 'release'])->name('releases.release');
+        Route::post('/releases/{release}/close', [\App\Http\Controllers\ReleaseController::class, 'close'])->name('releases.close');
+        Route::delete('/releases/{release}', [\App\Http\Controllers\ReleaseController::class, 'destroy'])->name('releases.destroy');
+    });
+
     Route::get('/projects', [TestProjectController::class, 'index'])->name('projects.index');
     Route::get('/projects/{project}/gantt', ProjectGanttController::class)->name('projects.gantt');
     Route::get('/projects/{project}/gantt/export/pdf', [ProjectGanttController::class, 'exportPdf'])->name('projects.gantt.export.pdf');
@@ -265,6 +291,8 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
         Route::get('/projects/{project}/edit', [TestProjectController::class, 'edit'])->name('projects.edit');
         Route::put('/projects/{project}', [TestProjectController::class, 'update'])->name('projects.update');
         Route::delete('/projects/{project}', [TestProjectController::class, 'destroy'])->name('projects.destroy');
+        Route::post('/projects/{project}/suites', [\App\Http\Controllers\TestSuiteController::class, 'store'])->name('projects.suites.store');
+        Route::delete('/projects/{project}/suites/{suite}', [\App\Http\Controllers\TestSuiteController::class, 'destroy'])->name('projects.suites.destroy');
         Route::post('/projects/{project}/phases', [ProjectPhaseController::class, 'store'])->name('projects.phases.store');
         Route::put('/projects/{project}/phases/{phase}', [ProjectPhaseController::class, 'update'])->name('projects.phases.update');
         Route::delete('/projects/{project}/phases/{phase}', [ProjectPhaseController::class, 'destroy'])->name('projects.phases.destroy');
@@ -272,6 +300,7 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
 
     Route::middleware('admin')->group(function () {
         Route::get('/users', [UserManagementController::class, 'index'])->name('users.index');
+        Route::post('/users/invite', [UserManagementController::class, 'invite'])->name('users.invite');
         Route::get('/users/{user}/edit', [UserManagementController::class, 'edit'])->name('users.edit');
         Route::put('/users/{user}', [UserManagementController::class, 'update'])->name('users.update');
         Route::put('/users/{user}/password', [UserManagementController::class, 'password'])->name('users.password');
@@ -282,6 +311,7 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
         Route::get('/settings/environments', [\App\Http\Controllers\EnvironmentController::class, 'index'])->name('settings.environments');
         Route::post('/settings/environments', [\App\Http\Controllers\EnvironmentController::class, 'store'])->name('settings.environments.store');
         Route::delete('/settings/environments/{environment}', [\App\Http\Controllers\EnvironmentController::class, 'destroy'])->name('settings.environments.destroy');
+        Route::get('/settings/file-access', [\App\Http\Controllers\FileAccessLogController::class, 'index'])->name('settings.file-access');
         Route::get('/settings/webhooks', [\App\Http\Controllers\WebhookLogController::class, 'index'])->name('settings.webhooks');
         Route::post('/settings/webhooks/{log}/retry', [\App\Http\Controllers\WebhookLogController::class, 'retry'])->name('settings.webhooks.retry');
         Route::put('/settings/integrations', [IntegrationSettingsController::class, 'update'])->name('settings.integrations.update');

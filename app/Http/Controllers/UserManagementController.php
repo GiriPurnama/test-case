@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\UserInvitation;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -31,6 +33,34 @@ class UserManagementController extends Controller
             'q' => $request->query('q'),
             'role' => $request->query('role'),
         ]);
+    }
+
+    public function invite(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'email' => ['required', 'string', 'email', 'max:150', Rule::unique('users', 'email')],
+            'role' => ['required', Rule::in(User::ROLES)],
+        ]);
+
+        $plainToken = Str::random(64);
+
+        $user = User::create([
+            'name' => $data['name'],
+            'email' => $data['email'],
+            'role' => $data['role'],
+            'is_active' => true,
+            'must_change_password' => true,
+            'password' => Str::random(48),
+            'invite_token' => hash('sha256', $plainToken),
+            'invite_expires_at' => now()->addDays(7),
+            'invited_by' => $request->user()->id,
+        ]);
+
+        Mail::to($user->email)->queue(new UserInvitation($user, $plainToken));
+
+        return redirect()->route('users.index')
+            ->with('status', "Undangan dikirim ke {$user->email}. Tautan berlaku 7 hari.");
     }
 
     public function edit(User $user): View
@@ -59,9 +89,12 @@ class UserManagementController extends Controller
             }
         }
 
+        $originalRole = $user->role;
+        $wasActive = (bool) $user->is_active;
+
         $user->update($data);
 
-        if (array_key_exists('role', $data) && $data['role'] !== $user->getOriginal('role')) {
+        if ($data['role'] !== $originalRole || ($wasActive && ! $data['is_active'])) {
             $this->revokeSessions($user);
         }
 

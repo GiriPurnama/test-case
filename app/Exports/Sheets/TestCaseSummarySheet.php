@@ -3,6 +3,8 @@
 namespace App\Exports\Sheets;
 
 use App\Models\TestCase;
+use App\Exports\Concerns\SafeSpreadsheetCells;
+use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithEvents;
@@ -13,8 +15,10 @@ use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 
-class TestCaseSummarySheet implements FromArray, WithEvents, WithStrictNullComparison, WithTitle
+class TestCaseSummarySheet implements WithCustomValueBinder, FromArray, WithEvents, WithStrictNullComparison, WithTitle
 {
+    use SafeSpreadsheetCells;
+
     /**
      * @param  Collection<int, \App\Models\TestCase>  $cases
      * @param  array<string, string>  $meta

@@ -76,8 +76,15 @@ class TestCaseApiController extends Controller
             'test_date' => ['nullable', 'date'],
         ]);
 
+        $user = $this->actingUser($request);
+
+        if ($user) {
+            abort_if($user->isDeveloper(), 403, 'Developer tidak dapat membuat test case.');
+            $this->guardProject($user, $data['test_project_id'] ?? null);
+        }
+
         $data['no'] = $data['no'] ?? ((int) TestCase::max('no') + 1);
-        $data['created_by'] = $this->actingUser($request)?->id;
+        $data['created_by'] = $user?->id;
         $data['updated_by'] = $data['created_by'];
 
         $testCase = TestCase::create($data);
@@ -91,6 +98,16 @@ class TestCaseApiController extends Controller
 
     public function update(Request $request, TestCase $testCase): JsonResponse
     {
+        $user = $this->actingUser($request);
+
+        if ($user) {
+            abort_unless($user->can('update', $testCase), 403, 'Test case tidak dapat diubah oleh pengguna ini.');
+
+            if ($testCase->isFrozenFor($user)) {
+                return response()->json(['message' => 'Test case berada pada ronde UAT yang sudah ditutup.'], 423);
+            }
+        }
+
         $data = $request->validate([
             'result' => ['sometimes', Rule::in(TestCase::RESULTS)],
             'test_date' => ['sometimes', 'nullable', 'date'],
@@ -126,6 +143,21 @@ class TestCaseApiController extends Controller
         $user = $request->attributes->get('api_user');
 
         return $user instanceof User ? $user : null;
+    }
+
+    private function guardProject(User $user, mixed $projectId): void
+    {
+        if (! $projectId) {
+            return;
+        }
+
+        $project = \App\Models\TestProject::find($projectId);
+
+        abort_if($project && ! $project->isVisibleTo($user), 403, 'Proyek tidak dapat diakses.');
+
+        if ($project && ! $user->isAdmin() && $user->projectRole($project->id) === 'viewer') {
+            abort(403, 'Peran viewer hanya dapat membaca.');
+        }
     }
 
     /**

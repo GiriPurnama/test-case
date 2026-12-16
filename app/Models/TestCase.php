@@ -44,6 +44,7 @@ class TestCase extends Model
 
     protected $fillable = [
         'test_project_id',
+        'test_suite_id',
         'no',
         'module',
         'feature_code',
@@ -58,6 +59,7 @@ class TestCase extends Model
         'risk_level',
         'script_test',
         'procedure_test',
+        'datasets',
         'expected_result',
         'result',
         'actual_result',
@@ -79,12 +81,78 @@ class TestCase extends Model
             'assigned_at' => 'datetime',
             'version' => 'integer',
             'regression_flag' => 'boolean',
+            'datasets' => 'array',
         ];
+    }
+
+    /**
+     * Ubah teks "Nama: kunci=nilai, kunci2=nilai" per baris menjadi array dataset.
+     *
+     * @return array<int, array{name: string, values: array<string, string>}>
+     */
+    public static function parseDatasets(?string $text): array
+    {
+        $datasets = [];
+
+        foreach (preg_split('/\r\n|\r|\n/', (string) $text) as $line) {
+            $line = trim($line);
+
+            if ($line === '' || count($datasets) >= 50) {
+                continue;
+            }
+
+            $name = 'Data '.count($datasets) + 1;
+            if (preg_match('/^([^:=]+)[:=]\s*(.*)$/', $line, $m)) {
+                $name = trim($m[1]) ?: $name;
+                $rest = trim($m[2]);
+            } else {
+                $rest = $line;
+            }
+
+            $values = [];
+            foreach (preg_split('/[;,]/', $rest) as $pair) {
+                $pair = trim($pair);
+                if ($pair === '') {
+                    continue;
+                }
+                if (str_contains($pair, '=')) {
+                    [$key, $value] = array_map('trim', explode('=', $pair, 2));
+                    if ($key !== '') {
+                        $values[$key] = $value;
+                    }
+                } else {
+                    $values['value'] = $pair;
+                }
+            }
+
+            if ($values !== []) {
+                $datasets[] = ['name' => $name, 'values' => $values];
+            }
+        }
+
+        return $datasets;
+    }
+
+    /**
+     * Format balik dataset menjadi teks untuk textarea form.
+     */
+    public static function datasetsToText(?array $datasets): string
+    {
+        return collect($datasets ?? [])->map(function ($dataset) {
+            $pairs = collect($dataset['values'] ?? [])->map(fn ($value, $key) => $key.'='.$value)->implode(', ');
+
+            return ($dataset['name'] ?? 'Data').': '.$pairs;
+        })->implode("\n");
     }
 
     public function project(): BelongsTo
     {
         return $this->belongsTo(TestProject::class, 'test_project_id');
+    }
+
+    public function suite(): BelongsTo
+    {
+        return $this->belongsTo(TestSuite::class, 'test_suite_id');
     }
 
     /**
@@ -156,6 +224,16 @@ class TestCase extends Model
     public function hasClosedCycle(): bool
     {
         return $this->cycles()->whereNotNull('closed_at')->exists();
+    }
+
+    /**
+     * Apakah perubahan test case dibekukan untuk pengguna ini?
+     */
+    public function isFrozenFor(User $user): bool
+    {
+        return (bool) config('uat.freeze_closed_cycles')
+            && ! $user->isAdmin()
+            && $this->hasClosedCycle();
     }
 
     public function evidences(): HasMany

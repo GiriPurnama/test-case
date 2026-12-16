@@ -17,16 +17,18 @@
                 · {{ number_format($stats['total'], 0, ',', '.') }} test case
             </p>
         </div>
-        <div class="page-actions">
-            <a href="{{ route('test-cases.create') }}" class="btn btn-secondary">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-                Test Case Baru
-            </a>
-            <a href="{{ route('export.index', array_filter(['period' => 'daily', 'date' => now()->toDateString()] + $filters)) }}" class="btn btn-primary">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
-                Export Excel
-            </a>
-        </div>
+        @if (! auth()->user()->isDeveloper())
+            <div class="page-actions">
+                <a href="{{ route('test-cases.create') }}" class="btn btn-secondary">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                    Test Case Baru
+                </a>
+                <a href="{{ route('export.index', array_filter(['period' => 'daily', 'date' => now()->toDateString()] + $filters)) }}" class="btn btn-primary">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg>
+                    Export Excel
+                </a>
+            </div>
+        @endif
     </div>
 
     <div class="card filter-card">

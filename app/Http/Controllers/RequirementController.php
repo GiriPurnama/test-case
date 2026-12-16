@@ -22,7 +22,7 @@ class RequirementController extends Controller
         $projectId = $request->filled('project_id') ? (int) $request->query('project_id') : null;
         $q = $request->filled('q') ? trim((string) $request->query('q')) : null;
 
-        $requirements = Requirement::query()
+        $requirements = $this->visibleRequirements($request)
             ->withCount('testCases')
             ->with(['project', 'parent:id,code'])
             ->when($projectId, fn ($query, $id) => $query->where('test_project_id', $id))
@@ -39,13 +39,13 @@ class RequirementController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        $totalRequirements = Requirement::query()->count();
-        $covered = Requirement::query()->has('testCases')->count();
+        $totalRequirements = $this->visibleRequirements($request)->count();
+        $covered = $this->visibleRequirements($request)->has('testCases')->count();
 
         return view('requirements.index', [
             'requirements' => $requirements,
-            'projects' => TestProject::orderBy('name')->get(),
-            'parents' => Requirement::query()->orderBy('code')->get(['id', 'code', 'title']),
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
+            'parents' => $this->visibleRequirements($request)->orderBy('code')->get(['id', 'code', 'title']),
             'projectId' => $projectId,
             'q' => $q,
             'coverage' => [
@@ -60,6 +60,7 @@ class RequirementController extends Controller
     public function store(StoreRequirementRequest $request): RedirectResponse
     {
         $data = $request->validated();
+        $this->ensureVisibleProject($request, $data['test_project_id'] ?? null);
         $data['acceptance_criteria'] = $this->parseCriteria($data['acceptance_criteria'] ?? null);
         $data['created_by'] = $request->user()->id;
 
@@ -71,7 +72,9 @@ class RequirementController extends Controller
 
     public function update(UpdateRequirementRequest $request, Requirement $requirement): RedirectResponse
     {
+        $this->ensureRequirementVisible($request, $requirement);
         $data = $request->validated();
+        $this->ensureVisibleProject($request, $data['test_project_id'] ?? null);
         $data['acceptance_criteria'] = $this->parseCriteria($data['acceptance_criteria'] ?? null);
         $data['version'] = (int) $requirement->version + 1;
 
@@ -85,12 +88,14 @@ class RequirementController extends Controller
             ->with('status', 'Requirement berhasil diperbarui (versi '.$data['version'].').');
     }
 
-    public function edit(Requirement $requirement): View
+    public function edit(Request $request, Requirement $requirement): View
     {
+        $this->ensureRequirementVisible($request, $requirement);
+
         return view('requirements.form', [
             'requirement' => $requirement,
-            'projects' => TestProject::orderBy('name')->get(),
-            'parents' => Requirement::query()
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
+            'parents' => $this->visibleRequirements($request)
                 ->where('id', '!=', $requirement->id)
                 ->orderBy('code')
                 ->get(),
@@ -119,7 +124,7 @@ class RequirementController extends Controller
         $projectId = $request->filled('project_id') ? (int) $request->query('project_id') : null;
         $cycleId = $request->filled('cycle_id') ? (int) $request->query('cycle_id') : null;
 
-        $requirements = Requirement::query()
+        $requirements = $this->visibleRequirements($request)
             ->with([
                 'project:id,name',
                 'parent:id,code,title',
@@ -142,7 +147,7 @@ class RequirementController extends Controller
 
         return view('requirements.rtm', [
             'requirements' => $requirements,
-            'projects' => TestProject::orderBy('name')->get(),
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
             'cycles' => UatCycle::query()->orderByDesc('id')->get(['id', 'name', 'status']),
             'projectId' => $projectId,
             'cycleId' => $cycleId,
@@ -158,10 +163,10 @@ class RequirementController extends Controller
         ]);
     }
 
-    public function importForm(): View
+    public function importForm(Request $request): View
     {
         return view('requirements.import', [
-            'projects' => TestProject::orderBy('name')->get(),
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
         ]);
     }
 
@@ -173,6 +178,8 @@ class RequirementController extends Controller
         ], [
             'file.mimes' => 'File harus berupa CSV, XLS, atau XLSX.',
         ]);
+
+        $this->ensureVisibleProject($request, $data['test_project_id'] ?? null);
 
         $sheets = Excel::toArray(new RequirementsImport, $request->file('file'));
         $rows = $sheets[0] ?? [];
@@ -223,11 +230,12 @@ class RequirementController extends Controller
         $projectId = $request->filled('project_id') ? (int) $request->query('project_id') : null;
         $cycleId = $request->filled('cycle_id') ? (int) $request->query('cycle_id') : null;
 
-        $requirements = Requirement::query()
+        $requirements = $this->visibleRequirements($request)
             ->with([
                 'project',
                 'testCases' => fn ($query) => $query
                     ->select('test_cases.id', 'test_cases.test_id', 'test_cases.module', 'test_cases.result')
+                    ->with('findings:id,test_case_id,title,status,issue_key,severity')
                     ->when($cycleId, fn ($case) => $case->whereHas('cycles', fn ($c) => $c->where('uat_cycles.id', $cycleId))),
             ])
             ->when($projectId, fn ($query, $id) => $query->where('test_project_id', $id))
@@ -240,17 +248,24 @@ class RequirementController extends Controller
             $handle = fopen('php://output', 'w');
             fwrite($handle, "\xEF\xBB\xBF");
 
-            fputcsv($handle, ['Kode', 'Judul', 'Sumber', 'Proyek', 'Jumlah Test Case', 'Test ID', 'Status Uji']);
+            fputcsv($handle, ['Kode', 'Judul', 'Sumber', 'Proyek', 'Jumlah Test Case', 'Test ID', 'Status Uji', 'Jumlah Temuan', 'Temuan Terbuka', 'Kunci Temuan', 'Judul Temuan']);
 
             foreach ($requirements as $requirement) {
+                $findings = $requirement->testCases->flatMap->findings;
+                $openFindings = $findings->whereIn('status', \App\Models\UatFinding::OPEN_STATUSES);
+
                 fputcsv($handle, [
-                    $requirement->code,
-                    $requirement->title,
-                    $requirement->source,
-                    $requirement->project?->name,
+                    $this->csvCell($requirement->code),
+                    $this->csvCell($requirement->title),
+                    $this->csvCell($requirement->source),
+                    $this->csvCell($requirement->project?->name),
                     $requirement->testCases->count(),
-                    $requirement->testCases->pluck('test_id')->filter()->implode(', '),
-                    $requirement->testCases->pluck('result')->filter()->unique()->implode(', '),
+                    $this->csvCell($requirement->testCases->pluck('test_id')->filter()->implode(', ')),
+                    $this->csvCell($requirement->testCases->pluck('result')->filter()->unique()->implode(', ')),
+                    $findings->count(),
+                    $openFindings->count(),
+                    $this->csvCell($findings->pluck('issue_key')->filter()->implode(', ')),
+                    $this->csvCell($findings->pluck('title')->implode(' | ')),
                 ]);
             }
 
@@ -258,11 +273,58 @@ class RequirementController extends Controller
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
-    public function destroy(Requirement $requirement): RedirectResponse
+    public function destroy(Request $request, Requirement $requirement): RedirectResponse
     {
+        $this->ensureRequirementVisible($request, $requirement);
         $requirement->delete();
 
         return redirect()->route('requirements.index')
             ->with('status', 'Requirement berhasil dihapus.');
+    }
+
+    private function visibleRequirements(Request $request)
+    {
+        $user = $request->user();
+
+        return Requirement::query()->where(function ($query) use ($user) {
+            $query->whereNull('test_project_id')
+                ->orWhereHas('project', fn ($project) => $project->visibleTo($user));
+        });
+    }
+
+    private function ensureVisibleProject(Request $request, mixed $projectId): void
+    {
+        if (! $projectId) {
+            return;
+        }
+
+        $project = TestProject::find($projectId);
+
+        abort_if($project && ! $project->isVisibleTo($request->user()), 403, 'Proyek tidak dapat diakses.');
+    }
+
+    private function ensureRequirementVisible(Request $request, Requirement $requirement): void
+    {
+        if (! $requirement->test_project_id) {
+            return;
+        }
+
+        $project = $requirement->project;
+
+        abort_if($project && ! $project->isVisibleTo($request->user()), 403, 'Requirement tidak dapat diakses.');
+    }
+
+    /**
+     * Cegah formula injection pada file CSV yang dibuka di spreadsheet.
+     */
+    private function csvCell(mixed $value): string
+    {
+        $text = (string) $value;
+
+        if ($text !== '' && in_array($text[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'".$text;
+        }
+
+        return $text;
     }
 }

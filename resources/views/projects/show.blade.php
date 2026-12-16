@@ -20,6 +20,7 @@
         <div class="page-actions">
             <a href="{{ route('projects.index') }}" class="btn btn-secondary">Daftar Proyek</a>
             <a href="{{ route('projects.gantt', $project) }}" class="btn btn-secondary">Gantt Chart</a>
+            <a href="{{ route('projects.activity', $project) }}" class="btn btn-secondary">Aktivitas</a>
             <a href="{{ route('findings.index', ['project_id' => $project->id]) }}" class="btn btn-secondary">Temuan</a>
             @if (! auth()->user()->isDeveloper())
                 <a href="{{ route('projects.edit', $project) }}" class="btn btn-primary">Edit Proyek</a>
@@ -119,6 +120,50 @@
                     </div>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <div class="card mt-3">
+        <div class="card-header">
+            <div>
+                <h2>Suite Pengujian</h2>
+                <p>Kelompokkan test case dalam folder/suite berjenjang per proyek.</p>
+            </div>
+        </div>
+        <div class="card-body">
+            @if (! auth()->user()->isDeveloper() && auth()->user()->projectRole($project->id) !== 'viewer')
+                <form method="POST" action="{{ route('projects.suites.store', $project) }}" class="flex" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">
+                    @csrf
+                    <input type="text" name="name" class="input" placeholder="Nama suite / folder" required style="flex:1 1 200px">
+                    <select name="parent_id" class="select" style="flex:0 1 220px">
+                        <option value="">Tanpa induk (root)</option>
+                        @foreach ($project->suites as $suite)
+                            <option value="{{ $suite->id }}">{{ $suite->pathLabel() }}</option>
+                        @endforeach
+                    </select>
+                    <button type="submit" class="btn btn-primary">Tambah Suite</button>
+                </form>
+                @error('name')<div class="error-text">{{ $message }}</div>@enderror
+                @error('parent_id')<div class="error-text">{{ $message }}</div>@enderror
+            @endif
+
+            @forelse ($project->suites as $suite)
+                <div class="flex" style="justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)">
+                    <div>
+                        <strong>{{ $suite->pathLabel() }}</strong>
+                        <span class="small muted">· {{ $suite->testCases()->count() }} test case</span>
+                    </div>
+                    @if (! auth()->user()->isDeveloper() && auth()->user()->projectRole($project->id) !== 'viewer')
+                        <form method="POST" action="{{ route('projects.suites.destroy', [$project, $suite]) }}" data-confirm="Hapus suite {{ $suite->name }}?">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                        </form>
+                    @endif
+                </div>
+            @empty
+                <div class="small muted">Belum ada suite.</div>
+            @endforelse
         </div>
     </div>
 

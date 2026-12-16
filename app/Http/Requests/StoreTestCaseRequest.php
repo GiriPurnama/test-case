@@ -21,6 +21,8 @@ class StoreTestCaseRequest extends FormRequest
     {
         return [
             'test_project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
+            'test_suite_id' => ['nullable', 'integer', 'exists:test_suites,id'],
+            'datasets_text' => ['nullable', 'string', 'max:10000'],
             'no' => ['nullable', 'integer', 'min:1'],
             'module' => ['required', 'string', 'max:150'],
             'feature_code' => ['nullable', 'string', 'max:50'],

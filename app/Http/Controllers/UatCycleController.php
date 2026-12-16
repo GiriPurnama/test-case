@@ -85,6 +85,7 @@ class UatCycleController extends Controller
             ->all();
 
         $availableCases = TestCase::query()
+            ->visibleTo(request()->user())
             ->whereNotIn('id', $assignedIds)
             ->orderBy('module')
             ->orderBy('no')
@@ -339,7 +340,13 @@ class UatCycleController extends Controller
             'ids.*' => ['integer', 'exists:test_cases,id'],
         ]);
 
-        $cycle->testCases()->syncWithoutDetaching($data['ids']);
+        $allowedIds = TestCase::query()
+            ->visibleTo($request->user())
+            ->whereIn('id', $data['ids'])
+            ->pluck('id')
+            ->all();
+
+        $cycle->testCases()->syncWithoutDetaching($allowedIds);
 
         return back()->with('status', count($data['ids']).' test case ditambahkan ke ronde '.$cycle->name.'.');
     }
