@@ -6,52 +6,78 @@ use App\Models\Requirement;
 use App\Models\TestCase;
 use App\Models\TestCaseAutomationRun;
 use App\Models\UatFinding;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 
 class QualityMetricsService
 {
     /**
      * Ringkasan metrik kualitas UAT.
      *
+     * Bila pengguna diberikan, data dibatasi pada proyek yang terlihat oleh
+     * pengguna tersebut. Admin dan Business Owner melihat seluruh data; null
+     * (mis. perintah terjadwal) berarti seluruh data.
+     *
      * @return array<string, mixed>
      */
-    public function summary(): array
+    public function summary(?User $user = null): array
     {
-        $caseTotal = TestCase::query()->count();
-        $passed = TestCase::query()->where('result', TestCase::RESULT_PASSED)->count();
-        $failed = TestCase::query()->where('result', TestCase::RESULT_FAILED)->count();
-        $blocked = TestCase::query()->where('result', TestCase::RESULT_BLOCKED)->count();
-        $notRun = TestCase::query()->where('result', TestCase::RESULT_NOT_RUN)->count();
+        $scoped = $user !== null && ! $user->isAdmin() && ! $user->isStakeholder();
+
+        $cases = fn (): Builder => TestCase::query()
+            ->when($scoped, fn (Builder $query) => $query->visibleTo($user));
+
+        $requirements = fn (): Builder => Requirement::query()
+            ->when($scoped, function (Builder $query) use ($user) {
+                $query->where(function (Builder $inner) use ($user) {
+                    $inner->whereNull('requirements.test_project_id')
+                        ->orWhereHas('project', fn (Builder $project) => $project->visibleTo($user))
+                        ->orWhereHas('testCases', fn (Builder $tc) => $tc->visibleTo($user));
+                });
+            });
+
+        $findings = fn (): Builder => UatFinding::query()
+            ->when($scoped, fn (Builder $query) => $query->visibleTo($user));
+
+        $caseTotal = $cases()->count();
+        $passed = $cases()->where('result', TestCase::RESULT_PASSED)->count();
+        $failed = $cases()->where('result', TestCase::RESULT_FAILED)->count();
+        $blocked = $cases()->where('result', TestCase::RESULT_BLOCKED)->count();
+        $notRun = $cases()->where('result', TestCase::RESULT_NOT_RUN)->count();
         $executed = $passed + $failed + $blocked;
 
-        $reqTotal = Requirement::query()->count();
-        $linked = Requirement::query()->has('testCases')->count();
-        $executedReq = Requirement::query()
+        $reqTotal = $requirements()->count();
+        $linked = $requirements()->has('testCases')->count();
+        $executedReq = $requirements()
             ->whereHas('testCases', fn ($q) => $q->where('result', '!=', TestCase::RESULT_NOT_RUN))
             ->count();
-        $passedReq = Requirement::query()
+        $passedReq = $requirements()
             ->has('testCases')
             ->whereDoesntHave('testCases', fn ($q) => $q->where('result', '!=', TestCase::RESULT_PASSED))
             ->count();
 
-        $findingTotal = UatFinding::query()->count();
-        $open = UatFinding::query()->whereIn('status', UatFinding::OPEN_STATUSES)->count();
-        $reopened = UatFinding::query()->where('reopen_count', '>', 0)->count();
-        $slaBreached = UatFinding::query()
+        $findingTotal = $findings()->count();
+        $open = $findings()->whereIn('status', UatFinding::OPEN_STATUSES)->count();
+        $reopened = $findings()->where('reopen_count', '>', 0)->count();
+        $slaBreached = $findings()
             ->whereIn('status', UatFinding::OPEN_STATUSES)
             ->whereNotNull('sla_due_date')
             ->whereDate('sla_due_date', '<', now()->toDateString())
             ->count();
 
-        $aging = UatFinding::query()
+        $aging = $findings()
             ->whereIn('status', UatFinding::OPEN_STATUSES)
             ->whereNotNull('created_at')
             ->pluck('created_at')
             ->avg(fn ($date) => max(0, (int) $date->diffInDays(now())));
 
-        $autoTotal = TestCaseAutomationRun::query()->count();
-        $autoPassed = TestCaseAutomationRun::query()->where('status', 'passed')->count();
+        $autoQuery = fn (): Builder => TestCaseAutomationRun::query()
+            ->when($scoped, fn (Builder $query) => $query->whereHas('testCase', fn (Builder $tc) => $tc->visibleTo($user)));
 
-        $builds = TestCase::query()
+        $autoTotal = $autoQuery()->count();
+        $autoPassed = $autoQuery()->where('status', 'passed')->count();
+
+        $builds = $cases()
             ->selectRaw("coalesce(nullif(build_version, ''), '-') as build, count(*) as total")
             ->selectRaw('sum(case when result = ? then 1 else 0 end) as passed', [TestCase::RESULT_PASSED])
             ->selectRaw('sum(case when result = ? then 1 else 0 end) as failed', [TestCase::RESULT_FAILED])
@@ -60,7 +86,7 @@ class QualityMetricsService
             ->limit(20)
             ->get();
 
-        $testers = TestCase::query()
+        $testers = $cases()
             ->selectRaw("coalesce(nullif(tester_name, ''), 'Belum ditugaskan') as tester, count(*) as total")
             ->selectRaw('sum(case when result = ? then 1 else 0 end) as passed', [TestCase::RESULT_PASSED])
             ->selectRaw('sum(case when result = ? then 1 else 0 end) as failed', [TestCase::RESULT_FAILED])

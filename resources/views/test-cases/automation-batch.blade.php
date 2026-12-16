@@ -30,6 +30,13 @@
                     </form>
 
                     @if ($activeBatch)
+                        <form method="POST" action="{{ route('automation.batch.cancel') }}" style="margin-bottom:12px" data-confirm="Batalkan uji massal yang sedang berjalan?">
+                            @csrf
+                            <button type="submit" class="btn btn-danger btn-sm">Batalkan Uji Massal</button>
+                        </form>
+                    @endif
+
+                    @if ($activeBatch)
                         <div class="alert alert-success" style="margin-bottom:12px">
                             <div>
                                 Uji massal sedang berjalan ({{ $activeBatch->passed_count + $activeBatch->failed_count }} dari
@@ -92,6 +99,15 @@
                         <div class="field">
                             <label for="interval_minutes">Jalankan setiap (menit)</label>
                             <input type="number" id="interval_minutes" name="interval_minutes" min="5" max="10080" step="5" value="60" required>
+                        </div>
+                        <div class="field">
+                            <label for="test_project_id">Proyek</label>
+                            <select id="test_project_id" name="test_project_id" class="select">
+                                <option value="">Semua proyek terlihat</option>
+                                @foreach ($projects as $project)
+                                    <option value="{{ $project->id }}">{{ $project->name }}</option>
+                                @endforeach
+                            </select>
                         </div>
                         <button type="submit" class="btn btn-primary">Tambah Jadwal</button>
                     </form>

@@ -9,7 +9,8 @@ use App\Models\User;
  * Aturan akses temuan (issue).
  *
  * Developer hanya boleh melihat dan mengubah temuan yang ditugaskan
- * kepadanya; menutup temuan tetap reserved untuk tester/admin.
+ * kepadanya; menutup temuan tetap reserved untuk tester/admin. Peran pivot
+ * proyek "viewer" hanya dapat membaca.
  */
 class UatFindingPolicy
 {
@@ -43,6 +44,10 @@ class UatFindingPolicy
             return false;
         }
 
+        if (! $this->projectRoleAllowsWrite($user, $finding)) {
+            return false;
+        }
+
         if ($user->isDeveloper()) {
             return $finding->assignee_id === $user->id;
         }
@@ -52,11 +57,11 @@ class UatFindingPolicy
 
     public function delete(User $user, UatFinding $finding): bool
     {
-        if ($user->isDeveloper()) {
+        if ($user->isDeveloper() || ! $this->view($user, $finding)) {
             return false;
         }
 
-        return $this->view($user, $finding);
+        return $this->projectRoleAllowsWrite($user, $finding);
     }
 
     public function bulk(User $user): bool
@@ -69,5 +74,25 @@ class UatFindingPolicy
         $project = $finding->effectiveProject();
 
         return ! $project || $project->isVisibleTo($user);
+    }
+
+    /**
+     * Peran pivot "viewer" pada proyek hanya boleh membaca.
+     */
+    private function projectRoleAllowsWrite(User $user, UatFinding $finding): bool
+    {
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        $project = $finding->effectiveProject();
+
+        if (! $project) {
+            return true;
+        }
+
+        $role = $user->projectRole($project->id);
+
+        return $role !== 'viewer';
     }
 }

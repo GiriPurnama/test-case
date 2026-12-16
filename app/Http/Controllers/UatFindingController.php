@@ -125,7 +125,7 @@ class UatFindingController extends Controller
             'phases' => ProjectPhase::query()->orderBy('name')->get(),
             'allowedStatuses' => $request->user()->isDeveloper()
                 ? ['terbuka']
-                : array_keys(UatFinding::STATUSES),
+                : ['terbuka', 'proses', 'siap_uji', 'perlu_diperbaiki', 'ditunda'],
         ]);
     }
 
@@ -137,6 +137,12 @@ class UatFindingController extends Controller
             // Developer membuat temuan terbuka dan hanya boleh menugaskan dirinya sendiri.
             $data['status'] = 'terbuka';
             $data['assignee_id'] = $request->user()->id;
+        }
+
+        if (in_array($data['status'], UatFinding::CLOSED_STATUSES, true)) {
+            throw ValidationException::withMessages([
+                'status' => 'Temuan baru tidak dapat dibuat dengan status selesai/ditutup. Tutup temuan lewat uji ulang setelah status Siap Diuji.',
+            ]);
         }
 
         $data['priority'] = $data['priority'] ?? 'medium';
@@ -240,6 +246,9 @@ class UatFindingController extends Controller
     {
         $this->authorizeProject($finding);
         $this->authorizeProject($duplicate);
+        $this->authorizeFindingAccess($finding);
+        $this->authorizeFindingAccess($duplicate);
+        abort_if($request->user()->cannot('update', $finding) || $request->user()->cannot('update', $duplicate), 403);
 
         abort_if($finding->id === $duplicate->id, 422);
 
@@ -308,6 +317,7 @@ class UatFindingController extends Controller
     {
         $this->authorizeProject($finding);
         $this->authorizeFindingAccess($finding);
+        abort_if($request->user()->cannot('update', $finding), 403);
 
         $data = $request->validate([
             'status' => ['required', Rule::in(array_keys(UatFinding::STATUSES))],
@@ -358,6 +368,7 @@ class UatFindingController extends Controller
         $user = $request->user();
 
         abort_if($user->isDeveloper(), 403, 'Triase hanya dapat dilakukan tester atau admin.');
+        abort_if($user->cannot('update', $finding), 403);
 
         $data = $request->validate([
             'severity' => ['required', Rule::in(array_keys(UatFinding::SEVERITIES))],
@@ -376,6 +387,8 @@ class UatFindingController extends Controller
     public function syncTags(Request $request, UatFinding $finding): RedirectResponse
     {
         $this->authorizeProject($finding);
+        $this->authorizeFindingAccess($finding);
+        abort_if($request->user()->cannot('update', $finding), 403);
 
         $data = $request->validate([
             'tag_ids' => ['nullable', 'array'],
@@ -393,6 +406,8 @@ class UatFindingController extends Controller
     public function syncWatchers(Request $request, UatFinding $finding): RedirectResponse
     {
         $this->authorizeProject($finding);
+        $this->authorizeFindingAccess($finding);
+        abort_if($request->user()->cannot('update', $finding), 403);
 
         $data = $request->validate([
             'watcher_ids' => ['nullable', 'array'],
@@ -431,6 +446,7 @@ class UatFindingController extends Controller
     {
         $this->authorizeProject($finding);
         $this->authorizeFindingAccess($finding);
+        abort_if($request->user()->cannot('update', $finding), 403);
 
         $data = $request->validated();
 
@@ -501,16 +517,26 @@ class UatFindingController extends Controller
     /**
      * Catat uji ulang langsung dari halaman temuan.
      */
-    public function retest(Request $request, UatFinding $finding): RedirectResponse
+    public function retest(Request $request, UatFinding $finding, FindingStateService $states): RedirectResponse
     {
         $this->authorizeProject($finding);
+        $this->authorizeFindingAccess($finding);
+        abort_if($request->user()->cannot('update', $finding), 403);
 
         $data = $request->validate([
             'result' => ['required', Rule::in(TestCase::RESULTS)],
             'test_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'retest_build' => ['nullable', 'string', 'max:100'],
+            'attachments' => ['nullable', 'array', 'max:10'],
+            'attachments.*' => ['file', 'max:10240'],
         ]);
+
+        if (! $finding->isReadyForTest()) {
+            return back()->withErrors([
+                'retest' => 'Temuan hanya dapat diuji ulang setelah berstatus Siap Diuji.',
+            ]);
+        }
 
         $testCase = $finding->testCase;
 
@@ -534,58 +560,84 @@ class UatFindingController extends Controller
 
         app(TestCaseWebhook::class)->notify($testCase->fresh(), 'test_case.run');
 
-        if ($data['result'] === TestCase::RESULT_PASSED && $finding->isOpen()) {
-            $oldStatus = $finding->status;
-            $finding->update([
-                'status' => 'selesai',
-                'closed_at' => $finding->closed_at ?? now(),
-                'ready_at' => null,
-                'retest_build' => $data['retest_build'] ?? $finding->retest_build,
-                'retest_outcome' => 'lulus',
-                'updated_by' => $request->user()->id,
+        if ($data['result'] === TestCase::RESULT_PASSED) {
+            $finding->retest_build = $data['retest_build'] ?? $finding->retest_build;
+            $finding->retest_outcome = 'lulus';
+            $finding->save();
+            $states->changeStatus($finding, 'selesai', $request->user(), [
+                'retest_date' => $data['test_date'] ?? null,
             ]);
-
-            UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, [
-                'Status' => ['old' => UatFinding::STATUSES[$oldStatus] ?? $oldStatus, 'new' => UatFinding::STATUSES['selesai']],
-            ], $request->user());
-        } elseif ($data['result'] !== TestCase::RESULT_PASSED && $finding->isReadyForTest()) {
-            // Hasil uji ulang gagal, kembalikan ke developer untuk diperbaiki.
-            $oldStatus = $finding->status;
-            $finding->update([
-                'status' => 'proses',
-                'ready_at' => null,
-                'retest_build' => $data['retest_build'] ?? $finding->retest_build,
-                'retest_outcome' => 'gagal',
-                'updated_by' => $request->user()->id,
+        } else {
+            // Hasil uji ulang gagal: kembalikan ke developer dengan alasan penolakan.
+            $finding->retest_build = $data['retest_build'] ?? $finding->retest_build;
+            $finding->retest_outcome = 'gagal';
+            $finding->save();
+            $states->changeStatus($finding, 'perlu_diperbaiki', $request->user(), [
+                'rejection_reason' => $data['notes'] ?? 'Uji ulang gagal.',
             ]);
-
-            UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, [
-                'Status' => ['old' => UatFinding::STATUSES[$oldStatus] ?? $oldStatus, 'new' => UatFinding::STATUSES['proses']],
-            ], $request->user());
         }
+
+        $this->storeAttachments($request, $finding);
 
         app(FindingWebhook::class)->notify($finding->fresh(), 'finding.retested');
 
         return back()->with('status', 'Uji ulang tercatat untuk '.($testCase->test_id ?: 'test case #'.$testCase->id).'.');
     }
 
-    public function destroy(UatFinding $finding): RedirectResponse
+    public function destroy(Request $request, UatFinding $finding): RedirectResponse
     {
         $this->authorizeProject($finding);
 
-        foreach ($finding->attachments as $attachment) {
-            Storage::disk('local')->delete($attachment->path);
-        }
+        abort_if($request->user()->cannot('delete', $finding), 403);
+
+        $this->authorizeFindingAccess($finding);
 
         $finding->delete();
 
         return redirect()->route('findings.index')
-            ->with('status', 'Temuan berhasil dihapus.');
+            ->with('status', 'Temuan berhasil dihapus dan dapat dikembalikan dari Recycle Bin.');
+    }
+
+    /**
+     * Daftar temuan terhapus (Recycle Bin).
+     */
+    public function deleted(Request $request): View
+    {
+        $findings = UatFinding::onlyTrashed()
+            ->visibleTo($request->user())
+            ->with(['testCase', 'project', 'assignee'])
+            ->orderByDesc('deleted_at')
+            ->paginate(20);
+
+        return view('findings.deleted', ['findings' => $findings]);
+    }
+
+    /**
+     * Kembalikan temuan dari Recycle Bin.
+     */
+    public function restore(Request $request, int $id): RedirectResponse
+    {
+        abort_if($request->user()->isDeveloper(), 403, 'Hanya tester atau admin yang dapat memulihkan temuan.');
+
+        $finding = UatFinding::onlyTrashed()
+            ->visibleTo($request->user())
+            ->findOrFail($id);
+
+        $this->authorizeProject($finding);
+
+        $finding->restore();
+
+        UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, [
+            'Dikembalikan' => ['old' => 'Terhapus', 'new' => 'Aktif'],
+        ], $request->user());
+
+        return back()->with('status', 'Temuan berhasil dikembalikan.');
     }
 
     public function pushTracker(Request $request, UatFinding $finding, FindingIssueTracker $tracker): RedirectResponse
     {
         $this->authorizeProject($finding);
+        abort_if($request->user()->cannot('update', $finding), 403);
 
         if ($finding->isSyncedToTracker()) {
             return redirect()->route('findings.show', $finding)

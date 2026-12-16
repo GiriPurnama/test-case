@@ -164,9 +164,20 @@ class TestCaseAutomationApiController extends Controller
             return $check;
         }, $recording->checksArray());
 
+        $startUrl = $recording->resolvePlaceholders($recording->start_url);
+        $baseUrl = $recording->testCase ? $this->automation->environmentBaseUrl($recording->testCase) : null;
+
+        if ($baseUrl && $startUrl) {
+            $parts = parse_url($startUrl);
+            $path = $parts['path'] ?? '/';
+            $query = isset($parts['query']) ? '?'.$parts['query'] : '';
+            $startUrl = rtrim($baseUrl, '/').'/'.ltrim($path, '/').$query;
+        }
+
         return response()->json([
             'status' => $recording->status,
-            'start_url' => $recording->resolvePlaceholders($recording->start_url),
+            'base_url' => $baseUrl,
+            'start_url' => $startUrl,
             'expected_text' => $recording->resolvePlaceholders($recording->expected_text),
             'expected_url' => $recording->resolvePlaceholders($recording->expected_url),
             'expected_selector' => $recording->resolvePlaceholders($recording->expected_selector),
@@ -228,7 +239,11 @@ class TestCaseAutomationApiController extends Controller
             $data['log'] = is_array($decoded) ? $decoded : null;
         }
 
-        $this->automation->applyRunResult($recording, $data, $request->file('screenshot'));
+        try {
+            $this->automation->applyRunResult($recording, $data, $request->file('screenshot'));
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        }
 
         return response()->json(['message' => 'Hasil diterima.']);
     }

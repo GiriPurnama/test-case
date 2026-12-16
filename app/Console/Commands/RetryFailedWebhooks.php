@@ -2,12 +2,13 @@
 
 namespace App\Console\Commands;
 
+use App\Jobs\ResendWebhook;
 use App\Models\UatFinding;
 use App\Models\TestCase;
+use App\Models\WebhookLog;
 use App\Services\FindingWebhook;
 use App\Services\TestCaseWebhook;
 use Illuminate\Console\Command;
-use App\Models\WebhookLog;
 
 class RetryFailedWebhooks extends Command
 {
@@ -29,6 +30,14 @@ class RetryFailedWebhooks extends Command
         $count = 0;
         foreach ($logs as $log) {
             $log->touch();
+
+            if (is_array($log->payload) && $log->payload !== []) {
+                ResendWebhook::dispatch($log);
+                $count++;
+
+                continue;
+            }
+
             if ($log->subject_type === 'test_case') {
                 $case = TestCase::query()->withTrashed()->find($log->subject_id);
                 if ($case) {

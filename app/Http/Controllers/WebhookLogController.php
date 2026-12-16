@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\ResendWebhook;
 use App\Models\WebhookLog;
 use App\Services\FindingWebhook;
 use App\Services\TestCaseWebhook;
@@ -21,6 +22,12 @@ class WebhookLogController extends Controller
     {
         if ($log->success) {
             return back()->with('status', 'Webhook ini sudah berhasil terkirim.');
+        }
+
+        if (is_array($log->payload) && $log->payload !== []) {
+            ResendWebhook::dispatch($log);
+
+            return back()->with('status', 'Webhook dijadwalkan ulang dengan payload asli.');
         }
 
         if ($log->subject_type === 'test_case' && $log->subject_id) {

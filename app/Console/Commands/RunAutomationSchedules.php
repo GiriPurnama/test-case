@@ -33,7 +33,7 @@ class RunAutomationSchedules extends Command
             $next = now()->addMinutes(max(5, (int) $schedule->interval_minutes));
 
             try {
-                $batch = $automation->startBatch($schedule->creator);
+                $batch = $automation->startBatch($schedule->creator, $schedule->test_project_id);
                 $schedule->update(['last_run_at' => now(), 'next_run_at' => $next]);
                 $this->info("Jadwal #{$schedule->id}: batch #{$batch->id} dijalankan ({$batch->total} test case).");
             } catch (RuntimeException $e) {

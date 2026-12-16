@@ -241,19 +241,18 @@ class TestCaseAutomationTest extends BaseTestCase
         $this->assertSame(0, TestCaseEvidence::count());
     }
 
-    public function test_apply_run_result_creates_run_when_none_is_running(): void
+    public function test_apply_run_result_rejects_when_none_is_running(): void
     {
         $case = TestCase::factory()->create();
         $recording = $this->makeRecording($case, ['status' => TestCaseRecording::STATUS_RECORDED]);
 
-        $run = app(TestCaseAutomationService::class)->applyRunResult($recording, [
+        $this->expectException(\RuntimeException::class);
+
+        app(TestCaseAutomationService::class)->applyRunResult($recording, [
             'status' => 'failed',
             'message' => 'Gagal',
             'steps_total' => 0,
         ]);
-
-        $this->assertInstanceOf(TestCaseAutomationRun::class, $run->fresh());
-        $this->assertSame(TestCaseAutomationRun::STATUS_FAILED, $run->status);
     }
 
     public function test_password_steps_are_encrypted_and_masked(): void

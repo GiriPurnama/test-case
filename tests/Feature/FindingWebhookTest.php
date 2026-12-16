@@ -122,7 +122,7 @@ class FindingWebhookTest extends TestCase
         ]);
 
         $this->actingAs($user)
-            ->patch(route('findings.status', $finding), ['status' => 'proses'])
+            ->patch(route('findings.status', $finding), ['status' => 'siap_uji'])
             ->assertRedirect();
 
         Queue::assertPushed(SendFindingWebhook::class, fn (SendFindingWebhook $job) => $job->event === 'finding.status');

@@ -67,10 +67,22 @@ class UatFindingBulkController extends Controller
         $skipped = 0;
 
         foreach ($findings as $finding) {
-            if (isset($updates['status']) && ! FindingWorkflow::canTransition($request->user(), $finding, $updates['status'])) {
+            if ($request->user()->cannot('update', $finding)) {
                 $skipped++;
 
                 continue;
+            }
+
+            if (isset($updates['status'])) {
+                $target = $updates['status'];
+                $isClosing = in_array($target, UatFinding::CLOSED_STATUSES, true);
+
+                if (! FindingWorkflow::canTransition($request->user(), $finding, $target)
+                    || ($isClosing && $finding->status !== 'siap_uji')) {
+                    $skipped++;
+
+                    continue;
+                }
             }
 
             $changes = UatFindingAuditLogger::diff($finding, $updates);
@@ -98,14 +110,18 @@ class UatFindingBulkController extends Controller
             'ids.*' => ['integer', 'exists:uat_findings,id'],
         ]);
 
+        if ($request->user()->isDeveloper()) {
+            abort(403, 'Developer tidak dapat menghapus temuan.');
+        }
+
         $findings = UatFinding::query()
             ->visibleTo($request->user())
             ->whereIn('id', $data['ids'])
             ->get();
 
         foreach ($findings as $finding) {
-            foreach ($finding->attachments as $attachment) {
-                Storage::disk('local')->delete($attachment->path);
+            if ($request->user()->cannot('delete', $finding)) {
+                continue;
             }
 
             UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_DELETED, [

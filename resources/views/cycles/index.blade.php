@@ -114,6 +114,7 @@
                             </div>
                         @endif
                         @if (! $cycle->locked)
+                            @if (auth()->user()->isAdmin() || auth()->user()->isStakeholder())
                             <form method="POST" action="{{ route('cycles.signoff', $cycle) }}" class="mt-2" style="display:grid;gap:6px">
                                 @csrf
                                 <div class="field">
@@ -125,6 +126,9 @@
                                     <button type="submit" name="decision" value="rejected" class="btn btn-danger btn-sm">Tolak</button>
                                 </div>
                             </form>
+                            @else
+                                <div class="small muted mt-2">Keputusan sign-off diberikan oleh Business Owner atau admin.</div>
+                            @endif
                         @elseif (auth()->user()->isAdmin())
                             <form method="POST" action="{{ route('cycles.unlock', $cycle) }}" class="mt-2" data-confirm="Buka kunci ronde ini? Snapshot sign-off tetap tersimpan.">
                                 @csrf
@@ -133,6 +137,7 @@
                         @endif
                     </div>
 
+                    @if (! $cycle->locked)
                     <form method="POST" action="{{ route('cycles.assign', $cycle) }}" class="mt-3">
                         @csrf
                         <div class="field">
@@ -147,9 +152,11 @@
                             <button type="submit" class="btn btn-secondary btn-sm" @disabled(count($availableCases) === 0)>Tambahkan</button>
                         </div>
                     </form>
+                    @endif
 
                     <div class="form-actions">
                         <a href="{{ route('test-cases.index', ['cycle_id' => $cycle->id]) }}" class="btn btn-secondary btn-sm">Lihat Test Case</a>
+                        @if (! $cycle->locked)
                         <a href="{{ route('cycles.edit', $cycle) }}" class="btn btn-secondary btn-sm">Edit</a>
                         @if ($cycle->status !== 'ditutup')
                             <form method="POST" action="{{ route('cycles.close', $cycle) }}" data-confirm="Tutup ronde {{ $cycle->name }}?">
@@ -157,7 +164,7 @@
                                 <input type="hidden" name="force" value="0">
                                 <button type="submit" class="btn btn-primary btn-sm">Tutup Ronde</button>
                             </form>
-                            @if (! $cycle->gate['can_close'])
+                            @if (! $cycle->gate['can_close'] && auth()->user()->isAdmin())
                                 <form method="POST" action="{{ route('cycles.close', $cycle) }}" data-confirm="Tutup paksa ronde meski gate belum terpenuhi?">
                                     @csrf
                                     <input type="hidden" name="force" value="1">
@@ -165,11 +172,14 @@
                                 </form>
                             @endif
                         @endif
+                        @if (auth()->user()->isAdmin() || $cycle->status !== 'ditutup')
                         <form method="POST" action="{{ route('cycles.destroy', $cycle) }}" data-confirm="Hapus ronde ini? Test case tidak ikut terhapus;">
                             @csrf
                             @method('DELETE')
                             <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
                         </form>
+                        @endif
+                        @endif
                     </div>
                 </div>
             </div>

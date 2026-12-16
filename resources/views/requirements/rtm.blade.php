@@ -10,6 +10,7 @@
             <p>Keterlacakan requirement terhadap test case dan temuan yang terkait.</p>
         </div>
         <div class="page-actions">
+            <a href="{{ route('requirements.coverage.export', array_filter(['project_id' => $projectId, 'cycle_id' => $cycleId])) }}" class="btn btn-secondary">Ekspor CSV</a>
             <a href="{{ route('requirements.index') }}" class="btn btn-secondary">Kembali</a>
         </div>
     </div>
@@ -17,7 +18,7 @@
     <div class="card">
         <div class="card-header">
             <form method="GET" action="{{ route('requirements.rtm') }}" class="filter-grid" style="width:100%">
-                <div class="field col-4">
+                <div class="field col-3">
                     <label for="project_id">Proyek</label>
                     <select id="project_id" name="project_id" class="select">
                         <option value="">Semua proyek</option>
@@ -26,11 +27,32 @@
                         @endforeach
                     </select>
                 </div>
+                <div class="field col-3">
+                    <label for="cycle_id">Ronde UAT</label>
+                    <select id="cycle_id" name="cycle_id" class="select">
+                        <option value="">Semua ronde</option>
+                        @foreach ($cycles as $cycle)
+                            <option value="{{ $cycle->id }}" @selected($cycleId === $cycle->id)>{{ $cycle->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
                 <div class="field col-2">
                     <label>&nbsp;</label>
                     <button type="submit" class="btn btn-primary" style="width:100%">Terapkan</button>
                 </div>
+                <div class="field col-2">
+                    <label>&nbsp;</label>
+                    <a href="{{ route('requirements.coverage.export', array_filter(['project_id' => $projectId, 'cycle_id' => $cycleId])) }}" class="btn btn-secondary" style="width:100%">Ekspor CSV</a>
+                </div>
             </form>
+        </div>
+        <div class="card-body" style="border-top:1px solid var(--border,#e5e7eb)">
+            <div class="small">
+                <strong>Cakupan:</strong>
+                {{ $coverage['linked'] }}/{{ $coverage['total'] }} requirement tertaut ({{ $coverage['percent_linked'] }}%) ·
+                {{ $coverage['executed'] }}/{{ $coverage['total'] }} sudah diuji ({{ $coverage['percent_executed'] }}%) ·
+                {{ $coverage['passed'] }}/{{ $coverage['total'] }} lulus ({{ $coverage['percent_passed'] }}%)
+            </div>
         </div>
     </div>
 

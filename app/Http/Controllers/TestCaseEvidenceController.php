@@ -18,6 +18,8 @@ class TestCaseEvidenceController extends Controller
 {
     public function store(Request $request, TestCase $testCase): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
         $data = $request->validate([
             'files' => ['required', 'array', 'min:1', 'max:10'],
             'files.*' => [
@@ -88,6 +90,8 @@ class TestCaseEvidenceController extends Controller
 
     public function update(Request $request, TestCase $testCase, TestCaseEvidence $evidence)
     {
+        $this->authorize('update', $testCase);
+
         $this->ensureBelongsTo($testCase, $evidence);
 
         $request->validate([
@@ -134,6 +138,8 @@ class TestCaseEvidenceController extends Controller
 
     public function destroy(TestCase $testCase, TestCaseEvidence $evidence): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
         $this->ensureBelongsTo($testCase, $evidence);
 
         Storage::disk('local')->delete($evidence->path);
@@ -150,6 +156,8 @@ class TestCaseEvidenceController extends Controller
 
     public function download(TestCase $testCase, TestCaseEvidence $evidence)
     {
+        $this->authorize('view', $testCase);
+
         $this->ensureBelongsTo($testCase, $evidence);
 
         $disk = Storage::disk('local');
@@ -161,6 +169,8 @@ class TestCaseEvidenceController extends Controller
 
     public function preview(TestCase $testCase, TestCaseEvidence $evidence)
     {
+        $this->authorize('view', $testCase);
+
         $this->ensureBelongsTo($testCase, $evidence);
 
         abort_unless($evidence->isPreviewable(), 404);
@@ -177,6 +187,8 @@ class TestCaseEvidenceController extends Controller
 
     public function steps(TestCase $testCase): View
     {
+        $this->authorize('view', $testCase);
+
         $testCase->load('evidences');
 
         return view('test-cases.guide-steps', ['testCase' => $testCase]);
@@ -184,6 +196,8 @@ class TestCaseEvidenceController extends Controller
 
     public function updateSteps(Request $request, TestCase $testCase): RedirectResponse
     {
+        $this->authorize('update', $testCase);
+
         $data = $request->validate([
             'steps' => ['required', 'array'],
             'steps.*.caption' => ['nullable', 'string', 'max:200'],
@@ -224,6 +238,8 @@ class TestCaseEvidenceController extends Controller
 
     public function downloadAll(TestCase $testCase)
     {
+        $this->authorize('view', $testCase);
+
         $testCase->load('evidences');
 
         abort_if($testCase->evidences->isEmpty(), 404);

@@ -273,4 +273,20 @@ return [
 
     'automation_node' => env('AUTOMATION_NODE_BINARY', 'node'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Batas Waktu & Retensi Uji Otomatis
+    |--------------------------------------------------------------------------
+    |
+    | Run/rekaman yang melewati batas waktu dianggap macet dan ditutup gagal
+    | oleh perintah automation:watchdog. Data lama dibersihkan oleh
+    | uat:prune-logs.
+    |
+    */
+
+    'automation_run_timeout_minutes' => (int) env('UAT_AUTOMATION_RUN_TIMEOUT_MINUTES', 15),
+    'automation_recording_timeout_minutes' => (int) env('UAT_AUTOMATION_RECORDING_TIMEOUT_MINUTES', 30),
+    'automation_retention_days' => (int) env('UAT_AUTOMATION_RETENTION_DAYS', 90),
+    'webhook_log_retention_days' => (int) env('UAT_WEBHOOK_LOG_RETENTION_DAYS', 30),
+
 ];

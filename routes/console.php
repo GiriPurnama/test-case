@@ -73,6 +73,16 @@ Schedule::command('automation:run-schedules')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping();
 
+Schedule::command('automation:watchdog')
+    ->everyMinute()
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();
+
+Schedule::command('uat:prune-logs')
+    ->dailyAt('03:00')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping();
+
 Schedule::command('uat:notify-failed-jobs')
     ->dailyAt('07:00')
     ->timezone(config('app.timezone'))

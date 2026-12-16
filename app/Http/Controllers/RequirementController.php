@@ -6,7 +6,9 @@ use App\Http\Requests\StoreRequirementRequest;
 use App\Http\Requests\UpdateRequirementRequest;
 use App\Imports\RequirementsImport;
 use App\Models\Requirement;
+use App\Models\TestCase;
 use App\Models\TestProject;
+use App\Models\UatCycle;
 use App\Services\ChangeManagementNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -115,22 +117,44 @@ class RequirementController extends Controller
     public function traceability(Request $request): View
     {
         $projectId = $request->filled('project_id') ? (int) $request->query('project_id') : null;
+        $cycleId = $request->filled('cycle_id') ? (int) $request->query('cycle_id') : null;
 
         $requirements = Requirement::query()
             ->with([
                 'project:id,name',
                 'parent:id,code,title',
-                'testCases' => fn ($query) => $query->withTrashed()->select('test_cases.id', 'test_cases.test_id', 'test_cases.module', 'test_cases.result'),
-                'findings' => fn ($query) => $query->select('id', 'requirement_id', 'title', 'severity', 'status'),
+                'testCases' => fn ($query) => $query
+                    ->withTrashed()
+                    ->select('test_cases.id', 'test_cases.test_id', 'test_cases.module', 'test_cases.result')
+                    ->when($cycleId, fn ($case) => $case->whereHas('cycles', fn ($c) => $c->where('uat_cycles.id', $cycleId))),
+                'findings' => fn ($query) => $query
+                    ->select('id', 'requirement_id', 'title', 'severity', 'status', 'uat_cycle_id')
+                    ->when($cycleId, fn ($finding) => $finding->where('uat_cycle_id', $cycleId)),
             ])
             ->when($projectId, fn ($query, $id) => $query->where('test_project_id', $id))
             ->orderBy('code')
             ->get();
 
+        $covered = $requirements->filter(fn (Requirement $requirement) => $requirement->testCases->isNotEmpty())->count();
+        $executed = $requirements->filter(fn (Requirement $requirement) => $requirement->testCases->contains(fn ($case) => $case->result !== TestCase::RESULT_NOT_RUN))->count();
+        $passed = $requirements->filter(fn (Requirement $requirement) => $requirement->testCases->isNotEmpty() && $requirement->testCases->every(fn ($case) => $case->result === TestCase::RESULT_PASSED))->count();
+        $total = $requirements->count();
+
         return view('requirements.rtm', [
             'requirements' => $requirements,
             'projects' => TestProject::orderBy('name')->get(),
+            'cycles' => UatCycle::query()->orderByDesc('id')->get(['id', 'name', 'status']),
             'projectId' => $projectId,
+            'cycleId' => $cycleId,
+            'coverage' => [
+                'total' => $total,
+                'linked' => $covered,
+                'executed' => $executed,
+                'passed' => $passed,
+                'percent_linked' => $total > 0 ? round($covered / $total * 100, 1) : 0.0,
+                'percent_executed' => $total > 0 ? round($executed / $total * 100, 1) : 0.0,
+                'percent_passed' => $total > 0 ? round($passed / $total * 100, 1) : 0.0,
+            ],
         ]);
     }
 
@@ -194,10 +218,19 @@ class RequirementController extends Controller
             ->with('status', "Import selesai: {$created} baru, {$updated} diperbarui, {$skipped} baris dilewati.");
     }
 
-    public function exportCoverage()
+    public function exportCoverage(Request $request)
     {
+        $projectId = $request->filled('project_id') ? (int) $request->query('project_id') : null;
+        $cycleId = $request->filled('cycle_id') ? (int) $request->query('cycle_id') : null;
+
         $requirements = Requirement::query()
-            ->with(['project', 'testCases:id,test_id,module,result'])
+            ->with([
+                'project',
+                'testCases' => fn ($query) => $query
+                    ->select('test_cases.id', 'test_cases.test_id', 'test_cases.module', 'test_cases.result')
+                    ->when($cycleId, fn ($case) => $case->whereHas('cycles', fn ($c) => $c->where('uat_cycles.id', $cycleId))),
+            ])
+            ->when($projectId, fn ($query, $id) => $query->where('test_project_id', $id))
             ->orderBy('code')
             ->get();
 

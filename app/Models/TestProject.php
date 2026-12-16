@@ -136,6 +136,11 @@ class TestProject extends Model
         return $this->hasMany(TestCase::class);
     }
 
+    public function environments(): HasMany
+    {
+        return $this->hasMany(ProjectEnvironment::class);
+    }
+
     public function phases(): HasMany
     {
         return $this->hasMany(ProjectPhase::class)->orderBy('sort_order')->orderBy('start_date');

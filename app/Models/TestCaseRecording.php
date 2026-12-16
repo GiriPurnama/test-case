@@ -200,6 +200,52 @@ class TestCaseRecording extends Model
         return (string) str_replace(['#', '.', '[', ']', '"', ':'], ' ', $selector);
     }
 
+    /**
+     * Data uji apa adanya dari database (nilai sensitif masih berprefix "enc:").
+     *
+     * @return array<string, string>
+     */
+    public function rawTestData(): array
+    {
+        $data = is_array($this->test_data) ? $this->test_data : [];
+        $result = [];
+        foreach ($data as $key => $value) {
+            if (is_string($key) && $key !== '') {
+                $result[$key] = is_scalar($value) ? (string) $value : '';
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Normalisasi data uji: nilai sensitif tanpa prefix "enc:" dienkripsi.
+     * Dipakai saat memulihkan snapshot versi lama agar rahasia tidak tersimpan polos.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, string>
+     */
+    public static function normalizeTestData(array $data): array
+    {
+        $result = [];
+        foreach ($data as $key => $value) {
+            if (! is_string($key) || $key === '') {
+                continue;
+            }
+            $raw = is_scalar($value) ? (string) $value : '';
+            if (
+                preg_match('/pass|secret|token|pin|sandi|key/i', $key) === 1
+                && $raw !== ''
+                && ! str_starts_with($raw, 'enc:')
+            ) {
+                $raw = 'enc:'.Crypt::encryptString($raw);
+            }
+            $result[$key] = $raw;
+        }
+
+        return $result;
+    }
+
     public static function encryptValue(string $value): string
     {
         return Crypt::encryptString($value);

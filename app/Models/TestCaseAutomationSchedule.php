@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class TestCaseAutomationSchedule extends Model
 {
     protected $fillable = [
+        'test_project_id',
         'interval_minutes',
         'enabled',
         'last_run_at',
@@ -28,6 +29,23 @@ class TestCaseAutomationSchedule extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(TestProject::class, 'test_project_id');
+    }
+
+    public function scopeVisibleTo($query, User $user)
+    {
+        if ($user->isAdmin()) {
+            return $query;
+        }
+
+        return $query->where(function ($inner) use ($user) {
+            $inner->where('created_by', $user->id)
+                ->orWhereHas('project', fn ($project) => $project->visibleTo($user));
+        });
     }
 
     public function isDue(): bool

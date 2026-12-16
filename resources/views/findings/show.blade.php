@@ -330,7 +330,7 @@
             <div class="card-body">
                 @error('retest')<div class="error-text" style="margin-bottom:8px">{{ $message }}</div>@enderror
 
-                <form method="POST" action="{{ route('findings.retest', $finding) }}" class="evidence-upload">
+                <form method="POST" action="{{ route('findings.retest', $finding) }}" class="evidence-upload" enctype="multipart/form-data">
                     @csrf
 
                     <div class="field">
@@ -350,6 +350,16 @@
                     <div class="field" style="flex:1">
                         <label for="retest_notes">Catatan</label>
                         <input id="retest_notes" type="text" name="notes" class="input" maxlength="2000" placeholder="Catatan hasil uji ulang (opsional)">
+                    </div>
+
+                    <div class="field">
+                        <label for="retest_build">Build</label>
+                        <input id="retest_build" type="text" name="retest_build" class="input" maxlength="100" value="{{ $finding->retest_build }}" placeholder="Versi build (opsional)">
+                    </div>
+
+                    <div class="field">
+                        <label for="retest_attachments">Bukti (opsional)</label>
+                        <input id="retest_attachments" type="file" name="attachments[]" class="input" multiple>
                     </div>
 
                     <button type="submit" class="btn btn-primary">Catat Uji Ulang</button>

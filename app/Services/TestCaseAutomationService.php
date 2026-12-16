@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\RunAutomationProcess;
 use App\Models\AppNotification;
 use App\Models\AutomationStepTemplate;
 use App\Models\TestCase;
@@ -44,13 +45,13 @@ class TestCaseAutomationService
         $recording->save();
 
         try {
-            $this->launch([
+            RunAutomationProcess::dispatch([
                 $this->nodeBinary(),
                 base_path('scripts/automation/record.mjs'),
                 '--token='.$recording->token,
                 '--url='.$startUrl,
                 '--api='.rtrim(url('/'), '/'),
-            ]);
+            ], null, null, $recording->id);
         } catch (\Throwable $e) {
             $recording->update([
                 'status' => TestCaseRecording::STATUS_FAILED,
@@ -116,16 +117,19 @@ class TestCaseAutomationService
             'status' => TestCaseAutomationRun::STATUS_RUNNING,
             'message' => 'Sedang menjalankan langkah rekaman...',
             'steps_total' => count($recording->stepList()),
+            'build_version' => $testCase->build_version,
+            'environment' => $testCase->environment,
             'created_by' => $user?->id,
         ]);
 
         try {
-            $this->launch([
+            RunAutomationProcess::dispatch([
                 $this->nodeBinary(),
                 base_path('scripts/automation/run.mjs'),
                 '--token='.$recording->token,
                 '--api='.rtrim(url('/'), '/'),
-            ]);
+                '--base-url='.($this->environmentBaseUrl($testCase) ?? ''),
+            ], $run->id, null, null);
         } catch (\Throwable $e) {
             $run->update([
                 'status' => TestCaseAutomationRun::STATUS_FAILED,
@@ -139,7 +143,7 @@ class TestCaseAutomationService
     /**
      * Jalankan semua test case yang punya rekaman langkah, satu per satu.
      */
-    public function startBatch(?User $user): TestCaseAutomationBatch
+    public function startBatch(?User $user, ?int $projectId = null): TestCaseAutomationBatch
     {
         if (TestCaseAutomationBatch::query()->where('status', TestCaseAutomationBatch::STATUS_RUNNING)->exists()) {
             throw new RuntimeException('Uji otomatis massal masih berjalan. Tunggu sampai selesai.');
@@ -148,6 +152,8 @@ class TestCaseAutomationService
         $recordings = TestCaseRecording::query()
             ->where('status', TestCaseRecording::STATUS_RECORDED)
             ->with('testCase')
+            ->when($user, fn ($query) => $query->whereHas('testCase', fn ($case) => $case->visibleTo($user)))
+            ->when($projectId, fn ($query) => $query->whereHas('testCase', fn ($case) => $case->where('test_project_id', $projectId)))
             ->orderBy('id')
             ->get()
             ->filter(fn (TestCaseRecording $recording) => $recording->testCase !== null && $recording->isRecorded())
@@ -173,17 +179,19 @@ class TestCaseAutomationService
                 'status' => TestCaseAutomationRun::STATUS_RUNNING,
                 'message' => 'Menunggu giliran...',
                 'steps_total' => count($recording->stepList()),
+                'build_version' => $recording->testCase->build_version,
+                'environment' => $recording->testCase->environment,
                 'created_by' => $user?->id,
             ]);
         }
 
         try {
-            $this->launch([
+            RunAutomationProcess::dispatch([
                 $this->nodeBinary(),
                 base_path('scripts/automation/run-batch.mjs'),
                 '--token='.$batch->token,
                 '--api='.rtrim(url('/'), '/'),
-            ]);
+            ], null, $batch->id, null);
         } catch (\Throwable $e) {
             $message = 'Tidak dapat menjalankan browser otomatis: '.$e->getMessage();
             $batch->runs()->where('status', TestCaseAutomationRun::STATUS_RUNNING)->update([
@@ -228,6 +236,7 @@ class TestCaseAutomationService
     {
         $recording = $this->editableRecording($testCase);
         $this->snapshot($recording, $user, 'Ubah daftar pengecekan');
+
 
         $normalized = [];
         foreach ($checks as $check) {
@@ -351,7 +360,9 @@ class TestCaseAutomationService
         $recording->update([
             'steps' => is_array($version->steps) ? array_values($version->steps) : [],
             'checks' => is_array($version->checks) ? array_values($version->checks) : null,
-            'test_data' => is_array($version->test_data) ? $version->test_data : null,
+            'test_data' => is_array($version->test_data)
+                ? TestCaseRecording::normalizeTestData($version->test_data)
+                : null,
         ]);
 
         return $recording->fresh();
@@ -527,6 +538,10 @@ class TestCaseAutomationService
             ->orderByDesc('id')
             ->first();
 
+        if (! $run) {
+            throw new RuntimeException('Tidak ada uji otomatis yang sedang berjalan untuk test case ini.');
+        }
+
         $attributes = [
             'status' => $passed ? TestCaseAutomationRun::STATUS_PASSED : TestCaseAutomationRun::STATUS_FAILED,
             'message' => Str::limit(trim((string) ($data['message'] ?? '')), 900) ?: ($passed ? 'Semua langkah berhasil dijalankan.' : 'Uji otomatis gagal.'),
@@ -535,12 +550,7 @@ class TestCaseAutomationService
             'steps_total' => (int) ($data['steps_total'] ?? count($recording->stepList())),
         ];
 
-        if ($run) {
-            $run->update($attributes);
-        } else {
-            $attributes['created_by'] = $recording->recorded_by;
-            $run = $testCase->automationRuns()->create($attributes);
-        }
+        $run->update($attributes);
 
         if ($screenshot) {
             $name = Str::slug($testCase->test_id ?: 'test-case-'.$testCase->id, '-').'-otomatis-'.date('Ymd-His').'.png';
@@ -576,7 +586,7 @@ class TestCaseAutomationService
         }
 
         $this->notify(
-            $recording->recorded_by,
+            $run->created_by ?? $testCase->created_by ?? $recording->recorded_by,
             $passed ? 'Uji otomatis lulus' : 'Uji otomatis gagal',
             ($testCase->test_id ?: 'Test Case #'.$testCase->id).': '.Str::limit($run->message, 200),
             route('test-cases.automation.show', $testCase)
@@ -594,7 +604,8 @@ class TestCaseAutomationService
             'recording_id' => $recording->id,
             'steps' => $recording->rawSteps(),
             'checks' => $recording->checksArray(),
-            'test_data' => $recording->testDataArray(),
+            // Simpan data uji apa adanya: nilai sensitif tetap berprefix "enc:".
+            'test_data' => $recording->rawTestData(),
             'note' => Str::limit($note, 190, ''),
             'created_by' => $user?->id ?? $recording->recorded_by,
         ]);
@@ -632,16 +643,100 @@ class TestCaseAutomationService
     /**
      * Buat jadwal uji massal otomatis.
      */
-    public function createSchedule(int $intervalMinutes, ?User $user): \App\Models\TestCaseAutomationSchedule
+    public function createSchedule(int $intervalMinutes, ?User $user, ?int $projectId = null): \App\Models\TestCaseAutomationSchedule
     {
         $interval = max(5, min(10080, $intervalMinutes));
 
         return \App\Models\TestCaseAutomationSchedule::create([
+            'test_project_id' => $projectId,
             'interval_minutes' => $interval,
             'enabled' => true,
             'next_run_at' => now()->addMinutes($interval),
             'created_by' => $user?->id,
         ]);
+    }
+
+    /**
+     * Batalkan uji otomatis yang sedang berjalan untuk satu test case.
+     */
+    public function cancelRun(TestCase $testCase, ?User $user = null): TestCaseAutomationRun
+    {
+        $run = $testCase->automationRuns()
+            ->where('status', TestCaseAutomationRun::STATUS_RUNNING)
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $run) {
+            throw new RuntimeException('Tidak ada uji otomatis yang sedang berjalan.');
+        }
+
+        $run->update([
+            'status' => TestCaseAutomationRun::STATUS_CANCELLED,
+            'message' => 'Dibatalkan oleh '.($user?->name ?? 'sistem').'.',
+        ]);
+
+        if ($run->batch_id) {
+            $batch = $run->batch;
+            if ($batch && $batch->isRunning() && ! $batch->runs()->where('status', TestCaseAutomationRun::STATUS_RUNNING)->exists()) {
+                $batch->update(['status' => TestCaseAutomationBatch::STATUS_COMPLETED]);
+            }
+        }
+
+        return $run->fresh();
+    }
+
+    /**
+     * Batalkan seluruh uji otomatis massal yang sedang berjalan.
+     */
+    public function cancelBatch(?User $user = null): TestCaseAutomationBatch
+    {
+        $batch = TestCaseAutomationBatch::query()
+            ->where('status', TestCaseAutomationBatch::STATUS_RUNNING)
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $batch) {
+            throw new RuntimeException('Tidak ada uji otomatis massal yang sedang berjalan.');
+        }
+
+        if ($user && ! $user->isAdmin() && (int) $batch->created_by !== (int) $user->id) {
+            throw new RuntimeException('Hanya pembuat batch atau admin yang dapat membatalkan uji massal.');
+        }
+
+        $batch->runs()
+            ->where('status', TestCaseAutomationRun::STATUS_RUNNING)
+            ->update([
+                'status' => TestCaseAutomationRun::STATUS_CANCELLED,
+                'message' => 'Dibatalkan oleh '.($user?->name ?? 'sistem').'.',
+            ]);
+
+        $batch->update(['status' => TestCaseAutomationBatch::STATUS_CANCELLED]);
+
+        return $batch->fresh();
+    }
+
+    /**
+     * URL dasar environment default proyek untuk menjalankan rekaman.
+     */
+    public function environmentBaseUrl(TestCase $testCase): ?string
+    {
+        $environment = $testCase->project?->environments()
+            ->whereNotNull('base_url')
+            ->orderByDesc('is_default')
+            ->orderBy('id')
+            ->first();
+
+        return $environment?->base_url ?: null;
+    }
+
+    /**
+     * Titik masuk untuk job antrean yang menjalankan proses Node.
+     *
+     * @param  array<int, string>  $command
+     */
+    public function runProcess(array $command): void
+    {
+        $this->launch($command);
     }
 
     /**

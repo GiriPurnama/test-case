@@ -83,6 +83,7 @@ class SendFindingWebhook implements ShouldBeUnique, ShouldQueue
 
             WebhookLog::create([
                 'event' => $this->event,
+                'payload' => $payload,
                 'url' => $this->url,
                 'subject_type' => 'finding',
                 'subject_id' => $this->finding->id,
@@ -94,6 +95,7 @@ class SendFindingWebhook implements ShouldBeUnique, ShouldQueue
         } catch (\Throwable $exception) {
             WebhookLog::create([
                 'event' => $this->event,
+                'payload' => $payload,
                 'url' => $this->url,
                 'subject_type' => 'finding',
                 'subject_id' => $this->finding->id,

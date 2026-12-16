@@ -488,13 +488,24 @@
                     @if ($recording)
                         <div class="flex" style="gap:8px;flex-wrap:wrap;margin-top:14px">
                             @if ($recording->isRecorded())
+                                @php($isRunning = $runs->firstWhere('status', \App\Models\TestCaseAutomationRun::STATUS_RUNNING))
                                 <form method="POST" action="{{ route('test-cases.automation.run', $testCase) }}">
                                     @csrf
-                                    @php($isRunning = $runs->firstWhere('status', \App\Models\TestCaseAutomationRun::STATUS_RUNNING))
                                     <button type="submit" class="btn btn-primary" @disabled((bool) $isRunning)>
                                         {{ $isRunning ? 'Sedang Menjalankan...' : 'Jalankan Otomatis' }}
                                     </button>
                                 </form>
+                                @if ($isRunning)
+                                    <form method="POST" action="{{ route('test-cases.automation.run.cancel', $testCase) }}" data-confirm="Batalkan uji otomatis yang sedang berjalan?">
+                                        @csrf
+                                        <button type="submit" class="btn btn-danger btn-sm">Batalkan Uji</button>
+                                    </form>
+                                @elseif ($runs->first() && in_array($runs->first()->status, [\App\Models\TestCaseAutomationRun::STATUS_FAILED, \App\Models\TestCaseAutomationRun::STATUS_CANCELLED], true))
+                                    <form method="POST" action="{{ route('test-cases.automation.run.retry', [$testCase, $runs->first()]) }}">
+                                        @csrf
+                                        <button type="submit" class="btn btn-secondary btn-sm">Ulangi Uji Terakhir</button>
+                                    </form>
+                                @endif
                             @endif
                             <form method="POST" action="{{ route('test-cases.automation.reset', $testCase) }}" data-confirm="Hapus rekaman langkah test case ini?">
                                 @csrf

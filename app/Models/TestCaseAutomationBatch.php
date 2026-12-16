@@ -12,6 +12,8 @@ class TestCaseAutomationBatch extends Model
 
     public const STATUS_COMPLETED = 'completed';
 
+    public const STATUS_CANCELLED = 'cancelled';
+
     protected $fillable = [
         'token',
         'status',

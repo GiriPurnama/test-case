@@ -79,6 +79,7 @@ class SendTestCaseWebhook implements ShouldBeUnique, ShouldQueue
 
             WebhookLog::create([
                 'event' => $this->event,
+                'payload' => $payload,
                 'url' => $this->url,
                 'subject_type' => 'test_case',
                 'subject_id' => $this->testCase->id,
@@ -90,6 +91,7 @@ class SendTestCaseWebhook implements ShouldBeUnique, ShouldQueue
         } catch (\Throwable $exception) {
             WebhookLog::create([
                 'event' => $this->event,
+                'payload' => $payload,
                 'url' => $this->url,
                 'subject_type' => 'test_case',
                 'subject_id' => $this->testCase->id,

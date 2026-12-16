@@ -110,6 +110,8 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
         Route::post('/test-cases/{test_case}/automation/cancel', [TestCaseAutomationController::class, 'cancel'])->name('test-cases.automation.cancel');
         Route::post('/test-cases/{test_case}/automation/selector-check', [TestCaseAutomationController::class, 'checkSelector'])->name('test-cases.automation.selector-check');
         Route::post('/test-cases/{test_case}/automation/run', [TestCaseAutomationController::class, 'run'])->name('test-cases.automation.run');
+        Route::post('/test-cases/{test_case}/automation/run/cancel', [TestCaseAutomationController::class, 'cancelRun'])->name('test-cases.automation.run.cancel');
+        Route::post('/test-cases/{test_case}/automation/runs/{run}/retry', [TestCaseAutomationController::class, 'retryRun'])->name('test-cases.automation.run.retry');
         Route::get('/test-cases/{test_case}/automation/status', [TestCaseAutomationController::class, 'status'])->name('test-cases.automation.status');
         Route::delete('/test-cases/{test_case}/automation/recording', [TestCaseAutomationController::class, 'reset'])->name('test-cases.automation.reset');
         Route::put('/test-cases/{test_case}/automation/assertions', [TestCaseAutomationController::class, 'updateAssertions'])->name('test-cases.automation.assertions.update');
@@ -125,6 +127,7 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
         Route::delete('/test-cases/{test_case}/automation/steps/{index}', [TestCaseAutomationController::class, 'destroyStep'])->name('test-cases.automation.steps.destroy');
         Route::get('/automation', [TestCaseAutomationController::class, 'batchIndex'])->name('automation.batch.index');
         Route::post('/automation/run', [TestCaseAutomationController::class, 'batchRun'])->name('automation.batch.run');
+        Route::post('/automation/cancel', [TestCaseAutomationController::class, 'cancelBatch'])->name('automation.batch.cancel');
         Route::get('/automation/status', [TestCaseAutomationController::class, 'batchStatus'])->name('automation.batch.status');
         Route::post('/automation/schedules', [TestCaseAutomationController::class, 'storeSchedule'])->name('automation.schedules.store');
         Route::post('/automation/schedules/{schedule}/toggle', [TestCaseAutomationController::class, 'toggleSchedule'])->name('automation.schedules.toggle');
@@ -167,6 +170,8 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
     Route::get('/findings/export/pdf', [UatFindingController::class, 'exportPdf'])->name('findings.export.pdf');
     Route::post('/findings/bulk-update', [UatFindingBulkController::class, 'update'])->name('findings.bulk-update');
     Route::post('/findings/bulk-delete', [UatFindingBulkController::class, 'destroy'])->name('findings.bulk-delete');
+    Route::get('/findings/deleted', [UatFindingController::class, 'deleted'])->name('findings.deleted');
+    Route::post('/findings/deleted/{id}/restore', [UatFindingController::class, 'restore'])->name('findings.restore');
     Route::get('/findings/create', [UatFindingController::class, 'create'])->name('findings.create');
     Route::post('/findings', [UatFindingController::class, 'store'])->name('findings.store');
     Route::patch('/findings/{finding}/status', [UatFindingController::class, 'updateStatus'])->name('findings.status');

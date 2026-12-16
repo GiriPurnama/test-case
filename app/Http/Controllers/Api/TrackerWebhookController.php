@@ -8,17 +8,29 @@ use App\Models\UatFindingAudit;
 use App\Models\UatFindingComment;
 use App\Models\User;
 use App\Support\UatFindingAuditLogger;
+use App\Support\WebhookSigner;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Webhook dua arah dari issue tracker eksternal (Jira/Azure DevOps/GitHub).
- * Dilindungi middleware uat.api (header X-Api-Token).
+ * Dilindungi middleware uat.api (header X-Api-Token), tanda tangan HMAC
+ * (X-Uat-Signature, bila secret diatur), dan deduplikasi X-Uat-Event-Id.
  */
 class TrackerWebhookController extends Controller
 {
     public function handle(Request $request): JsonResponse
     {
+        if (! $this->signatureValid($request)) {
+            return response()->json(['message' => 'Tanda tangan webhook tidak valid.'], 401);
+        }
+
+        $eventId = trim((string) $request->header('X-Uat-Event-Id', ''));
+        if ($eventId !== '' && ! Cache::add('tracker-webhook:'.sha1($eventId), true, now()->addDay())) {
+            return response()->json(['ok' => true, 'duplicate' => true]);
+        }
+
         $data = $request->validate([
             'issue_key' => ['required_without:finding_id', 'nullable', 'string', 'max:100'],
             'finding_id' => ['nullable', 'integer'],
@@ -41,19 +53,28 @@ class TrackerWebhookController extends Controller
             'in_progress' => 'proses',
             'resolved' => 'siap_uji',
             'ready for retest' => 'siap_uji',
-            'closed' => 'ditutup',
-            'done' => 'ditutup',
+            'closed' => 'selesai',
+            'done' => 'selesai',
         ];
 
-        $updates = ['updated_by' => null];
+        $updates = [];
+        $warning = null;
         $incomingStatus = strtolower(trim((string) ($data['status'] ?? '')));
+
         if ($incomingStatus !== '') {
-            $mapped = $map[$incomingStatus] ?? (array_key_exists($incomingStatus, UatFinding::STATUSES) ? $incomingStatus : null);
-            if ($mapped) {
-                // Status ditutup dari tracker tetap dicatat 'selesai' agar aturan retest tidak dilanggar.
-                $updates['status'] = $mapped === 'ditutup' ? 'selesai' : $mapped;
-                if (in_array($updates['status'], UatFinding::CLOSED_STATUSES, true)) {
-                    $updates['closed_at'] = now();
+            $mapped = $map[$incomingStatus]
+                ?? (array_key_exists($incomingStatus, UatFinding::STATUSES) ? $incomingStatus : null);
+
+            if ($mapped === null) {
+                $warning = 'Status tracker tidak dikenal: '.$incomingStatus;
+            } elseif (in_array($mapped, UatFinding::CLOSED_STATUSES, true) && $finding->status !== 'siap_uji') {
+                // Temuan hanya boleh ditutup setelah Siap Diuji dan uji ulang lulus.
+                $warning = 'Status ditutup dari tracker diabaikan: temuan belum berstatus Siap Diuji.';
+            } elseif ($mapped !== $finding->status) {
+                $updates['status'] = $mapped;
+                if (in_array($mapped, UatFinding::CLOSED_STATUSES, true)) {
+                    $updates['closed_at'] = $finding->closed_at ?? now();
+                    $updates['ready_at'] = null;
                 }
             }
         }
@@ -67,6 +88,7 @@ class TrackerWebhookController extends Controller
 
         $changes = UatFindingAuditLogger::diff($finding, $updates);
         if ($changes !== []) {
+            $updates['updated_by'] = null;
             $finding->update($updates);
             UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, $changes);
         }
@@ -79,6 +101,25 @@ class TrackerWebhookController extends Controller
             ]);
         }
 
-        return response()->json(['ok' => true, 'finding_id' => $finding->id, 'status' => $finding->fresh()->status]);
+        return response()->json([
+            'ok' => true,
+            'finding_id' => $finding->id,
+            'status' => $finding->fresh()->status,
+            'warning' => $warning,
+        ]);
+    }
+
+    private function signatureValid(Request $request): bool
+    {
+        $secret = WebhookSigner::secret();
+
+        if ($secret === null) {
+            return true;
+        }
+
+        $header = (string) $request->header('X-Uat-Signature', '');
+        $expected = WebhookSigner::signature($request->getContent(), $secret);
+
+        return $header !== '' && $expected !== null && hash_equals($expected, $header);
     }
 }
