@@ -218,6 +218,112 @@
                         </div>
                     </div>
 
+                    @php($rawDatasets = $recording->datasetsArray())
+                    <div class="card" id="datasetsCard">
+                        <div class="card-header">
+                            <h2>Uji Berbasis Data (Data-Driven)</h2>
+                            <span class="small muted">{{ count($rawDatasets) }} baris data</span>
+                        </div>
+                        <div class="card-body">
+                            <p class="small muted" style="margin-top:0">
+                                Satu baris menjadi satu run terpisah. Format: <span class="mono">Nama: kunci=nilai, kunci2=nilai</span>.
+                                Placeholder <span class="mono">&#123;&#123;nama&#125;&#125;</span> diisi dari baris data. Nilai sensitif disimpan terenkripsi.
+                            </p>
+                            @if ($rawDatasets !== [])
+                                <div style="overflow-x:auto;margin-bottom:10px">
+                                    <table class="data">
+                                        <thead><tr><th>#</th><th>Nama</th><th>Nilai</th></tr></thead>
+                                        <tbody>
+                                            @foreach ($rawDatasets as $di => $dataset)
+                                                <tr>
+                                                    <td>{{ $di + 1 }}</td>
+                                                    <td class="small">{{ $dataset['name'] }}</td>
+                                                    <td class="mono small">{{ collect($dataset['values'])->map(fn ($v, $k) => $k.'='.$v)->implode(', ') }}</td>
+                                                </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+                            @endif
+                            <form method="POST" action="{{ route('test-cases.automation.datasets.update', $testCase) }}">
+                                @csrf
+                                @method('PUT')
+                                <div class="field">
+                                    <label for="datasets">Daftar data uji (satu baris satu data)</label>
+                                    <textarea id="datasets" name="datasets" rows="5" class="textarea mono"
+                                              placeholder="Admin: email=admin@example.com, password=rahasia&#10;Tester: email=tester@example.com, password=rahasia">@foreach ($rawDatasets as $dataset){{ $dataset['name'] }}: {{ collect($dataset['values'])->map(fn ($v, $k) => $k.'='.$v)->implode(', ') }}
+@endforeach</textarea>
+                                </div>
+                                <button type="submit" class="btn btn-primary btn-sm">Simpan Data Banyak</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <div class="card" id="settingsCard">
+                        <div class="card-header">
+                            <h2>Pengaturan Uji</h2>
+                            <span class="small muted">Retry, karantina, visual, aksesibilitas</span>
+                        </div>
+                        <div class="card-body">
+                            <form method="POST" action="{{ route('test-cases.automation.settings.update', $testCase) }}" style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+                                @csrf
+                                @method('PUT')
+                                <div class="field">
+                                    <label for="max_retries">Jumlah percobaan ulang (0-5)</label>
+                                    <input type="number" id="max_retries" name="max_retries" min="0" max="5" class="input"
+                                           placeholder="Bawaan: {{ (int) config('uat.automation_retry_count', 0) }}"
+                                           value="{{ old('max_retries', $recording->max_retries) }}">
+                                    <div class="hint">Uji diulang otomatis saat gagal. Lulus setelah gagal ditandai flaky.</div>
+                                </div>
+                                <div class="field">
+                                    <label for="visual_threshold">Ambang selisih visual (%)</label>
+                                    <input type="number" id="visual_threshold" name="visual_threshold" min="0" max="100" step="0.01" class="input"
+                                           value="{{ old('visual_threshold', $recording->visual_threshold ?? config('uat.visual_diff_threshold', 1)) }}">
+                                </div>
+                                <div class="field">
+                                    <label class="checkbox"><input type="hidden" name="quarantined" value="0"><input type="checkbox" name="quarantined" value="1" @checked($recording->quarantined)> Karantina (lewati uji massal)</label>
+                                    <label class="checkbox"><input type="hidden" name="visual_enabled" value="0"><input type="checkbox" name="visual_enabled" value="1" @checked($recording->visual_enabled)> Visual regression (bandingkan screenshot)</label>
+                                    <label class="checkbox"><input type="hidden" name="accessibility_enabled" value="0"><input type="checkbox" name="accessibility_enabled" value="1" @checked($recording->accessibility_enabled)> Pengecekan aksesibilitas (axe)</label>
+                                </div>
+                                <div class="field" style="align-self:end">
+                                    <button type="submit" class="btn btn-primary btn-sm">Simpan Pengaturan</button>
+                                </div>
+                            </form>
+                            @if ($recording->baseline_path)
+                                <div class="small muted" style="margin-top:10px">
+                                    Baseline visual tersimpan {{ $recording->baseline_at?->format('d/m/Y H:i') }} ·
+                                    <a href="{{ route('test-cases.automation.baseline', $testCase) }}" target="_blank">Lihat baseline</a>
+                                </div>
+                            @endif
+                        </div>
+                    </div>
+
+                    <div class="card" id="suitesCard">
+                        <div class="card-header">
+                            <h2>Suite Pengujian</h2>
+                            <span class="small muted">{{ $suites->count() }} suite</span>
+                        </div>
+                        <div class="card-body">
+                            @if ($suites->isEmpty())
+                                <div class="small muted">Belum ada suite. Buat suite di halaman <a href="{{ route('automation.batch.index') }}">Uji Massal</a>.</div>
+                            @else
+                                @php($assignedSuiteIds = $recording->suites->pluck('id')->all())
+                                <form method="POST" action="{{ route('test-cases.automation.suites.update', $testCase) }}">
+                                    @csrf
+                                    <div class="flex" style="gap:10px;flex-wrap:wrap">
+                                        @foreach ($suites as $suite)
+                                            <label class="checkbox">
+                                                <input type="checkbox" name="suite_ids[]" value="{{ $suite->id }}" @checked(in_array($suite->id, $assignedSuiteIds, true))>
+                                                {{ $suite->name }} <span class="badge badge-blocked">{{ $suite->kindLabel() }}</span>
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                    <button type="submit" class="btn btn-primary btn-sm" style="margin-top:8px">Simpan Suite</button>
+                                </form>
+                            @endif
+                        </div>
+                    </div>
+
                     <div class="card" id="templatesCard">
                         <div class="card-header">
                             <h2>Template Langkah Bersama</h2>
@@ -586,6 +692,29 @@
                                         </td>
                                         <td class="small">
                                             {{ $run->message ?: '—' }}
+                                            @if ($run->dataset_label)
+                                                <div class="muted">Data: {{ $run->dataset_label }}</div>
+                                            @endif
+                                            @if ($run->is_flaky)
+                                                <div><span class="badge badge-blocked">Flaky · {{ $run->attempts }}x</span></div>
+                                            @elseif ($run->attempts > 1)
+                                                <div class="muted">{{ $run->attempts }} percobaan</div>
+                                            @endif
+                                            @if ($run->visual_status === 'different')
+                                                <div>
+                                                    <span class="badge badge-failed">Visual berbeda {{ number_format((float) $run->diff_percentage, 2) }}%</span>
+                                                    @if ($run->diff_path)
+                                                        <a href="{{ route('test-cases.automation.run.diff', [$testCase, $run]) }}" target="_blank">Lihat diff</a>
+                                                    @endif
+                                                </div>
+                                            @elseif ($run->visual_status === 'baseline_created')
+                                                <div><span class="badge badge-passed">Baseline visual dibuat</span></div>
+                                            @elseif ($run->visual_status === 'match')
+                                                <div class="muted">Visual cocok dengan baseline</div>
+                                            @endif
+                                            @if (is_array($run->accessibility) && count($run->accessibility) > 0)
+                                                <div class="muted">Aksesibilitas: {{ count($run->accessibility) }} pelanggaran</div>
+                                            @endif
                                             @if ($run->creator)
                                                 <div class="muted">oleh {{ $run->creator->name }}</div>
                                             @endif

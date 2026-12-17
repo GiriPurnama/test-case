@@ -47,8 +47,15 @@ function recordingBase(api, token) {
     return `${String(api).replace(/\/$/, '')}/api/automation/recordings/${token}`;
 }
 
-export async function fetchRecordingConfig(api, token) {
-    const response = await fetch(recordingBase(api, token) + '/config', {
+export async function fetchRecordingConfig(api, token, params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params || {})) {
+        if (value !== undefined && value !== null && value !== '') {
+            query.set(key, String(value));
+        }
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    const response = await fetch(recordingBase(api, token) + '/config' + suffix, {
         headers: { Accept: 'application/json' },
     });
     if (!response.ok) {
@@ -64,6 +71,15 @@ export async function sendRecordingResult(api, token, payload, screenshot) {
     form.append('duration_ms', String(payload.duration_ms || 0));
     form.append('steps_total', String(payload.steps_total || 0));
     form.append('log', JSON.stringify(payload.log || []));
+    if (payload.run_id) {
+        form.append('run_id', String(payload.run_id));
+    }
+    if (payload.attempts) {
+        form.append('attempts', String(payload.attempts));
+    }
+    if (payload.accessibility) {
+        form.append('accessibility', JSON.stringify(payload.accessibility));
+    }
 
     if (screenshot) {
         form.append('screenshot', new Blob([screenshot], { type: 'image/png' }), 'automation.png');
@@ -177,6 +193,36 @@ async function checkAssertions(config, page, log) {
     }
 }
 
+async function runAccessibility(config, page, log) {
+    if (!config.accessibility_enabled) {
+        return null;
+    }
+    try {
+        const { createRequire } = await import('node:module');
+        const require = createRequire(import.meta.url);
+        const axePath = require.resolve('axe-core/axe.min.js');
+        await page.addScriptTag({ path: axePath });
+        const results = await page.evaluate(async () => {
+            if (!window.axe || typeof window.axe.run !== 'function') {
+                return null;
+            }
+            return await window.axe.run(document, { resultTypes: ['violations'] });
+        });
+        const violations = (results && Array.isArray(results.violations) ? results.violations : []).map((violation) => ({
+            id: violation.id,
+            impact: violation.impact,
+            description: violation.description,
+            help: violation.help,
+            nodes: Array.isArray(violation.nodes) ? violation.nodes.length : 0,
+        }));
+        log.push({ step: 'accessibility', action: 'axe', status: violations.length ? 'failed' : 'ok', violations: violations.length });
+        return violations;
+    } catch (error) {
+        log.push({ step: 'accessibility', action: 'axe', status: 'skipped', message: shortError(error) });
+        return null;
+    }
+}
+
 export async function runPlayback(config, options = {}) {
     const steps = Array.isArray(config.steps) ? config.steps : [];
     const startedAt = Date.now();
@@ -191,6 +237,7 @@ export async function runPlayback(config, options = {}) {
     let status = 'passed';
     let message = 'Semua langkah berhasil dijalankan.';
     let screenshot = null;
+    let accessibility = null;
     let browser;
 
     try {
@@ -279,6 +326,18 @@ export async function runPlayback(config, options = {}) {
 
         await checkAssertions(config, page, log);
 
+        if (config.accessibility_enabled) {
+            accessibility = await runAccessibility(config, page, log);
+            const serious = (accessibility || []).filter((violation) =>
+                ['critical', 'serious'].includes(String(violation.impact || ''))
+            );
+            if (serious.length > 0) {
+                throw new Error(
+                    `Aksesibilitas gagal: ${serious.length} pelanggaran serius/kritis (${serious.slice(0, 3).map((v) => v.id).join(', ')})`
+                );
+            }
+        }
+
         screenshot = await page.screenshot({ type: 'png', fullPage: false }).catch(() => null);
     } catch (error) {
         status = 'failed';
@@ -299,15 +358,33 @@ export async function runPlayback(config, options = {}) {
         steps_total: steps.length,
         log,
         screenshot,
+        accessibility,
     };
+}
+
+async function runWithRetries(config, options) {
+    const maxRetries = Math.max(0, Math.min(5, Number(config.retry_count) || 0));
+    let attempts = 0;
+    let payload;
+
+    do {
+        attempts++;
+        payload = await runPlayback(config, options);
+        if (payload.status === 'passed') {
+            break;
+        }
+    } while (attempts <= maxRetries);
+
+    payload.attempts = attempts;
+    return payload;
 }
 
 export async function executeRecording(api, token, options = {}) {
     const startedAt = Date.now();
-    let config;
+    let baseConfig;
 
     try {
-        config = await fetchRecordingConfig(api, token);
+        baseConfig = await fetchRecordingConfig(api, token, options.runId ? { run_id: options.runId } : {});
     } catch (error) {
         const payload = {
             status: 'failed',
@@ -320,8 +397,41 @@ export async function executeRecording(api, token, options = {}) {
         return payload;
     }
 
-    const payload = await runPlayback(config, options);
-    await sendRecordingResult(api, token, payload, payload.screenshot);
+    const pending = Array.isArray(baseConfig.pending_runs) ? baseConfig.pending_runs : [];
 
-    return payload;
+    if (pending.length === 0) {
+        const payload = await runWithRetries(baseConfig, options);
+        await sendRecordingResult(api, token, payload, payload.screenshot);
+        return payload;
+    }
+
+    let lastPayload = null;
+    let allPassed = true;
+
+    for (const run of pending) {
+        let config = baseConfig;
+        try {
+            config = await fetchRecordingConfig(api, token, { run_id: run.run_id });
+        } catch {
+            config = baseConfig;
+        }
+        const payload = await runWithRetries(config, options);
+        payload.run_id = run.run_id;
+        lastPayload = payload;
+        if (payload.status !== 'passed') {
+            allPassed = false;
+        }
+        await sendRecordingResult(api, token, payload, payload.screenshot);
+    }
+
+    const summary = lastPayload || {
+        status: 'failed',
+        message: 'Tidak ada run yang dijalankan.',
+        duration_ms: Date.now() - startedAt,
+        steps_total: 0,
+        log: [],
+    };
+    summary.status = allPassed ? 'passed' : 'failed';
+
+    return summary;
 }

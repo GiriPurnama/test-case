@@ -147,6 +147,15 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
         Route::post('/automation/schedules', [TestCaseAutomationController::class, 'storeSchedule'])->name('automation.schedules.store');
         Route::post('/automation/schedules/{schedule}/toggle', [TestCaseAutomationController::class, 'toggleSchedule'])->name('automation.schedules.toggle');
         Route::delete('/automation/schedules/{schedule}', [TestCaseAutomationController::class, 'destroySchedule'])->name('automation.schedules.destroy');
+        Route::put('/test-cases/{test_case}/automation/datasets', [TestCaseAutomationController::class, 'updateDatasets'])->name('test-cases.automation.datasets.update');
+        Route::put('/test-cases/{test_case}/automation/settings', [TestCaseAutomationController::class, 'updateSettings'])->name('test-cases.automation.settings.update');
+        Route::post('/test-cases/{test_case}/automation/suites', [TestCaseAutomationController::class, 'updateSuites'])->name('test-cases.automation.suites.update');
+        Route::get('/test-cases/{test_case}/automation/baseline', [TestCaseAutomationController::class, 'baseline'])->name('test-cases.automation.baseline');
+        Route::get('/test-cases/{test_case}/automation/runs/{run}/diff', [TestCaseAutomationController::class, 'runDiff'])->name('test-cases.automation.run.diff');
+        Route::post('/automation/suites', [TestCaseAutomationController::class, 'storeSuite'])->name('automation.suites.store');
+        Route::delete('/automation/suites/{suite}', [TestCaseAutomationController::class, 'destroySuite'])->name('automation.suites.destroy');
+        Route::post('/automation/suites/{suite}/run', [TestCaseAutomationController::class, 'runSuite'])->name('automation.suites.run');
+        Route::post('/automation/quarantine/{test_case}', [TestCaseAutomationController::class, 'toggleQuarantine'])->name('automation.quarantine.toggle');
         Route::get('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'index'])->name('test-case-steps.index');
         Route::post('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'store'])->name('test-case-steps.store');
         Route::post('/test-cases/{test_case}/steps/from-template', [TestCaseStepController::class, 'applyTemplate'])->name('test-case-steps.from-template');

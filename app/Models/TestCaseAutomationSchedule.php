@@ -9,6 +9,7 @@ class TestCaseAutomationSchedule extends Model
 {
     protected $fillable = [
         'test_project_id',
+        'suite_id',
         'interval_minutes',
         'enabled',
         'last_run_at',
@@ -34,6 +35,11 @@ class TestCaseAutomationSchedule extends Model
     public function project(): BelongsTo
     {
         return $this->belongsTo(TestProject::class, 'test_project_id');
+    }
+
+    public function suite(): BelongsTo
+    {
+        return $this->belongsTo(\App\Models\AutomationSuite::class, 'suite_id');
     }
 
     public function scopeVisibleTo($query, User $user)

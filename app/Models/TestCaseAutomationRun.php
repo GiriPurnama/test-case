@@ -20,11 +20,21 @@ class TestCaseAutomationRun extends Model
         'environment',
         'test_case_id',
         'batch_id',
+        'run_group',
+        'dataset_index',
+        'dataset_label',
         'status',
         'message',
         'duration_ms',
         'log',
         'steps_total',
+        'attempts',
+        'is_flaky',
+        'screenshot_path',
+        'diff_path',
+        'diff_percentage',
+        'visual_status',
+        'accessibility',
         'created_by',
     ];
 
@@ -34,6 +44,11 @@ class TestCaseAutomationRun extends Model
             'log' => 'array',
             'duration_ms' => 'integer',
             'steps_total' => 'integer',
+            'dataset_index' => 'integer',
+            'attempts' => 'integer',
+            'is_flaky' => 'boolean',
+            'diff_percentage' => 'float',
+            'accessibility' => 'array',
         ];
     }
 

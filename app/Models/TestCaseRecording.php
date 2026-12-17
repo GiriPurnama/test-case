@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Crypt;
 
@@ -29,7 +30,16 @@ class TestCaseRecording extends Model
         'expected_value',
         'steps',
         'test_data',
+        'datasets',
         'checks',
+        'max_retries',
+        'quarantined',
+        'visual_enabled',
+        'visual_threshold',
+        'baseline_path',
+        'baseline_hash',
+        'baseline_at',
+        'accessibility_enabled',
         'status',
         'error',
         'recorded_by',
@@ -41,7 +51,14 @@ class TestCaseRecording extends Model
         return [
             'steps' => 'array',
             'test_data' => 'array',
+            'datasets' => 'array',
             'checks' => 'array',
+            'max_retries' => 'integer',
+            'quarantined' => 'boolean',
+            'visual_enabled' => 'boolean',
+            'visual_threshold' => 'float',
+            'baseline_at' => 'datetime',
+            'accessibility_enabled' => 'boolean',
             'recorded_at' => 'datetime',
         ];
     }
@@ -59,6 +76,100 @@ class TestCaseRecording extends Model
     public function versions(): HasMany
     {
         return $this->hasMany(TestCaseRecordingVersion::class, 'recording_id')->orderByDesc('id');
+    }
+
+    public function suites(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            AutomationSuite::class,
+            'automation_suite_recording',
+            'recording_id',
+            'automation_suite_id'
+        )->withTimestamps();
+    }
+
+    /**
+     * Daftar data uji (data-driven) siap pakai: nilai sensitif didekripsi.
+     *
+     * @return array<int, array{name: string, values: array<string, string>}>
+     */
+    public function datasetsArray(): array
+    {
+        $rows = is_array($this->datasets) ? $this->datasets : [];
+        $result = [];
+        foreach (array_values($rows) as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $name = trim((string) ($row['name'] ?? ''));
+            $values = [];
+            foreach ((array) ($row['values'] ?? []) as $key => $value) {
+                if (! is_string($key) || $key === '') {
+                    continue;
+                }
+                $raw = is_scalar($value) ? (string) $value : '';
+                if (str_starts_with($raw, 'enc:')) {
+                    try {
+                        $raw = Crypt::decryptString(substr($raw, 4));
+                    } catch (DecryptException) {
+                        $raw = '';
+                    }
+                }
+                $values[$key] = $raw;
+            }
+            $result[] = [
+                'name' => $name !== '' ? $name : 'Data '.($index + 1),
+                'values' => $values,
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Normalisasi dataset: nama diisi, nilai sensitif dienkripsi.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array<int, array{name: string, values: array<string, string>}>
+     */
+    public static function normalizeDatasets(array $rows): array
+    {
+        $result = [];
+        foreach ($rows as $row) {
+            if (! is_array($row) || count($result) >= 50) {
+                continue;
+            }
+            $name = trim((string) ($row['name'] ?? ''));
+            $values = self::normalizeTestData((array) ($row['values'] ?? []));
+            if ($values === []) {
+                continue;
+            }
+            $result[] = [
+                'name' => $name !== '' ? $name : 'Data '.(count($result) + 1),
+                'values' => $values,
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Nilai data uji gabungan (data tunggal + baris dataset) untuk placeholder.
+     *
+     * @return array<string, string>
+     */
+    public function testDataForDataset(?int $index): array
+    {
+        $data = $this->testDataArray();
+
+        if ($index === null) {
+            return $data;
+        }
+
+        $rows = $this->datasetsArray();
+        $row = $rows[$index] ?? null;
+
+        return $row ? array_merge($data, $row['values']) : $data;
     }
 
     /**
@@ -100,17 +211,29 @@ class TestCaseRecording extends Model
     /**
      * Ganti placeholder {{nama}} dengan nilai dari data uji.
      */
-    public function resolvePlaceholders(?string $value): ?string
+    public function resolvePlaceholders(?string $value, ?array $data = null): ?string
     {
         if ($value === null || ! str_contains($value, '{{')) {
             return $value;
         }
 
-        $data = $this->testDataArray();
+        $data ??= $this->testDataArray();
 
         return (string) preg_replace_callback('/\{\{\s*([\w.\-]+)\s*\}\}/', function ($match) use ($data) {
             return array_key_exists($match[1], $data) ? $data[$match[1]] : $match[0];
         }, $value);
+    }
+
+    /**
+     * Jumlah percobaan ulang otomatis efektif (rekaman menimpa konfigurasi).
+     */
+    public function effectiveRetryCount(): int
+    {
+        $value = $this->max_retries !== null
+            ? (int) $this->max_retries
+            : (int) config('uat.automation_retry_count', 0);
+
+        return max(0, min(5, $value));
     }
 
     /**
@@ -268,5 +391,15 @@ class TestCaseRecording extends Model
     public function isRecorded(): bool
     {
         return $this->status === self::STATUS_RECORDED && $this->rawSteps() !== [];
+    }
+
+    /**
+     * Daftar label dataset (kosong bila rekaman tidak memakai data-driven).
+     *
+     * @return array<int, string>
+     */
+    public function datasetLabels(): array
+    {
+        return array_map(fn (array $row) => (string) $row['name'], $this->datasetsArray());
     }
 }

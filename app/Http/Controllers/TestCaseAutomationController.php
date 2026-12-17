@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AutomationStepTemplate;
+use App\Models\AutomationSuite;
 use App\Models\TestCase;
 use App\Models\TestCaseAutomationBatch;
 use App\Models\TestCaseAutomationRun;
@@ -13,8 +14,10 @@ use App\Services\TestCaseAutomationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TestCaseAutomationController extends Controller
 {
@@ -45,6 +48,7 @@ class TestCaseAutomationController extends Controller
             'templates' => AutomationStepTemplate::query()->orderByDesc('id')->limit(30)->get(),
             'checkResults' => $checkResults,
             'showBrowser' => $this->defaultShowBrowser(),
+            'suites' => AutomationSuite::query()->orderBy('name')->get(),
         ]);
     }
 
@@ -435,11 +439,24 @@ class TestCaseAutomationController extends Controller
         $recordings = TestCaseRecording::query()
             ->where('status', TestCaseRecording::STATUS_RECORDED)
             ->whereHas('testCase', fn ($query) => $query->visibleTo($user))
-            ->with('testCase.project')
+            ->with(['testCase.project', 'suites'])
             ->orderByDesc('recorded_at')
             ->get()
             ->filter(fn (TestCaseRecording $recording) => $recording->testCase !== null && $recording->isRecorded())
             ->values();
+
+        $suites = AutomationSuite::query()
+            ->withCount('recordings')
+            ->orderBy('name')
+            ->get();
+
+        $flakyRuns = TestCaseAutomationRun::query()
+            ->where('is_flaky', true)
+            ->whereHas('testCase', fn ($query) => $query->visibleTo($user))
+            ->with('testCase.recording')
+            ->orderByDesc('id')
+            ->limit(20)
+            ->get();
 
         $batches = TestCaseAutomationBatch::query()
             ->when(! $user->isAdmin(), fn ($query) => $query->whereHas(
@@ -478,8 +495,11 @@ class TestCaseAutomationController extends Controller
             'latest' => $latest,
             'activeBatch' => $batches->firstWhere('status', TestCaseAutomationBatch::STATUS_RUNNING),
             'schedules' => $schedules,
+            'suites' => $suites,
+            'flakyRuns' => $flakyRuns,
             'projects' => \App\Models\TestProject::query()->visibleTo($user)->orderBy('name')->get(),
             'showBrowser' => $this->defaultShowBrowser(),
+            'defaultConcurrency' => max(1, (int) config('uat.automation_batch_concurrency', 2)),
         ]);
     }
 
@@ -488,6 +508,7 @@ class TestCaseAutomationController extends Controller
         $data = $request->validate([
             'interval_minutes' => ['required', 'integer', 'min:5', 'max:10080'],
             'test_project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
+            'suite_id' => ['nullable', 'integer', 'exists:automation_suites,id'],
         ], [
             'interval_minutes.required' => 'Interval wajib diisi.',
             'interval_minutes.min' => 'Interval minimal 5 menit.',
@@ -501,7 +522,12 @@ class TestCaseAutomationController extends Controller
             abort_unless($project->isVisibleTo($request->user()), 403);
         }
 
-        $this->automation->createSchedule((int) $data['interval_minutes'], $request->user(), $projectId);
+        $this->automation->createSchedule(
+            (int) $data['interval_minutes'],
+            $request->user(),
+            $projectId,
+            $data['suite_id'] ?? null
+        );
 
         return redirect()
             ->route('automation.batch.index')
@@ -534,8 +560,20 @@ class TestCaseAutomationController extends Controller
     {
         $headed = $this->resolveHeaded($request);
 
+        $data = $request->validate([
+            'concurrency' => ['nullable', 'integer', 'min:1', 'max:10'],
+            'suite_id' => ['nullable', 'integer', 'exists:automation_suites,id'],
+        ]);
+
         try {
-            $batch = $this->automation->startBatch($request->user(), null, $headed);
+            $batch = $this->automation->startBatch(
+                $request->user(),
+                null,
+                $headed,
+                $data['suite_id'] ?? null,
+                $data['concurrency'] ?? null,
+                'manual'
+            );
         } catch (RuntimeException $e) {
             return redirect()
                 ->route('automation.batch.index')
@@ -633,6 +671,172 @@ class TestCaseAutomationController extends Controller
         return redirect()
             ->route('automation.batch.index')
             ->with('status', 'Uji otomatis massal dibatalkan.');
+    }
+
+    /**
+     * Simpan banyak data uji (data-driven).
+     */
+    public function updateDatasets(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $this->authorize('update', $testCase);
+
+        $data = $request->validate([
+            'datasets' => ['nullable', 'string', 'max:20000'],
+        ]);
+
+        try {
+            $this->automation->updateDatasets($testCase, (string) ($data['datasets'] ?? ''), $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()->route('test-cases.automation.show', $testCase)->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('test-cases.automation.show', $testCase)->with('status', 'Data uji banyak disimpan.');
+    }
+
+    /**
+     * Simpan pengaturan uji: retry, karantina, visual regression, aksesibilitas.
+     */
+    public function updateSettings(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $this->authorize('update', $testCase);
+
+        $data = $request->validate([
+            'max_retries' => ['nullable', 'integer', 'min:0', 'max:5'],
+            'quarantined' => ['nullable', 'boolean'],
+            'visual_enabled' => ['nullable', 'boolean'],
+            'visual_threshold' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'accessibility_enabled' => ['nullable', 'boolean'],
+        ]);
+
+        try {
+            $this->automation->updateSettings($testCase, $data, $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()->route('test-cases.automation.show', $testCase)->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('test-cases.automation.show', $testCase)->with('status', 'Pengaturan uji disimpan.');
+    }
+
+    /**
+     * Tentukan suite pengujian untuk rekaman test case ini.
+     */
+    public function updateSuites(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $this->authorize('update', $testCase);
+
+        $data = $request->validate([
+            'suite_ids' => ['nullable', 'array'],
+            'suite_ids.*' => ['integer', 'exists:automation_suites,id'],
+        ]);
+
+        $recording = $testCase->recording;
+
+        if (! $recording) {
+            return redirect()->route('test-cases.automation.show', $testCase)->with('error', 'Belum ada rekaman langkah.');
+        }
+
+        $recording->suites()->sync($data['suite_ids'] ?? []);
+
+        return redirect()->route('test-cases.automation.show', $testCase)->with('status', 'Suite pengujian diperbarui.');
+    }
+
+    /**
+     * Karantina / aktifkan kembali rekaman dari daftar flaky.
+     */
+    public function toggleQuarantine(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $this->authorize('update', $testCase);
+
+        try {
+            $recording = $this->automation->toggleQuarantine($testCase);
+        } catch (RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('status', $recording->quarantined
+            ? 'Rekaman dikarantina dan dilewati saat uji massal.'
+            : 'Rekaman diaktifkan kembali.');
+    }
+
+    /**
+     * Lihat screenshot baseline visual regression.
+     */
+    public function baseline(Request $request, TestCase $testCase): StreamedResponse
+    {
+        $this->authorize('view', $testCase);
+
+        $recording = $testCase->recording;
+        abort_unless($recording && $recording->baseline_path && Storage::disk('local')->exists($recording->baseline_path), 404);
+
+        return Storage::disk('local')->response($recording->baseline_path);
+    }
+
+    /**
+     * Lihat gambar diff visual regression untuk satu run.
+     */
+    public function runDiff(Request $request, TestCase $testCase, TestCaseAutomationRun $run): StreamedResponse
+    {
+        $this->authorize('view', $testCase);
+        abort_unless((int) $run->test_case_id === (int) $testCase->id, 404);
+        abort_unless($run->diff_path && Storage::disk('local')->exists($run->diff_path), 404);
+
+        return Storage::disk('local')->response($run->diff_path);
+    }
+
+    public function storeSuite(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'kind' => ['required', 'in:smoke,regression,nightly,custom'],
+            'description' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'name.required' => 'Nama suite wajib diisi.',
+            'kind.required' => 'Jenis suite wajib dipilih.',
+        ]);
+
+        AutomationSuite::create([
+            'name' => $data['name'],
+            'kind' => $data['kind'],
+            'description' => $data['description'] ?? null,
+            'created_by' => $request->user()->id,
+        ]);
+
+        return redirect()->route('automation.batch.index')->with('status', 'Suite pengujian ditambahkan.');
+    }
+
+    public function destroySuite(Request $request, AutomationSuite $suite): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isAdmin() || (int) $suite->created_by === (int) $user->id, 403, 'Suite hanya dapat dihapus oleh pembuatnya atau admin.');
+
+        $suite->delete();
+
+        return redirect()->route('automation.batch.index')->with('status', 'Suite pengujian dihapus.');
+    }
+
+    public function runSuite(Request $request, AutomationSuite $suite): RedirectResponse
+    {
+        $headed = $this->resolveHeaded($request);
+
+        $data = $request->validate([
+            'concurrency' => ['nullable', 'integer', 'min:1', 'max:10'],
+        ]);
+
+        try {
+            $batch = $this->automation->startBatch(
+                $request->user(),
+                null,
+                $headed,
+                $suite->id,
+                $data['concurrency'] ?? null,
+                'manual'
+            );
+        } catch (RuntimeException $e) {
+            return redirect()->route('automation.batch.index')->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('automation.batch.index')
+            ->with('status', 'Suite '.$suite->name.' dijalankan untuk '.$batch->total.' run.');
     }
 
     /**

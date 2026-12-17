@@ -298,6 +298,11 @@ return [
     */
 
     'automation_run_timeout_minutes' => (int) env('UAT_AUTOMATION_RUN_TIMEOUT_MINUTES', 15),
+    'automation_retry_count' => (int) env('UAT_AUTOMATION_RETRY_COUNT', 0),
+    'automation_batch_concurrency' => (int) env('UAT_AUTOMATION_BATCH_CONCURRENCY', 2),
+    'visual_diff_threshold' => (float) env('UAT_VISUAL_DIFF_THRESHOLD', 1.0),
+    'automation_summary_webhook_url' => env('UAT_AUTOMATION_WEBHOOK_URL', ''),
+
     'automation_recording_timeout_minutes' => (int) env('UAT_AUTOMATION_RECORDING_TIMEOUT_MINUTES', 30),
     'automation_retention_days' => (int) env('UAT_AUTOMATION_RETENTION_DAYS', 90),
     'webhook_log_retention_days' => (int) env('UAT_WEBHOOK_LOG_RETENTION_DAYS', 30),

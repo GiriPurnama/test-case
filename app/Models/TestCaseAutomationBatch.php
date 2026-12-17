@@ -15,9 +15,14 @@ class TestCaseAutomationBatch extends Model
     public const STATUS_CANCELLED = 'cancelled';
 
     protected $fillable = [
+        'suite_id',
         'token',
         'status',
         'total',
+        'concurrency',
+        'trigger',
+        'trigger_ref',
+        'summary_sent_at',
         'created_by',
     ];
 
@@ -25,7 +30,19 @@ class TestCaseAutomationBatch extends Model
     {
         return [
             'total' => 'integer',
+            'concurrency' => 'integer',
+            'summary_sent_at' => 'datetime',
         ];
+    }
+
+    public function suite(): BelongsTo
+    {
+        return $this->belongsTo(\App\Models\AutomationSuite::class, 'suite_id');
+    }
+
+    public function isCi(): bool
+    {
+        return $this->trigger === 'ci';
     }
 
     public function runs(): HasMany

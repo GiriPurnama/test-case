@@ -22,9 +22,23 @@
                     <span class="small muted">{{ $recordings->count() }} siap dijalankan</span>
                 </div>
                 <div class="card-body">
-                    <form method="POST" action="{{ route('automation.batch.run') }}" class="flex" style="gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+                    <form method="POST" action="{{ route('automation.batch.run') }}" class="flex" style="gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
                         @csrf
                         <input type="hidden" name="headed" value="0">
+                        <div class="field">
+                            <label for="batch_suite_id">Suite</label>
+                            <select id="batch_suite_id" name="suite_id" class="select">
+                                <option value="">Semua suite</option>
+                                @foreach ($suites as $suite)
+                                    <option value="{{ $suite->id }}">{{ $suite->name }} ({{ $suite->kindLabel() }})</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="concurrency">Paralel</label>
+                            <input type="number" id="concurrency" name="concurrency" min="1" max="10" class="input" style="width:90px"
+                                   value="{{ $defaultConcurrency ?? 2 }}" title="Jumlah browser berjalan bersamaan">
+                        </div>
                         <button type="submit" class="btn btn-primary" @disabled($recordings->isEmpty() || (bool) $activeBatch)>
                             {{ $activeBatch ? 'Uji Massal Sedang Berjalan...' : 'Jalankan Semua ('.$recordings->count().')' }}
                         </button>
@@ -75,10 +89,153 @@
                                                 {{ $recording->testCase->function_name ?: '—' }}
                                                 <div class="muted">{{ $recording->testCase->module }}</div>
                                             </td>
-                                            <td class="small">{{ count($recording->displaySteps()) }} langkah</td>
+                                            <td class="small">
+                                                {{ count($recording->displaySteps()) }} langkah
+                                                @if ($recording->quarantined)
+                                                    <div><span class="badge badge-failed">Dikarantina</span></div>
+                                                @endif
+                                                @if ($recording->suites->isNotEmpty())
+                                                    <div class="muted">{{ $recording->suites->pluck('name')->implode(', ') }}</div>
+                                                @endif
+                                            </td>
                                             <td><x-result-badge :result="$recording->testCase->result" /></td>
                                             <td>
                                                 <a href="{{ route('test-cases.automation.show', $recording->testCase) }}" class="btn btn-secondary btn-sm">Buka</a>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                </div>
+            </div>
+
+            <div class="card" id="suitesCard">
+                <div class="card-header">
+                    <h2>Suite Pengujian</h2>
+                    <span class="small muted">{{ $suites->count() }} suite (smoke / regression / nightly)</span>
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="{{ route('automation.suites.store') }}" class="flex" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
+                        @csrf
+                        <div class="field">
+                            <label for="suite_name">Nama suite</label>
+                            <input type="text" id="suite_name" name="name" required maxlength="120" class="input" placeholder="mis. Smoke Harian">
+                        </div>
+                        <div class="field">
+                            <label for="suite_kind">Jenis</label>
+                            <select id="suite_kind" name="kind" class="select">
+                                @foreach (\App\Models\AutomationSuite::KINDS as $kindValue => $kindLabel)
+                                    <option value="{{ $kindValue }}">{{ $kindLabel }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="field" style="flex:1;min-width:180px">
+                            <label for="suite_description">Keterangan (opsional)</label>
+                            <input type="text" id="suite_description" name="description" maxlength="1000" class="input">
+                        </div>
+                        <button type="submit" class="btn btn-primary">Tambah Suite</button>
+                    </form>
+
+                    @if ($suites->isEmpty())
+                        <div class="small muted">Belum ada suite. Tentukan suite tiap rekaman di halaman Uji Otomatis test case.</div>
+                    @else
+                        <div style="overflow-x:auto">
+                            <table class="data">
+                                <thead>
+                                    <tr>
+                                        <th>Nama</th>
+                                        <th>Jenis</th>
+                                        <th>Rekaman</th>
+                                        <th>Keterangan</th>
+                                        <th style="width:170px">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($suites as $suite)
+                                        <tr>
+                                            <td class="small">{{ $suite->name }}</td>
+                                            <td><span class="badge badge-blocked">{{ $suite->kindLabel() }}</span></td>
+                                            <td class="small">{{ $suite->recordings_count }} rekaman</td>
+                                            <td class="small">{{ $suite->description ?: '—' }}</td>
+                                            <td>
+                                                <div class="flex" style="gap:6px;flex-wrap:wrap">
+                                                    <form method="POST" action="{{ route('automation.suites.run', $suite) }}" class="flex" style="gap:6px;align-items:center">
+                                                        @csrf
+                                                        <input type="hidden" name="headed" value="0">
+                                                        <button type="submit" class="btn btn-primary btn-sm" @disabled((bool) $activeBatch || $suite->recordings_count === 0)>Jalankan Suite</button>
+                                                    </form>
+                                                    <form method="POST" action="{{ route('automation.suites.destroy', $suite) }}" data-confirm="Hapus suite {{ $suite->name }}?" style="margin-top:0">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="btn btn-danger btn-sm">Hapus</button>
+                                                    </form>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                </div>
+            </div>
+
+            <div class="card" id="flakyCard">
+                <div class="card-header">
+                    <h2>Test Flaky</h2>
+                    <span class="small muted">{{ $flakyRuns->count() }} run flaky terakhir</span>
+                </div>
+                <div class="card-body">
+                    <p class="small muted" style="margin-top:0">
+                        Run yang lulus setelah percobaan ulang ditandai <strong>flaky</strong>. Karantina rekaman agar
+                        dilewati saat uji massal.
+                    </p>
+                    @if ($flakyRuns->isEmpty())
+                        <div class="small muted">Belum ada test flaky.</div>
+                    @else
+                        <div style="overflow-x:auto">
+                            <table class="data">
+                                <thead>
+                                    <tr>
+                                        <th>Waktu</th>
+                                        <th>Test Case</th>
+                                        <th>Percobaan</th>
+                                        <th>Status Karantina</th>
+                                        <th style="width:130px">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($flakyRuns as $flakyRun)
+                                        @php($flakyRecording = $flakyRun->testCase?->recording)
+                                        <tr>
+                                            <td class="small">{{ $flakyRun->created_at?->format('d/m/Y H:i') }}</td>
+                                            <td class="small">
+                                                @if ($flakyRun->testCase)
+                                                    <a href="{{ route('test-cases.automation.show', $flakyRun->testCase) }}">{{ $flakyRun->testCase->test_id ?: '#'.$flakyRun->testCase->id }}</a>
+                                                    <div class="muted">{{ $flakyRun->testCase->function_name }}</div>
+                                                @else
+                                                    —
+                                                @endif
+                                            </td>
+                                            <td class="small">{{ $flakyRun->attempts }}x</td>
+                                            <td>
+                                                @if ($flakyRecording?->quarantined)
+                                                    <span class="badge badge-failed">Dikarantina</span>
+                                                @else
+                                                    <span class="badge badge-passed">Aktif</span>
+                                                @endif
+                                            </td>
+                                            <td>
+                                                @if ($flakyRun->testCase)
+                                                    <form method="POST" action="{{ route('automation.quarantine.toggle', $flakyRun->testCase) }}" style="margin-top:0">
+                                                        @csrf
+                                                        <button type="submit" class="btn btn-secondary btn-sm">
+                                                            {{ $flakyRecording?->quarantined ? 'Aktifkan' : 'Karantina' }}
+                                                        </button>
+                                                    </form>
+                                                @endif
                                             </td>
                                         </tr>
                                     @endforeach
@@ -114,6 +271,15 @@
                                 @endforeach
                             </select>
                         </div>
+                        <div class="field">
+                            <label for="schedule_suite_id">Suite</label>
+                            <select id="schedule_suite_id" name="suite_id" class="select">
+                                <option value="">Semua suite</option>
+                                @foreach ($suites as $suite)
+                                    <option value="{{ $suite->id }}">{{ $suite->name }} ({{ $suite->kindLabel() }})</option>
+                                @endforeach
+                            </select>
+                        </div>
                         <button type="submit" class="btn btn-primary">Tambah Jadwal</button>
                     </form>
 
@@ -132,7 +298,12 @@
                                 <tbody>
                                     @foreach ($schedules as $schedule)
                                         <tr>
-                                            <td class="small">{{ $schedule->interval_minutes }} menit</td>
+                                            <td class="small">
+                                                {{ $schedule->interval_minutes }} menit
+                                                @if ($schedule->suite)
+                                                    <div class="muted">Suite: {{ $schedule->suite->name }}</div>
+                                                @endif
+                                            </td>
                                             <td>
                                                 @if ($schedule->enabled)
                                                     <span class="badge badge-passed">Aktif</span>
@@ -249,10 +420,19 @@
                                             @endif
                                         </td>
                                         <td class="small">
-                                            {{ $batch->total }} test case
+                                            {{ $batch->total }} run
                                             <div class="muted">
                                                 {{ $batch->passed_count }} passed · {{ $batch->failed_count }} failed
                                             </div>
+                                            @if ($batch->suite)
+                                                <div class="muted">Suite: {{ $batch->suite->name }}</div>
+                                            @endif
+                                            @if ($batch->trigger && $batch->trigger !== 'manual')
+                                                <div class="muted">Pemicu: {{ $batch->trigger }}{{ $batch->trigger_ref ? ' · '.$batch->trigger_ref : '' }}</div>
+                                            @endif
+                                            @if ($batch->concurrency > 1)
+                                                <div class="muted">Paralel: {{ $batch->concurrency }}</div>
+                                            @endif
                                             @if ($batch->creator)
                                                 <div class="muted">oleh {{ $batch->creator->name }}</div>
                                             @endif

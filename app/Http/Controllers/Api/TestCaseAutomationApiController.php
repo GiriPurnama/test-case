@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AutomationSuite;
 use App\Models\TestCaseAutomationBatch;
+use App\Models\TestCaseAutomationRun;
 use App\Models\TestCaseRecording;
 use App\Services\TestCaseAutomationService;
 use Illuminate\Http\JsonResponse;
@@ -135,7 +137,7 @@ class TestCaseAutomationApiController extends Controller
         return response()->json(['status' => $recording->status]);
     }
 
-    public function config(string $token): JsonResponse
+    public function config(Request $request, string $token): JsonResponse
     {
         $recording = $this->findRecording($token);
 
@@ -143,29 +145,56 @@ class TestCaseAutomationApiController extends Controller
             return response()->json(['message' => 'Rekaman tidak ditemukan.'], 404);
         }
 
-        $steps = array_map(function (array $step) use ($recording) {
+        $testCase = $recording->testCase;
+        $pendingRuns = $testCase
+            ? $testCase->automationRuns()->where('status', TestCaseAutomationRun::STATUS_RUNNING)->orderBy('id')->get()
+            : collect();
+
+        $runId = $request->query('run_id');
+        $targetRun = null;
+        if ($runId !== null && $runId !== '') {
+            $targetRun = $pendingRuns->firstWhere('id', (int) $runId);
+            if ($targetRun) {
+                $pendingRuns = collect([$targetRun]);
+            }
+        }
+
+        $datasets = $recording->datasetsArray();
+        $datasetIndex = null;
+        if ($targetRun && $targetRun->dataset_index !== null) {
+            $datasetIndex = (int) $targetRun->dataset_index;
+        } elseif ($request->query('dataset') !== null && $request->query('dataset') !== '') {
+            $datasetIndex = (int) $request->query('dataset');
+        }
+
+        $effectiveIndex = $datasetIndex !== null && isset($datasets[$datasetIndex]) ? $datasetIndex : null;
+        $data = $recording->testDataForDataset($effectiveIndex);
+
+        $resolve = fn (?string $value): ?string => $recording->resolvePlaceholders($value, $data);
+
+        $steps = array_map(function (array $step) use ($resolve) {
             if (isset($step['value']) && is_string($step['value'])) {
-                $step['value'] = $recording->resolvePlaceholders($step['value']);
+                $step['value'] = $resolve($step['value']);
             }
             if (isset($step['selector']) && is_string($step['selector'])) {
-                $step['selector'] = $recording->resolvePlaceholders($step['selector']);
+                $step['selector'] = $resolve($step['selector']);
             }
 
             return $step;
         }, $recording->stepList());
 
-        $checks = array_map(function (array $check) use ($recording) {
+        $checks = array_map(function (array $check) use ($resolve) {
             foreach (['selector', 'expected'] as $key) {
                 if (isset($check[$key]) && is_string($check[$key])) {
-                    $check[$key] = $recording->resolvePlaceholders($check[$key]);
+                    $check[$key] = $resolve($check[$key]);
                 }
             }
 
             return $check;
         }, $recording->checksArray());
 
-        $startUrl = $recording->resolvePlaceholders($recording->start_url);
-        $baseUrl = $recording->testCase ? $this->automation->environmentBaseUrl($recording->testCase) : null;
+        $startUrl = $resolve($recording->start_url);
+        $baseUrl = $testCase ? $this->automation->environmentBaseUrl($testCase) : null;
 
         if ($baseUrl && $startUrl) {
             $parts = parse_url($startUrl);
@@ -178,13 +207,24 @@ class TestCaseAutomationApiController extends Controller
             'status' => $recording->status,
             'base_url' => $baseUrl,
             'start_url' => $startUrl,
-            'expected_text' => $recording->resolvePlaceholders($recording->expected_text),
-            'expected_url' => $recording->resolvePlaceholders($recording->expected_url),
-            'expected_selector' => $recording->resolvePlaceholders($recording->expected_selector),
-            'expected_value_selector' => $recording->resolvePlaceholders($recording->expected_value_selector),
-            'expected_value' => $recording->resolvePlaceholders($recording->expected_value),
+            'expected_text' => $resolve($recording->expected_text),
+            'expected_url' => $resolve($recording->expected_url),
+            'expected_selector' => $resolve($recording->expected_selector),
+            'expected_value_selector' => $resolve($recording->expected_value_selector),
+            'expected_value' => $resolve($recording->expected_value),
             'steps' => $steps,
             'checks' => $checks,
+            'dataset_count' => count($datasets),
+            'dataset_index' => $effectiveIndex,
+            'dataset_label' => $effectiveIndex !== null ? ($datasets[$effectiveIndex]['name'] ?? null) : null,
+            'retry_count' => $recording->effectiveRetryCount(),
+            'accessibility_enabled' => (bool) $recording->accessibility_enabled,
+            'visual_enabled' => (bool) $recording->visual_enabled,
+            'pending_runs' => $pendingRuns->map(fn (TestCaseAutomationRun $run) => [
+                'run_id' => $run->id,
+                'dataset_index' => $run->dataset_index,
+                'dataset_label' => $run->dataset_label,
+            ])->values()->all(),
         ]);
     }
 
@@ -205,14 +245,28 @@ class TestCaseAutomationApiController extends Controller
 
         $recordings = $batch->runs()
             ->with('testCase.recording')
+            ->orderBy('id')
             ->get()
-            ->map(fn ($run) => $run->testCase?->recording?->token)
+            ->map(function ($run) {
+                $recordingToken = $run->testCase?->recording?->token;
+
+                return $recordingToken ? [
+                    'token' => $recordingToken,
+                    'run_id' => $run->id,
+                    'dataset_index' => $run->dataset_index,
+                    'dataset_label' => $run->dataset_label,
+                ] : null;
+            })
             ->filter()
             ->values()
-            ->map(fn (string $recordingToken) => ['token' => $recordingToken]);
+            ->all();
 
         return response()->json([
             'status' => $batch->status,
+            'concurrency' => max(1, (int) ($batch->concurrency ?: 1)),
+            'suite_id' => $batch->suite_id,
+            'trigger' => $batch->trigger,
+            'total' => $batch->total,
             'recordings' => $recordings,
         ]);
     }
@@ -230,6 +284,9 @@ class TestCaseAutomationApiController extends Controller
             'message' => ['nullable', 'string', 'max:2000'],
             'duration_ms' => ['nullable', 'integer', 'min:0'],
             'steps_total' => ['nullable', 'integer', 'min:0'],
+            'run_id' => ['nullable', 'integer', 'min:1'],
+            'attempts' => ['nullable', 'integer', 'min:1', 'max:10'],
+            'accessibility' => ['nullable', 'string', 'max:200000'],
             'log' => ['nullable', 'string', 'max:200000'],
             'screenshot' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:8192'],
         ]);
@@ -237,6 +294,11 @@ class TestCaseAutomationApiController extends Controller
         if (isset($data['log'])) {
             $decoded = json_decode($data['log'], true);
             $data['log'] = is_array($decoded) ? $decoded : null;
+        }
+
+        if (isset($data['accessibility'])) {
+            $decodedAccessibility = json_decode($data['accessibility'], true);
+            $data['accessibility'] = is_array($decodedAccessibility) ? $decodedAccessibility : null;
         }
 
         try {
@@ -251,10 +313,42 @@ class TestCaseAutomationApiController extends Controller
     /**
      * Pemicu uji otomatis massal dari pipeline CI.
      */
-    public function ciRun(): JsonResponse
+    public function ciRun(Request $request): JsonResponse
     {
+        $data = $request->validate([
+            'suite_id' => ['nullable', 'integer', 'exists:automation_suites,id'],
+            'suite' => ['nullable', 'string', 'max:120'],
+            'project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
+            'concurrency' => ['nullable', 'integer', 'min:1', 'max:10'],
+            'ref' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $suiteId = $data['suite_id'] ?? null;
+
+        if (! $suiteId && ! empty($data['suite'])) {
+            $suite = AutomationSuite::query()
+                ->where('name', $data['suite'])
+                ->orWhere('kind', $data['suite'])
+                ->orderBy('id')
+                ->first();
+
+            if (! $suite) {
+                return response()->json(['message' => 'Suite pengujian tidak ditemukan.'], 422);
+            }
+
+            $suiteId = $suite->id;
+        }
+
         try {
-            $batch = $this->automation->startBatch(null);
+            $batch = $this->automation->startBatch(
+                null,
+                $data['project_id'] ?? null,
+                null,
+                $suiteId,
+                $data['concurrency'] ?? null,
+                'ci',
+                $data['ref'] ?? null
+            );
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
@@ -264,6 +358,8 @@ class TestCaseAutomationApiController extends Controller
             'batch_id' => $batch->id,
             'total' => $batch->total,
             'token' => $batch->token,
+            'suite_id' => $batch->suite_id,
+            'concurrency' => $batch->concurrency,
         ], 202);
     }
 
