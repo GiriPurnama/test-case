@@ -156,6 +156,13 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
         Route::delete('/automation/suites/{suite}', [TestCaseAutomationController::class, 'destroySuite'])->name('automation.suites.destroy');
         Route::post('/automation/suites/{suite}/run', [TestCaseAutomationController::class, 'runSuite'])->name('automation.suites.run');
         Route::post('/automation/quarantine/{test_case}', [TestCaseAutomationController::class, 'toggleQuarantine'])->name('automation.quarantine.toggle');
+        Route::put('/test-cases/{test_case}/automation/mocks', [TestCaseAutomationController::class, 'updateNetworkMocks'])->name('test-cases.automation.mocks.update');
+        Route::post('/test-cases/{test_case}/automation/runs/{run}/approve-baseline', [TestCaseAutomationController::class, 'approveBaseline'])->name('test-cases.automation.run.approve-baseline');
+        Route::post('/test-cases/{test_case}/automation/runs/{run}/apply-healing', [TestCaseAutomationController::class, 'applyHealing'])->name('test-cases.automation.run.apply-healing');
+        Route::get('/test-cases/{test_case}/api-tests', [\App\Http\Controllers\ApiTestController::class, 'index'])->name('test-cases.api-tests.index');
+        Route::post('/test-cases/{test_case}/api-tests', [\App\Http\Controllers\ApiTestController::class, 'store'])->name('test-cases.api-tests.store');
+        Route::post('/test-cases/{test_case}/api-tests/{apiTest}/run', [\App\Http\Controllers\ApiTestController::class, 'run'])->name('test-cases.api-tests.run');
+        Route::delete('/test-cases/{test_case}/api-tests/{apiTest}', [\App\Http\Controllers\ApiTestController::class, 'destroy'])->name('test-cases.api-tests.destroy');
         Route::get('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'index'])->name('test-case-steps.index');
         Route::post('/test-cases/{test_case}/steps', [TestCaseStepController::class, 'store'])->name('test-case-steps.store');
         Route::post('/test-cases/{test_case}/steps/from-template', [TestCaseStepController::class, 'applyTemplate'])->name('test-case-steps.from-template');

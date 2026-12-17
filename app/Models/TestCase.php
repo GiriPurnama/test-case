@@ -193,6 +193,11 @@ class TestCase extends Model
         return $this->hasMany(TestCaseAutomationRun::class)->orderByDesc('id');
     }
 
+    public function apiTestRequests(): HasMany
+    {
+        return $this->hasMany(ApiTestRequest::class)->orderBy('id');
+    }
+
     public function findings(): HasMany
     {
         return $this->hasMany(UatFinding::class);

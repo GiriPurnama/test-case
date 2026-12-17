@@ -14,11 +14,16 @@ use App\Models\TestCaseEvidence;
 use App\Models\TestCaseRecording;
 use App\Models\TestCaseRecordingVersion;
 use App\Models\User;
+use App\Models\UatFinding;
+use App\Models\UatFindingAudit;
+use App\Models\VisualBaselineHistory;
 use App\Models\WebhookLog;
 use App\Support\TestCaseAuditLogger;
+use App\Support\UatFindingAuditLogger;
 use App\Support\WebhookSigner;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -120,7 +125,6 @@ class TestCaseAutomationService
         }
 
         $group = (string) Str::uuid();
-        $datasets = $recording->datasetsArray();
         $runs = collect();
         $base = [
             'run_group' => $group,
@@ -132,15 +136,8 @@ class TestCaseAutomationService
             'created_by' => $user?->id,
         ];
 
-        if ($datasets !== []) {
-            foreach ($datasets as $index => $dataset) {
-                $runs->push($testCase->automationRuns()->create($base + [
-                    'dataset_index' => $index,
-                    'dataset_label' => $dataset['name'],
-                ]));
-            }
-        } else {
-            $runs->push($testCase->automationRuns()->create($base));
+        foreach ($this->runCombinations($recording) as $combination) {
+            $runs->push($testCase->automationRuns()->create($base + $combination));
         }
 
         try {
@@ -177,8 +174,13 @@ class TestCaseAutomationService
         ?int $suiteId = null,
         ?int $concurrency = null,
         string $trigger = 'manual',
-        ?string $triggerRef = null
+        ?string $triggerRef = null,
+        ?array $changedModules = null
     ): TestCaseAutomationBatch {
+        $changedModules = array_values(array_filter(array_map(
+            fn ($module) => trim((string) $module),
+            $changedModules ?? []
+        )));
         if (TestCaseAutomationBatch::query()->where('status', TestCaseAutomationBatch::STATUS_RUNNING)->exists()) {
             throw new RuntimeException('Uji otomatis massal masih berjalan. Tunggu sampai selesai.');
         }
@@ -190,6 +192,17 @@ class TestCaseAutomationService
             ->when($user, fn ($query) => $query->whereHas('testCase', fn ($case) => $case->visibleTo($user)))
             ->when($projectId, fn ($query) => $query->whereHas('testCase', fn ($case) => $case->where('test_project_id', $projectId)))
             ->when($suiteId, fn ($query) => $query->whereHas('suites', fn ($suite) => $suite->where('automation_suites.id', $suiteId)))
+            ->when($changedModules !== [], function ($query) use ($changedModules) {
+                $query->whereHas('testCase', function ($case) use ($changedModules) {
+                    $case->where(function ($inner) use ($changedModules) {
+                        foreach ($changedModules as $module) {
+                            $term = '%'.strtolower($module).'%';
+                            $inner->orWhereRaw('LOWER(module) LIKE ?', [$term])
+                                ->orWhereHas('tags', fn ($tags) => $tags->whereRaw('LOWER(tags.name) LIKE ?', [$term]));
+                        }
+                    });
+                });
+            })
             ->orderBy('id')
             ->get()
             ->filter(fn (TestCaseRecording $recording) => $recording->testCase !== null
@@ -201,14 +214,14 @@ class TestCaseAutomationService
             ->values();
 
         if ($recordings->isEmpty()) {
-            throw new RuntimeException('Belum ada test case dengan rekaman langkah yang siap dijalankan.');
+            throw new RuntimeException($changedModules !== []
+                ? 'Tidak ada test case terdampak untuk modul yang berubah.'
+                : 'Belum ada test case dengan rekaman langkah yang siap dijalankan.');
         }
 
         $concurrency = max(1, min(10, $concurrency ?? (int) config('uat.automation_batch_concurrency', 2)));
 
-        $totalRuns = $recordings->sum(function (TestCaseRecording $recording) {
-            return max(1, count($recording->datasetsArray()));
-        });
+        $totalRuns = $recordings->sum(fn (TestCaseRecording $recording) => count($this->runCombinations($recording)));
 
         $batch = TestCaseAutomationBatch::create([
             'suite_id' => $suiteId,
@@ -218,11 +231,11 @@ class TestCaseAutomationService
             'concurrency' => $concurrency,
             'trigger' => $trigger,
             'trigger_ref' => $triggerRef ? Str::limit($triggerRef, 240, '') : null,
+            'changed_modules' => $changedModules !== [] ? $changedModules : null,
             'created_by' => $user?->id,
         ]);
 
         foreach ($recordings as $recording) {
-            $datasets = $recording->datasetsArray();
             $group = (string) Str::uuid();
             $more = [
                 'batch_id' => $batch->id,
@@ -235,15 +248,8 @@ class TestCaseAutomationService
                 'created_by' => $user?->id,
             ];
 
-            if ($datasets !== []) {
-                foreach ($datasets as $index => $dataset) {
-                    $recording->testCase->automationRuns()->create($more + [
-                        'dataset_index' => $index,
-                        'dataset_label' => $dataset['name'],
-                    ]);
-                }
-            } else {
-                $recording->testCase->automationRuns()->create($more);
+            foreach ($this->runCombinations($recording) as $combination) {
+                $recording->testCase->automationRuns()->create($more + $combination);
             }
         }
 
@@ -391,6 +397,8 @@ class TestCaseAutomationService
         $this->snapshot($recording, $user, 'Ubah pengaturan uji');
 
         $threshold = $data['visual_threshold'] ?? null;
+        $browsers = array_values(array_intersect((array) ($data['browsers'] ?? []), ['chromium', 'firefox', 'webkit']));
+        $viewports = array_values(array_intersect((array) ($data['viewports'] ?? []), ['desktop', 'tablet', 'mobile']));
 
         $recording->update([
             'max_retries' => $data['max_retries'] !== null && $data['max_retries'] !== ''
@@ -402,9 +410,184 @@ class TestCaseAutomationService
                 ? max(0, min(100, (float) $threshold))
                 : (float) config('uat.visual_diff_threshold', 1.0),
             'accessibility_enabled' => (bool) ($data['accessibility_enabled'] ?? false),
+            'video_enabled' => (bool) ($data['video_enabled'] ?? false),
+            'performance_enabled' => (bool) ($data['performance_enabled'] ?? false),
+            'step_duration_threshold_ms' => max(100, (int) ($data['step_duration_threshold_ms'] ?? $recording->step_duration_threshold_ms ?? 2000)),
+            'run_duration_threshold_ms' => ! empty($data['run_duration_threshold_ms'])
+                ? max(100, (int) $data['run_duration_threshold_ms'])
+                : null,
+            'self_healing' => (bool) ($data['self_healing'] ?? false),
+            'security_enabled' => (bool) ($data['security_enabled'] ?? false),
+            'browsers' => $browsers === [] ? null : $browsers,
+            'viewports' => $viewports === [] ? null : $viewports,
         ]);
 
         return $recording->fresh();
+    }
+
+    /**
+     * Simpan aturan mock jaringan. Satu baris: [METHOD ]pola | status | body
+     */
+    public function updateNetworkMocks(TestCase $testCase, string $raw, ?User $user = null): TestCaseRecording
+    {
+        $recording = $this->editableRecording($testCase);
+        $this->snapshot($recording, $user, 'Ubah mock jaringan');
+
+        $mocks = [];
+        foreach (preg_split('/\r\n|\r|\n/', $raw) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '' || str_starts_with($line, '#') || ! str_contains($line, '|') || count($mocks) >= 50) {
+                continue;
+            }
+            $parts = array_map('trim', explode('|', $line));
+            $target = $parts[0] ?? '';
+            if ($target === '') {
+                continue;
+            }
+            $method = null;
+            if (preg_match('/^(GET|POST|PUT|PATCH|DELETE)\s+(.+)$/i', $target, $match) === 1) {
+                $method = strtoupper($match[1]);
+                $pattern = trim($match[2]);
+            } else {
+                $pattern = $target;
+            }
+            if ($pattern === '') {
+                continue;
+            }
+            $status = max(100, min(599, (int) ($parts[1] ?? 200)));
+            $body = trim(implode('|', array_slice($parts, 2)));
+            if ($body === '') {
+                $body = '{}';
+            }
+            $mocks[] = [
+                'method' => $method,
+                'pattern' => $pattern,
+                'status' => $status,
+                'body' => $body,
+                'content_type' => str_starts_with($body, '{') || str_starts_with($body, '[') ? 'application/json' : 'text/plain',
+            ];
+        }
+
+        $recording->update(['network_mocks' => $mocks === [] ? null : $mocks]);
+
+        return $recording->fresh();
+    }
+
+    /**
+     * Setujui screenshot run sebagai baseline visual baru dan simpan riwayatnya.
+     */
+    public function approveVisualBaseline(TestCase $testCase, TestCaseAutomationRun $run, string $reason, ?User $user = null): void
+    {
+        $recording = $testCase->recording;
+
+        if (! $recording) {
+            throw new RuntimeException('Rekaman tidak ditemukan.');
+        }
+
+        if ((int) $run->test_case_id !== (int) $testCase->id) {
+            throw new RuntimeException('Run tidak cocok dengan test case ini.');
+        }
+
+        if (! $run->screenshot_path || ! Storage::disk('local')->exists($run->screenshot_path)) {
+            throw new RuntimeException('Screenshot run tidak tersedia.');
+        }
+
+        $content = Storage::disk('local')->get($run->screenshot_path);
+        $ext = app(VisualRegressionService::class)->extensionFor($content);
+        $newPath = 'automation/baselines/'.$recording->id.'/baseline-'.date('Ymd-His').'.'.$ext;
+        Storage::disk('local')->put($newPath, $content);
+        $hash = hash('sha256', $content);
+        $previousPath = $recording->baseline_path;
+
+        $recording->update([
+            'baseline_path' => $newPath,
+            'baseline_hash' => $hash,
+            'baseline_at' => now(),
+        ]);
+
+        VisualBaselineHistory::create([
+            'recording_id' => $recording->id,
+            'run_id' => $run->id,
+            'baseline_path' => $newPath,
+            'baseline_hash' => $hash,
+            'previous_path' => $previousPath,
+            'reason' => Str::limit(trim($reason), 1000, ''),
+            'approved_by' => $user?->id,
+        ]);
+
+        $run->update(['visual_status' => 'approved']);
+    }
+
+    /**
+     * Terapkan selector hasil pemulihan (self-healing) ke langkah rekaman.
+     */
+    public function applyHealedSteps(TestCase $testCase, TestCaseAutomationRun $run, ?User $user = null): int
+    {
+        $recording = $testCase->recording;
+        $healed = is_array($run->healed_steps) ? $run->healed_steps : [];
+
+        if (! $recording || (int) $run->test_case_id !== (int) $testCase->id || $healed === []) {
+            throw new RuntimeException('Tidak ada selector hasil pemulihan untuk diterapkan.');
+        }
+
+        $steps = $recording->rawSteps();
+        $changed = 0;
+
+        foreach ($healed as $index => $entry) {
+            if (! is_array($entry) || ! empty($entry['applied'])) {
+                continue;
+            }
+            $stepIndex = (int) ($entry['step'] ?? -1);
+            $to = trim((string) ($entry['to'] ?? ''));
+            if ($stepIndex >= 0 && isset($steps[$stepIndex]) && $to !== '') {
+                $steps[$stepIndex]['selector'] = $to;
+                $healed[$index]['applied'] = true;
+                $changed++;
+            }
+        }
+
+        if ($changed > 0) {
+            $this->snapshot($recording, $user, 'Terapkan selector hasil pemulihan');
+            $recording->update(['steps' => array_values($steps)]);
+        }
+
+        $run->update(['healed_steps' => $healed]);
+
+        return $changed;
+    }
+
+    /**
+     * Kombinasi dataset x browser x viewport untuk membuat run.
+     *
+     * @return array<int, array{dataset_index: ?int, dataset_label: ?string, browser: ?string, viewport: ?string}>
+     */
+    private function runCombinations(TestCaseRecording $recording): array
+    {
+        $datasets = $recording->datasetsArray();
+        $matrix = $recording->browserMatrix();
+
+        if ($datasets === [] && $matrix === []) {
+            return [['dataset_index' => null, 'dataset_label' => null, 'browser' => null, 'viewport' => null]];
+        }
+
+        $datasetRows = [];
+        foreach ($datasets as $index => $row) {
+            $datasetRows[] = ['dataset_index' => $index, 'dataset_label' => $row['name']];
+        }
+        if ($datasetRows === []) {
+            $datasetRows = [['dataset_index' => null, 'dataset_label' => null]];
+        }
+
+        $matrixRows = $matrix === [] ? [['browser' => null, 'viewport' => null]] : $matrix;
+
+        $rows = [];
+        foreach ($matrixRows as $matrixRow) {
+            foreach ($datasetRows as $datasetRow) {
+                $rows[] = array_merge($datasetRow, $matrixRow);
+            }
+        }
+
+        return $rows;
     }
 
     /**
@@ -650,7 +833,7 @@ class TestCaseAutomationService
      *
      * @param  array<string, mixed>  $data
      */
-    public function applyRunResult(TestCaseRecording $recording, array $data, ?UploadedFile $screenshot = null): TestCaseAutomationRun
+    public function applyRunResult(TestCaseRecording $recording, array $data, ?UploadedFile $screenshot = null, ?UploadedFile $video = null): TestCaseAutomationRun
     {
         $testCase = $recording->testCase;
 
@@ -695,6 +878,30 @@ class TestCaseAutomationService
                 $message = trim('Aksesibilitas gagal: '.count($serious).' pelanggaran serius/kritis ('.$ids.'). '.$message);
             }
         }
+
+        // Pengecekan keamanan: pelanggaran berat (high) menggagalkan uji.
+        $security = $this->normalizeJsonArray($data['security'] ?? null);
+        if ($security !== null && $passed) {
+            $high = array_values(array_filter($security, fn ($item) => ($item['severity'] ?? '') === 'high'));
+            if ($high !== []) {
+                $passed = false;
+                $ids = implode(', ', array_map(fn ($item) => (string) ($item['id'] ?? '?'), array_slice($high, 0, 3)));
+                $message = trim('Keamanan gagal: '.count($high).' pelanggaran berat ('.$ids.'). '.$message);
+            }
+        }
+
+        // Ambang performa per langkah / total run.
+        $performance = $this->normalizeJsonArray($data['performance'] ?? null);
+        if ($performance !== null && $passed && ! empty($performance['exceeded'])) {
+            $slow = array_values(array_filter((array) ($performance['steps'] ?? []), fn ($step) => is_array($step) && ! empty($step['exceeded'])));
+            $detail = $slow !== []
+                ? 'langkah '.implode(', ', array_map(fn ($step) => '#'.((int) ($step['index'] ?? 0) + 1).' ('.((int) ($step['duration_ms'] ?? 0)).' ms)', array_slice($slow, 0, 3)))
+                : 'total run '.(int) ($performance['total_ms'] ?? 0).' ms';
+            $passed = false;
+            $message = trim('Ambang performa terlampaui: '.$detail.'. '.$message);
+        }
+
+        $healedSteps = $this->normalizeJsonArray($data['healed_steps'] ?? null);
 
         // Screenshot untuk visual regression & disimpan sebagai salinan run.
         $screenshotContent = null;
@@ -752,10 +959,32 @@ class TestCaseAutomationService
             'diff_percentage' => $diffPercentage,
             'diff_path' => $diffPath,
             'accessibility' => $accessibility,
+            'healed_steps' => $healedSteps,
+            'performance' => $performance,
+            'security' => $security,
         ];
 
         if ($screenshotContent !== null) {
             $attributes['screenshot_path'] = $visual->saveRunScreenshot($run, $screenshotContent);
+        }
+
+        // Video hanya disimpan sebagai evidence bila uji gagal.
+        if ($video && ! $passed) {
+            $videoName = Str::slug($testCase->test_id ?: 'test-case-'.$testCase->id, '-').'-otomatis-'.date('Ymd-His').'.webm';
+            $videoPath = $video->store('evidence/'.$testCase->id, 'local');
+            $nextOrder = (int) $testCase->evidences()->max('guide_order');
+
+            TestCaseEvidence::create([
+                'test_case_id' => $testCase->id,
+                'path' => $videoPath,
+                'original_name' => $videoName,
+                'mime_type' => 'video/webm',
+                'size' => $video->getSize(),
+                'guide_order' => $nextOrder + 1,
+                'uploaded_by' => $run->created_by ?? $recording->recorded_by,
+            ]);
+
+            $attributes['video_path'] = $videoPath;
         }
 
         $run->update($attributes);
@@ -800,6 +1029,10 @@ class TestCaseAutomationService
             $this->syncTestCaseResult($testCase, $passed, $run->fresh()->message);
         }
 
+        if (! $passed) {
+            $this->recordFailureFinding($testCase, $recording, $run->fresh());
+        }
+
         if ($run->batch_id) {
             $batch = $run->batch;
             if ($batch && $batch->isRunning() && ! $batch->runs()->where('status', TestCaseAutomationRun::STATUS_RUNNING)->exists()) {
@@ -824,6 +1057,83 @@ class TestCaseAutomationService
         );
 
         return $run->fresh();
+    }
+
+    /**
+     * Buat atau perbarui temuan otomatis dari run yang gagal (dedup per tanda tangan error).
+     */
+    private function recordFailureFinding(TestCase $testCase, TestCaseRecording $recording, TestCaseAutomationRun $run): void
+    {
+        if (! (bool) config('uat.automation_auto_finding', true)) {
+            return;
+        }
+
+        $message = trim((string) $run->message) ?: 'Uji otomatis gagal.';
+        $normalized = strtolower((string) preg_replace('/\d+/', '#', Str::limit($message, 300, '')));
+        $signature = sha1($testCase->id.'|'.$normalized);
+
+        $existing = UatFinding::query()
+            ->where('test_case_id', $testCase->id)
+            ->where('error_signature', $signature)
+            ->whereIn('status', UatFinding::OPEN_STATUSES)
+            ->first();
+
+        if ($existing) {
+            $existing->update([
+                'automation_occurrences' => (int) $existing->automation_occurrences + 1,
+                'last_seen_at' => now(),
+                'actual_result' => Str::limit($message, 2000, ''),
+                'environment' => $testCase->environment ?: $existing->environment,
+                'build_version' => $testCase->build_version ?: $existing->build_version,
+            ]);
+
+            return;
+        }
+
+        $title = 'Uji otomatis gagal: '.($testCase->test_id ?: 'Test Case #'.$testCase->id);
+        $finding = UatFinding::create([
+            'test_case_id' => $testCase->id,
+            'test_project_id' => $testCase->test_project_id,
+            'title' => Str::limit($title, 255, ''),
+            'description' => Str::limit("Gagal pada uji otomatis.\n".$message, 4000, ''),
+            'reproduction_steps' => 'Jalankan uji otomatis pada test case ini.',
+            'expected_result' => $testCase->expected_result,
+            'actual_result' => Str::limit($message, 2000, ''),
+            'build_version' => $testCase->build_version,
+            'environment' => $testCase->environment,
+            'severity' => 'sedang',
+            'priority' => 'medium',
+            'status' => 'terbuka',
+            'source' => 'automation',
+            'error_signature' => $signature,
+            'automation_occurrences' => 1,
+            'last_seen_at' => now(),
+            'due_date' => now()->addDays(7)->toDateString(),
+            'created_by' => $run->created_by ?? $recording->recorded_by,
+            'updated_by' => $run->created_by ?? $recording->recorded_by,
+        ]);
+
+        UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_CREATED, null, User::find($finding->created_by));
+    }
+
+    /**
+     * Normalisasi input array/JSON dari skrip.
+     *
+     * @return array<int|string, mixed>|null
+     */
+    private function normalizeJsonArray(mixed $value): ?array
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        if (is_string($value)) {
+            $decoded = json_decode($value, true);
+
+            return is_array($decoded) ? $decoded : null;
+        }
+
+        return is_array($value) ? $value : null;
     }
 
     /**

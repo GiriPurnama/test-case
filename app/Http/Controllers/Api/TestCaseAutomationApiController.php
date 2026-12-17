@@ -220,6 +220,15 @@ class TestCaseAutomationApiController extends Controller
             'retry_count' => $recording->effectiveRetryCount(),
             'accessibility_enabled' => (bool) $recording->accessibility_enabled,
             'visual_enabled' => (bool) $recording->visual_enabled,
+            'video_enabled' => (bool) $recording->video_enabled,
+            'self_healing' => (bool) $recording->self_healing,
+            'security_enabled' => (bool) $recording->security_enabled,
+            'performance_enabled' => (bool) $recording->performance_enabled,
+            'step_duration_threshold_ms' => (int) ($recording->step_duration_threshold_ms ?? 2000),
+            'run_duration_threshold_ms' => $recording->run_duration_threshold_ms ? (int) $recording->run_duration_threshold_ms : null,
+            'network_mocks' => $recording->networkMocksArray(),
+            'browser' => $targetRun?->browser ?: 'chromium',
+            'viewport' => $targetRun?->viewport ?: 'desktop',
             'pending_runs' => $pendingRuns->map(fn (TestCaseAutomationRun $run) => [
                 'run_id' => $run->id,
                 'dataset_index' => $run->dataset_index,
@@ -255,6 +264,8 @@ class TestCaseAutomationApiController extends Controller
                     'run_id' => $run->id,
                     'dataset_index' => $run->dataset_index,
                     'dataset_label' => $run->dataset_label,
+                    'browser' => $run->browser,
+                    'viewport' => $run->viewport,
                 ] : null;
             })
             ->filter()
@@ -266,6 +277,7 @@ class TestCaseAutomationApiController extends Controller
             'concurrency' => max(1, (int) ($batch->concurrency ?: 1)),
             'suite_id' => $batch->suite_id,
             'trigger' => $batch->trigger,
+            'changed_modules' => $batch->changed_modules,
             'total' => $batch->total,
             'recordings' => $recordings,
         ]);
@@ -287,8 +299,12 @@ class TestCaseAutomationApiController extends Controller
             'run_id' => ['nullable', 'integer', 'min:1'],
             'attempts' => ['nullable', 'integer', 'min:1', 'max:10'],
             'accessibility' => ['nullable', 'string', 'max:200000'],
+            'security' => ['nullable', 'string', 'max:200000'],
+            'performance' => ['nullable', 'string', 'max:200000'],
+            'healed_steps' => ['nullable', 'string', 'max:200000'],
             'log' => ['nullable', 'string', 'max:200000'],
             'screenshot' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:8192'],
+            'video' => ['nullable', 'file', 'mimes:webm,mp4', 'max:40960'],
         ]);
 
         if (isset($data['log'])) {
@@ -296,13 +312,15 @@ class TestCaseAutomationApiController extends Controller
             $data['log'] = is_array($decoded) ? $decoded : null;
         }
 
-        if (isset($data['accessibility'])) {
-            $decodedAccessibility = json_decode($data['accessibility'], true);
-            $data['accessibility'] = is_array($decodedAccessibility) ? $decodedAccessibility : null;
+        foreach (['accessibility', 'security', 'performance', 'healed_steps'] as $jsonField) {
+            if (isset($data[$jsonField])) {
+                $decoded = json_decode($data[$jsonField], true);
+                $data[$jsonField] = is_array($decoded) ? $decoded : null;
+            }
         }
 
         try {
-            $this->automation->applyRunResult($recording, $data, $request->file('screenshot'));
+            $this->automation->applyRunResult($recording, $data, $request->file('screenshot'), $request->file('video'));
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         }
@@ -321,6 +339,8 @@ class TestCaseAutomationApiController extends Controller
             'project_id' => ['nullable', 'integer', 'exists:test_projects,id'],
             'concurrency' => ['nullable', 'integer', 'min:1', 'max:10'],
             'ref' => ['nullable', 'string', 'max:255'],
+            'changed_modules' => ['nullable', 'array', 'max:100'],
+            'changed_modules.*' => ['string', 'max:150'],
         ]);
 
         $suiteId = $data['suite_id'] ?? null;
@@ -347,7 +367,8 @@ class TestCaseAutomationApiController extends Controller
                 $suiteId,
                 $data['concurrency'] ?? null,
                 'ci',
-                $data['ref'] ?? null
+                $data['ref'] ?? null,
+                $data['changed_modules'] ?? null
             );
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
@@ -360,6 +381,7 @@ class TestCaseAutomationApiController extends Controller
             'token' => $batch->token,
             'suite_id' => $batch->suite_id,
             'concurrency' => $batch->concurrency,
+            'changed_modules' => $batch->changed_modules,
         ], 202);
     }
 

@@ -49,6 +49,9 @@ class TestCaseAutomationController extends Controller
             'checkResults' => $checkResults,
             'showBrowser' => $this->defaultShowBrowser(),
             'suites' => AutomationSuite::query()->orderBy('name')->get(),
+            'baselineHistories' => $recording
+                ? $recording->visualBaselineHistories()->with('approver')->limit(10)->get()
+                : collect(),
         ]);
     }
 
@@ -706,6 +709,16 @@ class TestCaseAutomationController extends Controller
             'visual_enabled' => ['nullable', 'boolean'],
             'visual_threshold' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'accessibility_enabled' => ['nullable', 'boolean'],
+            'video_enabled' => ['nullable', 'boolean'],
+            'performance_enabled' => ['nullable', 'boolean'],
+            'step_duration_threshold_ms' => ['nullable', 'integer', 'min:100', 'max:600000'],
+            'run_duration_threshold_ms' => ['nullable', 'integer', 'min:100', 'max:3600000'],
+            'self_healing' => ['nullable', 'boolean'],
+            'security_enabled' => ['nullable', 'boolean'],
+            'browsers' => ['nullable', 'array'],
+            'browsers.*' => ['string', 'in:chromium,firefox,webkit'],
+            'viewports' => ['nullable', 'array'],
+            'viewports.*' => ['string', 'in:desktop,tablet,mobile'],
         ]);
 
         try {
@@ -715,6 +728,70 @@ class TestCaseAutomationController extends Controller
         }
 
         return redirect()->route('test-cases.automation.show', $testCase)->with('status', 'Pengaturan uji disimpan.');
+    }
+
+    /**
+     * Simpan aturan mock jaringan (satu baris: [METHOD ]pola | status | body).
+     */
+    public function updateNetworkMocks(Request $request, TestCase $testCase): RedirectResponse
+    {
+        $this->authorize('update', $testCase);
+
+        $data = $request->validate([
+            'network_mocks' => ['nullable', 'string', 'max:20000'],
+        ]);
+
+        try {
+            $this->automation->updateNetworkMocks($testCase, (string) ($data['network_mocks'] ?? ''), $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()->route('test-cases.automation.show', $testCase)->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('test-cases.automation.show', $testCase)->with('status', 'Mock jaringan disimpan.');
+    }
+
+    /**
+     * Setujui baseline visual baru dari screenshot run.
+     */
+    public function approveBaseline(Request $request, TestCase $testCase, TestCaseAutomationRun $run): RedirectResponse
+    {
+        $this->authorize('update', $testCase);
+
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+        ], [
+            'reason.required' => 'Alasan persetujuan baseline wajib diisi.',
+        ]);
+
+        try {
+            $this->automation->approveVisualBaseline($testCase, $run, $data['reason'], $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()->route('test-cases.automation.show', $testCase)->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', 'Baseline visual baru disetujui.');
+    }
+
+    /**
+     * Terapkan selector hasil pemulihan (self-healing) ke langkah rekaman.
+     */
+    public function applyHealing(Request $request, TestCase $testCase, TestCaseAutomationRun $run): RedirectResponse
+    {
+        $this->authorize('update', $testCase);
+
+        try {
+            $changed = $this->automation->applyHealedSteps($testCase, $run, $request->user());
+        } catch (RuntimeException $e) {
+            return redirect()->route('test-cases.automation.show', $testCase)->with('error', $e->getMessage());
+        }
+
+        return redirect()
+            ->route('test-cases.automation.show', $testCase)
+            ->with('status', $changed > 0
+                ? $changed.' selector langkah berhasil diperbarui dari hasil pemulihan.'
+                : 'Tidak ada selector baru untuk diterapkan.');
     }
 
     /**

@@ -302,6 +302,7 @@ return [
     'automation_batch_concurrency' => (int) env('UAT_AUTOMATION_BATCH_CONCURRENCY', 2),
     'visual_diff_threshold' => (float) env('UAT_VISUAL_DIFF_THRESHOLD', 1.0),
     'automation_summary_webhook_url' => env('UAT_AUTOMATION_WEBHOOK_URL', ''),
+    'automation_auto_finding' => (bool) env('UAT_AUTOMATION_AUTO_FINDING', true),
 
     'automation_recording_timeout_minutes' => (int) env('UAT_AUTOMATION_RECORDING_TIMEOUT_MINUTES', 30),
     'automation_retention_days' => (int) env('UAT_AUTOMATION_RETENTION_DAYS', 90),

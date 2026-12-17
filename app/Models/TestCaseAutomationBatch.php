@@ -22,6 +22,7 @@ class TestCaseAutomationBatch extends Model
         'concurrency',
         'trigger',
         'trigger_ref',
+        'changed_modules',
         'summary_sent_at',
         'created_by',
     ];
@@ -32,6 +33,7 @@ class TestCaseAutomationBatch extends Model
             'total' => 'integer',
             'concurrency' => 'integer',
             'summary_sent_at' => 'datetime',
+            'changed_modules' => 'array',
         ];
     }
 

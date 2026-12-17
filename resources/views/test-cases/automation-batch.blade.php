@@ -430,6 +430,9 @@
                                             @if ($batch->trigger && $batch->trigger !== 'manual')
                                                 <div class="muted">Pemicu: {{ $batch->trigger }}{{ $batch->trigger_ref ? ' · '.$batch->trigger_ref : '' }}</div>
                                             @endif
+                                            @if (! empty($batch->changed_modules))
+                                                <div class="muted">Modul terdampak: {{ implode(', ', $batch->changed_modules) }}</div>
+                                            @endif
                                             @if ($batch->concurrency > 1)
                                                 <div class="muted">Paralel: {{ $batch->concurrency }}</div>
                                             @endif

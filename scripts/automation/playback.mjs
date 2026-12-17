@@ -2,7 +2,10 @@
  * Logika bersama untuk menjalankan ulang rekaman langkah dengan Playwright.
  * Dipakai oleh run.mjs (satu test case) dan run-batch.mjs (banyak test case).
  */
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export function shortError(error) {
     return String(error && error.message ? error.message : error).split('\n')[0].slice(0, 400);
@@ -80,9 +83,22 @@ export async function sendRecordingResult(api, token, payload, screenshot) {
     if (payload.accessibility) {
         form.append('accessibility', JSON.stringify(payload.accessibility));
     }
+    if (payload.security) {
+        form.append('security', JSON.stringify(payload.security));
+    }
+    if (payload.performance) {
+        form.append('performance', JSON.stringify(payload.performance));
+    }
+    if (payload.healed_steps && payload.healed_steps.length > 0) {
+        form.append('healed_steps', JSON.stringify(payload.healed_steps));
+    }
 
     if (screenshot) {
         form.append('screenshot', new Blob([screenshot], { type: 'image/png' }), 'automation.png');
+    }
+
+    if (payload.video && payload.status !== 'passed') {
+        form.append('video', new Blob([payload.video], { type: 'video/webm' }), 'automation.webm');
     }
 
     try {
@@ -223,6 +239,145 @@ async function runAccessibility(config, page, log) {
     }
 }
 
+export function viewportFor(name) {
+    switch (String(name || 'desktop')) {
+        case 'mobile':
+            return { width: 390, height: 844 };
+        case 'tablet':
+            return { width: 820, height: 1180 };
+        default:
+            return { width: 1366, height: 850 };
+    }
+}
+
+function wildcardToRegExp(pattern) {
+    const escaped = String(pattern)
+        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '.*');
+    return new RegExp(`^${escaped}$`, 'i');
+}
+
+async function setupNetworkMocks(context, mocks, log) {
+    if (!Array.isArray(mocks) || mocks.length === 0) {
+        return;
+    }
+
+    const compiled = mocks.map((mock) => ({
+        ...mock,
+        regex: wildcardToRegExp(mock.pattern || ''),
+    }));
+
+    await context.route('**/*', async (route) => {
+        const request = route.request();
+        const url = request.url();
+        const method = request.method();
+        const matched = compiled.find((mock) =>
+            (!mock.method || String(mock.method).toUpperCase() === method) &&
+            (mock.regex.test(url) || url === mock.pattern || url.includes(mock.pattern))
+        );
+
+        if (matched) {
+            log.push({ step: 'mock', action: 'fulfill', pattern: matched.pattern, url, status: matched.status });
+            await route.fulfill({
+                status: Number(matched.status) || 200,
+                contentType: matched.content_type || 'application/json',
+                body: matched.body || '',
+            });
+            return;
+        }
+
+        await route.continue().catch(() => {});
+    });
+}
+
+async function runSecurityChecks(config, page, context, mainResponse, log) {
+    if (!config.security_enabled) {
+        return null;
+    }
+
+    const violations = [];
+    const headers = mainResponse ? mainResponse.headers() : {};
+    const finalUrl = page.url();
+    const isHttps = String(config.start_url || '').startsWith('https://') || String(finalUrl).startsWith('https://');
+
+    if (isHttps && !String(finalUrl).startsWith('https://')) {
+        violations.push({ id: 'https', severity: 'high', message: 'Halaman akhir tidak memakai HTTPS.' });
+    }
+
+    if (isHttps) {
+        if (!headers['strict-transport-security']) {
+            violations.push({ id: 'hsts', severity: 'medium', message: 'Header Strict-Transport-Security tidak ada.' });
+        }
+        if (!headers['content-security-policy']) {
+            violations.push({ id: 'csp', severity: 'medium', message: 'Header Content-Security-Policy tidak ada.' });
+        }
+    }
+
+    if (!headers['x-frame-options'] && !String(headers['content-security-policy'] || '').includes('frame-ancestors')) {
+        violations.push({ id: 'x-frame-options', severity: 'low', message: 'Header X-Frame-Options tidak ada.' });
+    }
+    if (!headers['x-content-type-options']) {
+        violations.push({ id: 'x-content-type-options', severity: 'low', message: 'Header X-Content-Type-Options tidak ada.' });
+    }
+
+    try {
+        const cookies = await context.cookies();
+        for (const cookie of cookies) {
+            if (isHttps && !cookie.secure) {
+                violations.push({ id: 'cookie-secure', severity: 'medium', message: `Cookie "${cookie.name}" tidak memakai flag Secure.` });
+            }
+            if (!cookie.httpOnly) {
+                violations.push({ id: 'cookie-httponly', severity: 'low', message: `Cookie "${cookie.name}" tidak memakai flag HttpOnly.` });
+            }
+        }
+    } catch {
+        // abaikan
+    }
+
+    try {
+        const mixed = await page.evaluate((https) =>
+            https
+                ? performance.getEntriesByType('resource')
+                    .map((entry) => entry.name)
+                    .filter((name) => String(name).startsWith('http://'))
+                    .slice(0, 5)
+                : []
+        , isHttps);
+        for (const resource of mixed || []) {
+            violations.push({ id: 'mixed-content', severity: 'high', message: `Sumber daya HTTP di halaman HTTPS: ${resource}` });
+        }
+    } catch {
+        // abaikan
+    }
+
+    log.push({ step: 'security', action: 'checks', status: violations.length ? 'failed' : 'ok', violations: violations.length });
+    return violations;
+}
+
+function extractLabelFromSelector(selector) {
+    if (!selector) {
+        return null;
+    }
+    const match = /:has-text\("([^"]+)"\)/.exec(selector);
+    return match ? match[1] : null;
+}
+
+function healingCandidates(label) {
+    if (!label) {
+        return [];
+    }
+    const escaped = String(label).replace(/"/g, '\\"');
+    return [
+        `button:has-text("${escaped}")`,
+        `a:has-text("${escaped}")`,
+        `role=button[name="${escaped}"]`,
+        `role=link[name="${escaped}"]`,
+        `[aria-label="${escaped}"]`,
+        `[placeholder="${escaped}"]`,
+        `text=${label}`,
+    ];
+}
+
 export async function runPlayback(config, options = {}) {
     const steps = Array.isArray(config.steps) ? config.steps : [];
     const startedAt = Date.now();
@@ -238,7 +393,14 @@ export async function runPlayback(config, options = {}) {
     let message = 'Semua langkah berhasil dijalankan.';
     let screenshot = null;
     let accessibility = null;
-    let browser;
+    let security = null;
+    let performance = null;
+    let healedSteps = [];
+    let video = null;
+    let browser = null;
+    let context = null;
+    let page = null;
+    let videoDir = null;
 
     try {
         if (!config.start_url) {
@@ -248,20 +410,42 @@ export async function runPlayback(config, options = {}) {
             throw new Error('Rekaman belum berisi langkah.');
         }
 
-        browser = await chromium.launch({ headless });
-        const context = await browser.newContext({ viewport: { width: 1366, height: 850 } });
-        const page = await context.newPage();
+        const browserType = { chromium, firefox, webkit }[String(config.browser || 'chromium')] || chromium;
+        browser = await browserType.launch({ headless });
 
-        await page.goto(config.start_url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        const viewport = viewportFor(config.viewport);
+        const recordVideo = Boolean(config.video_enabled);
+        if (recordVideo) {
+            videoDir = mkdtempSync(join(tmpdir(), 'uat-video-'));
+        }
+
+        context = await browser.newContext({
+            viewport,
+            recordVideo: recordVideo
+                ? { dir: videoDir, size: { width: Math.min(viewport.width, 1280), height: Math.min(viewport.height, 720) } }
+                : undefined,
+        });
+
+        await setupNetworkMocks(context, config.network_mocks, log);
+
+        page = await context.newPage();
+        const mainResponse = await page.goto(config.start_url, { waitUntil: 'domcontentloaded', timeout: 45000 });
 
         const stepTimeout = Math.max(1000, Number(process.env.AUTOMATION_STEP_TIMEOUT) || 15000);
+        const performanceEnabled = Boolean(config.performance_enabled);
+        const stepThreshold = Math.max(0, Number(config.step_duration_threshold_ms) || 0);
+        const runThreshold = Number(config.run_duration_threshold_ms) || 0;
+        const performanceSteps = [];
         let index = 0;
+
         for (const step of steps) {
             index++;
             if (Date.now() > deadline) {
                 throw new Error(`Melebihi batas waktu uji (${Math.round(timeoutMs / 1000)} detik).`);
             }
-            const locator = step.selector ? page.locator(step.selector).first() : null;
+            const stepStartedAt = Date.now();
+            let locator = step.selector ? page.locator(step.selector).first() : null;
+            let healedTo = null;
             try {
                 if (step.action !== 'wait') {
                     if (!locator) {
@@ -270,10 +454,27 @@ export async function runPlayback(config, options = {}) {
                     // Tunggu elemen tampil dulu sebelum beraksi agar halaman sempat memuat.
                     try {
                         await locator.waitFor({ state: 'visible', timeout: stepTimeout });
-                    } catch {
-                        throw new Error(
-                            `Elemen tidak ditemukan atau tidak tampil dalam ${Math.round(stepTimeout / 1000)} detik: ${step.selector}`
-                        );
+                    } catch (waitError) {
+                        // Self-healing: coba selector cadangan dari label/teks elemen.
+                        if (config.self_healing) {
+                            const label = step.text || extractLabelFromSelector(step.selector);
+                            for (const candidate of healingCandidates(label)) {
+                                const alt = page.locator(candidate).first();
+                                try {
+                                    await alt.waitFor({ state: 'visible', timeout: 1500 });
+                                    locator = alt;
+                                    healedTo = candidate;
+                                    break;
+                                } catch {
+                                    // coba kandidat berikutnya
+                                }
+                            }
+                        }
+                        if (!healedTo) {
+                            throw new Error(
+                                `Elemen tidak ditemukan atau tidak tampil dalam ${Math.round(stepTimeout / 1000)} detik: ${step.selector}`
+                            );
+                        }
                     }
                 }
                 switch (step.action) {
@@ -303,12 +504,43 @@ export async function runPlayback(config, options = {}) {
                 }
                 await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
                 await page.waitForTimeout(200);
-                log.push({
-                    step: index,
-                    action: step.action,
-                    selector: step.selector ?? null,
-                    status: 'ok',
-                });
+
+                const durationMs = Date.now() - stepStartedAt;
+                if (healedTo) {
+                    healedSteps.push({
+                        step: index - 1,
+                        action: step.action,
+                        from: step.selector ?? null,
+                        to: healedTo,
+                    });
+                    log.push({
+                        step: index,
+                        action: step.action,
+                        selector: healedTo,
+                        original_selector: step.selector ?? null,
+                        healed: true,
+                        duration_ms: durationMs,
+                        status: 'ok',
+                    });
+                } else {
+                    log.push({
+                        step: index,
+                        action: step.action,
+                        selector: step.selector ?? null,
+                        duration_ms: durationMs,
+                        status: 'ok',
+                    });
+                }
+
+                if (performanceEnabled) {
+                    performanceSteps.push({
+                        index: index - 1,
+                        action: step.action,
+                        selector: healedTo || step.selector || null,
+                        duration_ms: durationMs,
+                        exceeded: stepThreshold > 0 && durationMs > stepThreshold,
+                    });
+                }
             } catch (error) {
                 const detail = shortError(error);
                 log.push({
@@ -320,6 +552,15 @@ export async function runPlayback(config, options = {}) {
                 });
                 // Simpan screenshot saat langkah gagal untuk evidence.
                 screenshot = await page.screenshot({ type: 'png', fullPage: false }).catch(() => null);
+                if (performanceEnabled) {
+                    performanceSteps.push({
+                        index: index - 1,
+                        action: step.action,
+                        selector: step.selector ?? null,
+                        duration_ms: Date.now() - stepStartedAt,
+                        exceeded: false,
+                    });
+                }
                 throw new Error(`Langkah ${index} (${step.action} ${step.selector ?? '-'}) gagal: ${detail}`);
             }
         }
@@ -338,6 +579,30 @@ export async function runPlayback(config, options = {}) {
             }
         }
 
+        if (config.security_enabled) {
+            security = await runSecurityChecks(config, page, context, mainResponse, log);
+        }
+
+        if (performanceEnabled) {
+            const totalMs = Date.now() - startedAt;
+            const slow = performanceSteps.filter((step) => step.exceeded);
+            const totalExceeded = runThreshold > 0 && totalMs > runThreshold;
+            performance = {
+                enabled: true,
+                threshold_ms: stepThreshold,
+                run_threshold_ms: runThreshold > 0 ? runThreshold : null,
+                total_ms: totalMs,
+                steps: performanceSteps,
+                exceeded: slow.length > 0 || totalExceeded,
+            };
+            if (performance.exceeded) {
+                const detail = slow.length > 0
+                    ? `langkah ${slow.slice(0, 3).map((s) => `#${s.index + 1} (${s.duration_ms} ms)`).join(', ')}`
+                    : `total run ${totalMs} ms`;
+                throw new Error(`Ambang performa terlampaui: ${detail}`);
+            }
+        }
+
         screenshot = await page.screenshot({ type: 'png', fullPage: false }).catch(() => null);
     } catch (error) {
         status = 'failed';
@@ -347,7 +612,35 @@ export async function runPlayback(config, options = {}) {
             if (closeDelayMs > 0) {
                 await new Promise((resolve) => setTimeout(resolve, closeDelayMs));
             }
+            if (videoDir && page) {
+                try {
+                    const videoHandle = page.video();
+                    await context.close().catch(() => {});
+                    context = null;
+                    if (videoHandle) {
+                        const videoPath = await videoHandle.path().catch(() => null);
+                        if (videoPath) {
+                            video = readFileSync(videoPath);
+                        }
+                    }
+                } catch {
+                    // video opsional
+                }
+            }
             await browser.close().catch(() => {});
+            if (videoDir) {
+                try {
+                    rmSync(videoDir, { recursive: true, force: true });
+                } catch {
+                    // abaikan
+                }
+            }
+        } else if (videoDir) {
+            try {
+                rmSync(videoDir, { recursive: true, force: true });
+            } catch {
+                // abaikan
+            }
         }
     }
 
@@ -359,6 +652,10 @@ export async function runPlayback(config, options = {}) {
         log,
         screenshot,
         accessibility,
+        security,
+        performance,
+        healed_steps: healedSteps,
+        video,
     };
 }
 
@@ -422,6 +719,7 @@ export async function executeRecording(api, token, options = {}) {
             allPassed = false;
         }
         await sendRecordingResult(api, token, payload, payload.screenshot);
+        payload.video = null;
     }
 
     const summary = lastPayload || {

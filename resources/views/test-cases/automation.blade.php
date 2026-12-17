@@ -13,6 +13,7 @@
             <p>{{ $testCase->function_name ?: $testCase->module }} · {{ $testCase->module }}</p>
         </div>
         <div class="page-actions">
+            <a href="{{ route('test-cases.api-tests.index', $testCase) }}" class="btn btn-secondary">Uji API</a>
             <a href="{{ route('automation.batch.index') }}" class="btn btn-secondary">Uji Massal</a>
             <a href="{{ route('test-cases.show', $testCase) }}" class="btn btn-secondary">Kembali ke Detail</a>
         </div>
@@ -284,6 +285,39 @@
                                     <label class="checkbox"><input type="hidden" name="quarantined" value="0"><input type="checkbox" name="quarantined" value="1" @checked($recording->quarantined)> Karantina (lewati uji massal)</label>
                                     <label class="checkbox"><input type="hidden" name="visual_enabled" value="0"><input type="checkbox" name="visual_enabled" value="1" @checked($recording->visual_enabled)> Visual regression (bandingkan screenshot)</label>
                                     <label class="checkbox"><input type="hidden" name="accessibility_enabled" value="0"><input type="checkbox" name="accessibility_enabled" value="1" @checked($recording->accessibility_enabled)> Pengecekan aksesibilitas (axe)</label>
+                                    <label class="checkbox"><input type="hidden" name="video_enabled" value="0"><input type="checkbox" name="video_enabled" value="1" @checked($recording->video_enabled)> Rekam video saat uji gagal</label>
+                                    <label class="checkbox"><input type="hidden" name="self_healing" value="0"><input type="checkbox" name="self_healing" value="1" @checked($recording->self_healing)> Selector memulihkan diri (self-healing)</label>
+                                    <label class="checkbox"><input type="hidden" name="security_enabled" value="0"><input type="checkbox" name="security_enabled" value="1" @checked($recording->security_enabled)> Pemeriksaan keamanan dasar</label>
+                                    <label class="checkbox"><input type="hidden" name="performance_enabled" value="0"><input type="checkbox" name="performance_enabled" value="1" @checked($recording->performance_enabled)> Ambang performa per langkah</label>
+                                </div>
+                                <div class="field">
+                                    <label for="step_duration_threshold_ms">Ambang waktu per langkah (ms)</label>
+                                    <input type="number" id="step_duration_threshold_ms" name="step_duration_threshold_ms" min="100" max="600000" class="input"
+                                           value="{{ old('step_duration_threshold_ms', $recording->step_duration_threshold_ms ?? 2000) }}">
+                                </div>
+                                <div class="field">
+                                    <label for="run_duration_threshold_ms">Ambang waktu total run (ms, opsional)</label>
+                                    <input type="number" id="run_duration_threshold_ms" name="run_duration_threshold_ms" min="100" max="3600000" class="input"
+                                           value="{{ old('run_duration_threshold_ms', $recording->run_duration_threshold_ms) }}">
+                                </div>
+                                <div class="field" style="grid-column:1/-1">
+                                    <label>Browser &amp; ukuran layar (kosongkan untuk bawaan Chromium desktop)</label>
+                                    <div class="flex" style="gap:12px;flex-wrap:wrap">
+                                        @foreach (['chromium' => 'Chromium', 'firefox' => 'Firefox', 'webkit' => 'WebKit'] as $browserValue => $browserLabel)
+                                            <label class="checkbox">
+                                                <input type="checkbox" name="browsers[]" value="{{ $browserValue }}" @checked(in_array($browserValue, (array) old('browsers', $recording->browsers ?? []), true))>
+                                                {{ $browserLabel }}
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                    <div class="flex" style="gap:12px;flex-wrap:wrap;margin-top:6px">
+                                        @foreach (['desktop' => 'Desktop', 'tablet' => 'Tablet', 'mobile' => 'Mobile'] as $viewportValue => $viewportLabel)
+                                            <label class="checkbox">
+                                                <input type="checkbox" name="viewports[]" value="{{ $viewportValue }}" @checked(in_array($viewportValue, (array) old('viewports', $recording->viewports ?? []), true))>
+                                                {{ $viewportLabel }}
+                                            </label>
+                                        @endforeach
+                                    </div>
                                 </div>
                                 <div class="field" style="align-self:end">
                                     <button type="submit" class="btn btn-primary btn-sm">Simpan Pengaturan</button>
@@ -295,6 +329,46 @@
                                     <a href="{{ route('test-cases.automation.baseline', $testCase) }}" target="_blank">Lihat baseline</a>
                                 </div>
                             @endif
+                            @if (isset($baselineHistories) && $baselineHistories->isNotEmpty())
+                                <div style="margin-top:10px">
+                                    <div class="small muted">Riwayat persetujuan baseline</div>
+                                    <ul class="small">
+                                        @foreach ($baselineHistories as $history)
+                                            <li>
+                                                {{ $history->created_at?->format('d/m/Y H:i') }} — {{ $history->reason ?: 'Tanpa alasan' }}
+                                                @if ($history->approver)
+                                                    (disetujui {{ $history->approver->name }})
+                                                @endif
+                                            </li>
+                                        @endforeach
+                                    </ul>
+                                </div>
+                            @endif
+                        </div>
+                    </div>
+
+                    <div class="card" id="networkMocksCard">
+                        <div class="card-header">
+                            <h2>Mock Jaringan</h2>
+                            <span class="small muted">{{ count($recording->networkMocksArray()) }} aturan</span>
+                        </div>
+                        <div class="card-body">
+                            <p class="small muted" style="margin-top:0">
+                                Satu baris satu aturan: <span class="mono">[METHOD ]pola URL | status | body</span>.
+                                Pola mendukung tanda bintang <span class="mono">*</span>. Contoh:
+                                <span class="mono">GET */api/users* | 200 | {}</span>.
+                            </p>
+                            <form method="POST" action="{{ route('test-cases.automation.mocks.update', $testCase) }}">
+                                @csrf
+                                @method('PUT')
+                                <div class="field">
+                                    <label for="network_mocks">Aturan mock</label>
+                                    <textarea id="network_mocks" name="network_mocks" rows="4" class="textarea mono"
+                                              placeholder="GET */api/users* | 200 | []">@foreach ($recording->networkMocksArray() as $mock){{ $mock['method'] ? $mock['method'].' ' : '' }}{{ $mock['pattern'] }} | {{ $mock['status'] }} | {{ $mock['body'] }}
+@endforeach</textarea>
+                                </div>
+                                <button type="submit" class="btn btn-primary btn-sm">Simpan Mock</button>
+                            </form>
                         </div>
                     </div>
 
@@ -692,8 +766,12 @@
                                         </td>
                                         <td class="small">
                                             {{ $run->message ?: '—' }}
-                                            @if ($run->dataset_label)
-                                                <div class="muted">Data: {{ $run->dataset_label }}</div>
+                                            @if ($run->dataset_label || $run->browser || $run->viewport)
+                                                <div class="muted">
+                                                    @if ($run->dataset_label)Data: {{ $run->dataset_label }} · @endif
+                                                    @if ($run->browser){{ $run->browser }}@endif
+                                                    @if ($run->viewport) / {{ $run->viewport }}@endif
+                                                </div>
                                             @endif
                                             @if ($run->is_flaky)
                                                 <div><span class="badge badge-blocked">Flaky · {{ $run->attempts }}x</span></div>
@@ -714,6 +792,46 @@
                                             @endif
                                             @if (is_array($run->accessibility) && count($run->accessibility) > 0)
                                                 <div class="muted">Aksesibilitas: {{ count($run->accessibility) }} pelanggaran</div>
+                                            @endif
+                                            @if ($run->visual_status === 'approved')
+                                                <div><span class="badge badge-passed">Baseline baru disetujui</span></div>
+                                            @endif
+                                            @if ($run->visual_status === 'different' && $run->screenshot_path)
+                                                <details style="margin-top:6px">
+                                                    <summary>Setujui baseline baru</summary>
+                                                    <form method="POST" action="{{ route('test-cases.automation.run.approve-baseline', [$testCase, $run]) }}" style="margin-top:6px;display:grid;gap:6px">
+                                                        @csrf
+                                                        <input type="text" name="reason" required maxlength="500" class="input" placeholder="Alasan perubahan tampilan">
+                                                        <button type="submit" class="btn btn-primary btn-sm">Setujui Baseline</button>
+                                                    </form>
+                                                </details>
+                                            @endif
+                                            @if (is_array($run->security) && count($run->security) > 0)
+                                                <div class="muted">Keamanan: {{ count($run->security) }} pelanggaran</div>
+                                                <ul class="small muted" style="margin:4px 0 0 16px">
+                                                    @foreach (array_slice($run->security, 0, 3) as $issue)
+                                                        <li>[{{ $issue['severity'] ?? '-' }}] {{ $issue['message'] ?? $issue['id'] ?? '' }}</li>
+                                                    @endforeach
+                                                </ul>
+                                            @endif
+                                            @if (is_array($run->performance) && ! empty($run->performance['steps']))
+                                                @php($slowSteps = array_values(array_filter($run->performance['steps'], fn ($s) => is_array($s) && ! empty($s['exceeded']))))
+                                                @if ($slowSteps !== [])
+                                                    <div class="muted">Performa lambat: {{ count($slowSteps) }} langkah melewati {{ $run->performance['threshold_ms'] ?? '' }} ms</div>
+                                                @endif
+                                            @endif
+                                            @if (is_array($run->healed_steps) && count($run->healed_steps) > 0)
+                                                <div class="muted">Selector dipulihkan: {{ count($run->healed_steps) }}</div>
+                                                @php($hasUnapplied = collect($run->healed_steps)->contains(fn ($h) => empty($h['applied'])))
+                                                @if ($hasUnapplied)
+                                                    <form method="POST" action="{{ route('test-cases.automation.run.apply-healing', [$testCase, $run]) }}" style="margin-top:4px">
+                                                        @csrf
+                                                        <button type="submit" class="btn btn-secondary btn-sm">Terapkan Selector Hasil Pemulihan</button>
+                                                    </form>
+                                                @endif
+                                            @endif
+                                            @if ($run->video_path)
+                                                <div class="muted">Video kegagalan tersimpan sebagai evidence</div>
                                             @endif
                                             @if ($run->creator)
                                                 <div class="muted">oleh {{ $run->creator->name }}</div>

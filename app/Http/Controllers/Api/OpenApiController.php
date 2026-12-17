@@ -145,9 +145,18 @@ class OpenApiController extends Controller
                 ],
                 '/automation/ci-run' => [
                     'post' => [
-                        'summary' => 'Picu uji otomatis massal dari CI',
+                        'summary' => 'Picu uji otomatis massal dari CI / deploy',
+                        'description' => 'Mendukung pemilihan suite, konkurensi, ref deploy, dan changed_modules untuk impact analysis (hanya test case pada modul/tag terdampak yang dijalankan).',
                         'tags' => ['Otomasi'],
-                        'responses' => ['202' => ['description' => 'Batch uji otomatis dibuat'], '403' => ['description' => 'Tidak diizinkan']],
+                        'requestBody' => ['required' => false, 'content' => ['application/json' => ['schema' => ['type' => 'object', 'properties' => [
+                            'suite' => ['type' => 'string', 'description' => 'Nama atau jenis suite (smoke/regression/nightly)'],
+                            'suite_id' => ['type' => 'integer'],
+                            'project_id' => ['type' => 'integer'],
+                            'concurrency' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 10],
+                            'ref' => ['type' => 'string'],
+                            'changed_modules' => ['type' => 'array', 'items' => ['type' => 'string']],
+                        ]]]]],
+                        'responses' => ['202' => ['description' => 'Batch uji otomatis dibuat'], '403' => ['description' => 'Tidak diizinkan'], '422' => ['description' => 'Suite tidak ditemukan atau tidak ada test terdampak']],
                     ],
                 ],
                 '/integrations/tracker/webhook' => [

@@ -93,6 +93,10 @@ class UatFinding extends Model
         'severity',
         'priority',
         'status',
+        'source',
+        'error_signature',
+        'automation_occurrences',
+        'last_seen_at',
         'assignee_id',
         'due_date',
         'estimated_mandays',
@@ -135,6 +139,8 @@ class UatFinding extends Model
             'actual_mandays' => 'float',
             'reopen_count' => 'integer',
             'sla_days' => 'integer',
+            'automation_occurrences' => 'integer',
+            'last_seen_at' => 'datetime',
         ];
     }
 

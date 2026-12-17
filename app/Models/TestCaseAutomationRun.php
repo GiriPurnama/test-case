@@ -23,6 +23,8 @@ class TestCaseAutomationRun extends Model
         'run_group',
         'dataset_index',
         'dataset_label',
+        'browser',
+        'viewport',
         'status',
         'message',
         'duration_ms',
@@ -31,10 +33,14 @@ class TestCaseAutomationRun extends Model
         'attempts',
         'is_flaky',
         'screenshot_path',
+        'video_path',
         'diff_path',
         'diff_percentage',
         'visual_status',
         'accessibility',
+        'healed_steps',
+        'performance',
+        'security',
         'created_by',
     ];
 
@@ -49,6 +55,9 @@ class TestCaseAutomationRun extends Model
             'is_flaky' => 'boolean',
             'diff_percentage' => 'float',
             'accessibility' => 'array',
+            'healed_steps' => 'array',
+            'performance' => 'array',
+            'security' => 'array',
         ];
     }
 

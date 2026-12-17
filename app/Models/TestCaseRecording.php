@@ -40,6 +40,15 @@ class TestCaseRecording extends Model
         'baseline_hash',
         'baseline_at',
         'accessibility_enabled',
+        'video_enabled',
+        'browsers',
+        'viewports',
+        'network_mocks',
+        'performance_enabled',
+        'step_duration_threshold_ms',
+        'run_duration_threshold_ms',
+        'self_healing',
+        'security_enabled',
         'status',
         'error',
         'recorded_by',
@@ -59,6 +68,15 @@ class TestCaseRecording extends Model
             'visual_threshold' => 'float',
             'baseline_at' => 'datetime',
             'accessibility_enabled' => 'boolean',
+            'video_enabled' => 'boolean',
+            'browsers' => 'array',
+            'viewports' => 'array',
+            'network_mocks' => 'array',
+            'performance_enabled' => 'boolean',
+            'step_duration_threshold_ms' => 'integer',
+            'run_duration_threshold_ms' => 'integer',
+            'self_healing' => 'boolean',
+            'security_enabled' => 'boolean',
             'recorded_at' => 'datetime',
         ];
     }
@@ -401,5 +419,61 @@ class TestCaseRecording extends Model
     public function datasetLabels(): array
     {
         return array_map(fn (array $row) => (string) $row['name'], $this->datasetsArray());
+    }
+
+    /**
+     * Kombinasi browser x viewport yang dipilih (kosong = satu kombinasi bawaan).
+     *
+     * @return array<int, array{browser: string, viewport: string}>
+     */
+    public function browserMatrix(): array
+    {
+        $browsers = array_values(array_filter((array) ($this->browsers ?? []), fn ($b) => in_array($b, ['chromium', 'firefox', 'webkit'], true)));
+        $viewports = array_values(array_filter((array) ($this->viewports ?? []), fn ($v) => in_array($v, ['desktop', 'tablet', 'mobile'], true)));
+
+        if ($browsers === [] && $viewports === []) {
+            return [];
+        }
+
+        $browsers = $browsers === [] ? ['chromium'] : $browsers;
+        $viewports = $viewports === [] ? ['desktop'] : $viewports;
+
+        $matrix = [];
+        foreach ($browsers as $browser) {
+            foreach ($viewports as $viewport) {
+                $matrix[] = ['browser' => $browser, 'viewport' => $viewport];
+            }
+        }
+
+        return $matrix;
+    }
+
+    /**
+     * Aturan mock jaringan siap pakai.
+     *
+     * @return array<int, array{method: ?string, pattern: string, status: int, body: string, content_type: string}>
+     */
+    public function networkMocksArray(): array
+    {
+        $result = [];
+        foreach ((array) ($this->network_mocks ?? []) as $mock) {
+            if (! is_array($mock) || empty($mock['pattern'])) {
+                continue;
+            }
+            $result[] = [
+                'method' => ! empty($mock['method']) ? strtoupper((string) $mock['method']) : null,
+                'pattern' => (string) $mock['pattern'],
+                'status' => max(100, min(599, (int) ($mock['status'] ?? 200))),
+                'body' => (string) ($mock['body'] ?? ''),
+                'content_type' => (string) ($mock['content_type'] ?? 'application/json'),
+            ];
+        }
+
+        return $result;
+    }
+
+    public function visualBaselineHistories(): HasMany
+    {
+        return $this->hasMany(\App\Models\VisualBaselineHistory::class, 'recording_id')->orderByDesc('id');
     }
 }
