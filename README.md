@@ -152,10 +152,12 @@ curl -H "X-Api-Token: token-anda" -X PATCH \
 
 ## Akun Demo
 
-| Role | Email | Password |
-| --- | --- | --- |
-| Administrator | `admin@testcase.test` | `password` |
-| Tester | `tester@testcase.test` | `password` |
+Password akun demo TIDAK lagi memakai nilai bawaan `password`. Saat seeder dijalankan, sistem mengambil `DEMO_ADMIN_PASSWORD` / `DEMO_TESTER_PASSWORD` dari `.env`, atau membuat password acak bila env kosong (ditampilkan sekali di output seeder). Password wajib diganti saat login pertama.
+
+| Role | Email |
+| --- | --- |
+| Administrator | `admin@testcase.test` |
+| Tester | `tester@testcase.test` |
 
 ## Alur Penggunaan
 
@@ -262,7 +264,7 @@ npm run test:e2e:install   # unduh browser Chromium
 npm run test:e2e
 ```
 
-Playwright menjalankan server `php artisan serve` secara otomatis. Akun login default mengikuti seeder (`admin@testcase.test` / `password`) dan dapat dioverride lewat `E2E_EMAIL`, `E2E_PASSWORD`, atau `E2E_BASE_URL` (untuk memakai server yang sudah berjalan).
+Playwright menjalankan server `php artisan serve` secara otomatis. Akun login default mengikuti seeder (`admin@testcase.test`) dengan password dari `DEMO_ADMIN_PASSWORD` di `.env`. Password dapat dioverride lewat `E2E_EMAIL`, `E2E_PASSWORD`, atau `E2E_BASE_URL`.
 
 ## Uji Otomatis per Test Case (Rekam & Jalankan Ulang)
 

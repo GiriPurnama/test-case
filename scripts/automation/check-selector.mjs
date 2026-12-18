@@ -31,7 +31,12 @@ async function main() {
     const base = `${String(api).replace(/\/$/, '')}/api/automation/recordings/${token}`;
     let config;
     try {
-        const response = await fetch(base + '/config', { headers: { Accept: 'application/json' } });
+        const response = await fetch(base + '/config', {
+            headers: {
+                Accept: 'application/json',
+                'X-Automation-Key': process.env.AUTOMATION_RUNNER_KEY || '',
+            },
+        });
         if (!response.ok) {
             print({ count: 0, visible: 0, error: `Konfigurasi rekaman tidak dapat diambil (HTTP ${response.status}).` });
             return;

@@ -33,6 +33,12 @@ class AiAssistantController extends Controller
             ], 422);
         }
 
+        if (! config('uat.ai_send_project_data')) {
+            return response()->json([
+                'message' => 'Pengiriman data proyek ke AI eksternal nonaktif. Set AI_SEND_PROJECT_DATA=true di .env bila Anda setuju.',
+            ], 422);
+        }
+
         $requirement = ! empty($data['requirement_id']) ? Requirement::query()->find($data['requirement_id']) : null;
         $project = ! empty($data['project_id']) ? TestProject::query()->find($data['project_id']) : $requirement?->project;
 
@@ -125,7 +131,7 @@ class AiAssistantController extends Controller
         $matches = [];
         $source = 'local';
 
-        if ($ai->isConfigured()) {
+        if ($ai->isConfigured() && config('uat.ai_send_project_data')) {
             $list = $candidates->map(fn (UatFinding $finding) => [
                 'id' => $finding->id,
                 'title' => $finding->title,

@@ -16,6 +16,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Akun Aktor API
+    |--------------------------------------------------------------------------
+    |
+    | Email pengguna aktif yang menjadi aktor untuk semua permintaan API.
+    | Nilainya ditentukan server; header X-User-Email dari klien ditolak.
+    |
+    */
+
+    'api_user_email' => env('UAT_API_USER_EMAIL', ''),
+
+    /*
+    |--------------------------------------------------------------------------
     | Token API via Query String
     |--------------------------------------------------------------------------
     |
@@ -61,6 +73,17 @@ return [
     */
 
     'webhook_secret' => env('UAT_WEBHOOK_SECRET', ''),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Izinkan data proyek dikirim ke layanan AI eksternal
+    |--------------------------------------------------------------------------
+    |
+    | Default false. Harus diaktifkan sadar oleh administrator.
+    |
+    */
+
+    'ai_send_project_data' => (bool) env('AI_SEND_PROJECT_DATA', false),
 
     /*
     |--------------------------------------------------------------------------

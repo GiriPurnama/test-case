@@ -10,6 +10,7 @@ use App\Models\TestCaseRecording;
 use App\Models\TestCaseRun;
 use App\Models\User;
 use App\Services\TestCaseAutomationService;
+use App\Support\AutomationRunnerKey;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -354,7 +355,15 @@ class TestCaseAutomationTest extends BaseTestCase
         $this->assertTrue($raw[1]['secret']);
         $this->assertNotSame('9876', $raw[1]['value']);
 
+        $runnerHeaders = ['X-Automation-Key' => AutomationRunnerKey::forRecording($recording->token)];
+
+        // Tanpa kunci runner, nilai rahasia disamarkan.
         $this->getJson('/api/automation/recordings/'.$recording->token.'/config')
+            ->assertOk()
+            ->assertJsonPath('steps.0.value', TestCaseRecording::SECRET_MASK)
+            ->assertJsonPath('steps.1.value', TestCaseRecording::SECRET_MASK);
+
+        $this->getJson('/api/automation/recordings/'.$recording->token.'/config', $runnerHeaders)
             ->assertOk()
             ->assertJsonPath('steps.0.value', 'rahasia-123')
             ->assertJsonPath('steps.1.value', '9876');

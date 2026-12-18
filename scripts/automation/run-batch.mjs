@@ -27,7 +27,12 @@ const headless = headlessFromArgs(args);
 let exitCode = 0;
 
 try {
-    const response = await fetch(base, { headers: { Accept: 'application/json' } });
+    const response = await fetch(base, {
+        headers: {
+            Accept: 'application/json',
+            'X-Automation-Key': process.env.AUTOMATION_RUNNER_KEY || '',
+        },
+    });
     if (!response.ok) {
         throw new Error(`Konfigurasi batch tidak dapat diambil (HTTP ${response.status}).`);
     }

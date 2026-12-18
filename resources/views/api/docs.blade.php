@@ -12,7 +12,7 @@
             <div class="card-header">
                 <div>
                     <h2>Autentikasi</h2>
-                    <p>Header <span class="code-inline">X-Api-Token</span> dan opsional <span class="code-inline">X-User-Email</span>.</p>
+                    <p>Header <span class="code-inline">X-Api-Token</span>. Identitas aktor ditentukan server lewat konfigurasi <span class="code-inline">UAT_API_USER_EMAIL</span>.</p>
                 </div>
             </div>
             <div class="card-body">

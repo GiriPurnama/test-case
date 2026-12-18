@@ -8,6 +8,7 @@ use App\Models\TestCaseAutomationBatch;
 use App\Models\TestCaseAutomationRun;
 use App\Models\TestCaseRecording;
 use App\Services\TestCaseAutomationService;
+use App\Support\AutomationRunnerKey;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -170,7 +171,20 @@ class TestCaseAutomationApiController extends Controller
         $effectiveIndex = $datasetIndex !== null && isset($datasets[$datasetIndex]) ? $datasetIndex : null;
         $data = $recording->testDataForDataset($effectiveIndex);
 
+        $runnerKey = (string) $request->header('X-Automation-Key', '');
+        $authorized = $runnerKey !== '' && hash_equals(AutomationRunnerKey::forRecording($recording->token), $runnerKey);
+
+        // Tanpa bukti runner dari server, nilai rahasia tidak pernah dikirim
+        // dalam bentuk teks asli.
+        if (! $authorized) {
+            $data = collect($data)->map(function ($value, $key) {
+                return is_string($key) && preg_match('/pass|secret|token|pin|sandi|key/i', $key) === 1 ? '' : $value;
+            })->all();
+        }
+
         $resolve = fn (?string $value): ?string => $recording->resolvePlaceholders($value, $data);
+
+        $sourceSteps = $authorized ? $recording->stepList() : $recording->displaySteps();
 
         $steps = array_map(function (array $step) use ($resolve) {
             if (isset($step['value']) && is_string($step['value'])) {
@@ -181,7 +195,7 @@ class TestCaseAutomationApiController extends Controller
             }
 
             return $step;
-        }, $recording->stepList());
+        }, $sourceSteps);
 
         $checks = array_map(function (array $check) use ($resolve) {
             foreach (['selector', 'expected'] as $key) {

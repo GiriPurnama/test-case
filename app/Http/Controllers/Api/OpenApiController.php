@@ -30,12 +30,7 @@ class OpenApiController extends Controller
                         'in' => 'header',
                         'name' => 'X-Api-Token',
                     ],
-                    'actingUser' => [
-                        'type' => 'apiKey',
-                        'in' => 'header',
-                        'name' => 'X-User-Email',
-                        'description' => 'Opsional. Email pengguna yang menjadi aktor; policy dan pembatasan peran pengguna tersebut tetap berlaku.',
-                    ],
+
                 ],
                 'schemas' => [
                     'Finding' => [
@@ -67,7 +62,7 @@ class OpenApiController extends Controller
                 ],
             ],
             'security' => [
-                ['apiToken' => [], 'actingUser' => []],
+                ['apiToken' => []],
             ],
             'paths' => [
                 '/test-cases' => [

@@ -7,29 +7,67 @@ use App\Models\TestProject;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
 {
+    /**
+     * Buat akun demo dengan password acak (atau dari env). Password default
+     * lama "password" tidak dipakai lagi. Password yang baru dibuat atau
+     * dirotasi wajib diganti saat login pertama.
+     */
+    private function seedUser(string $email, string $name, string $role, string $configuredPassword): User
+    {
+        $user = User::query()->where('email', $email)->first();
+        $temporary = $configuredPassword !== '' ? $configuredPassword : Str::password(24, symbols: false);
+
+        if (! $user) {
+            $user = User::create([
+                'name' => $name,
+                'email' => $email,
+                'password' => $temporary,
+                'role' => $role,
+                'is_active' => true,
+                'must_change_password' => true,
+            ]);
+
+            $this->command?->warn($configuredPassword !== ''
+                ? 'Akun demo dibuat: '.$email.' (password dari env).'
+                : 'Akun demo dibuat: '.$email.' — password sementara: '.$temporary);
+
+            return $user;
+        }
+
+        // Rotasi akun lama yang masih memakai password bawaan "password".
+        if (Hash::check('password', (string) $user->password)) {
+            $user->update([
+                'password' => $temporary,
+                'must_change_password' => true,
+            ]);
+
+            $this->command?->warn($configuredPassword !== ''
+                ? 'Password lemah dirotasi untuk '.$email.' (password dari env).'
+                : 'Password lemah dirotasi untuk '.$email.' — password sementara: '.$temporary);
+        }
+
+        return $user;
+    }
+
     public function run(): void
     {
-        $admin = User::updateOrCreate(
-            ['email' => 'admin@testcase.test'],
-            [
-                'name' => 'Administrator QA',
-                'password' => 'password',
-                'role' => User::ROLE_ADMIN,
-                'must_change_password' => false,
-            ]
+        $admin = $this->seedUser(
+            'admin@testcase.test',
+            'Administrator QA',
+            User::ROLE_ADMIN,
+            (string) env('DEMO_ADMIN_PASSWORD', '')
         );
 
-        User::updateOrCreate(
-            ['email' => 'tester@testcase.test'],
-            [
-                'name' => 'Tester UAT',
-                'password' => 'password',
-                'role' => User::ROLE_TESTER,
-                'must_change_password' => false,
-            ]
+        $this->seedUser(
+            'tester@testcase.test',
+            'Tester UAT',
+            User::ROLE_TESTER,
+            (string) env('DEMO_TESTER_PASSWORD', '')
         );
 
         $project = TestProject::updateOrCreate(

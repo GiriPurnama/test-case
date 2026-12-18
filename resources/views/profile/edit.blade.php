@@ -43,6 +43,13 @@
                         @error('email')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
 
+                    <div class="field mt-3">
+                        <label for="profile_current_password">Password Saat Ini</label>
+                        <input id="profile_current_password" type="password" name="current_password" class="input @error('current_password') is-invalid @enderror" autocomplete="current-password">
+                        <div class="hint">Wajib diisi bila Anda mengubah alamat email.</div>
+                        @error('current_password')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
                     <div class="form-actions">
                         <button type="submit" class="btn btn-primary">Simpan Profil</button>
                     </div>

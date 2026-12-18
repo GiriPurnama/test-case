@@ -59,7 +59,10 @@ export async function fetchRecordingConfig(api, token, params = {}) {
     }
     const suffix = query.toString() ? `?${query.toString()}` : '';
     const response = await fetch(recordingBase(api, token) + '/config' + suffix, {
-        headers: { Accept: 'application/json' },
+        headers: {
+            Accept: 'application/json',
+            'X-Automation-Key': process.env.AUTOMATION_RUNNER_KEY || '',
+        },
     });
     if (!response.ok) {
         throw new Error(`Konfigurasi rekaman tidak dapat diambil (HTTP ${response.status}).`);
@@ -104,7 +107,10 @@ export async function sendRecordingResult(api, token, payload, screenshot) {
     try {
         const response = await fetch(recordingBase(api, token) + '/result', {
             method: 'POST',
-            headers: { Accept: 'application/json' },
+            headers: {
+                Accept: 'application/json',
+                'X-Automation-Key': process.env.AUTOMATION_RUNNER_KEY || '',
+            },
             body: form,
         });
         if (!response.ok) {

@@ -157,8 +157,9 @@ class TrackerWebhookController extends Controller
     {
         $secret = WebhookSigner::secret();
 
+        // Tanpa rahasia, tanda tangan tidak bisa diverifikasi: tolak permintaan.
         if ($secret === null) {
-            return true;
+            return false;
         }
 
         $header = (string) $request->header('X-Uat-Signature', '');

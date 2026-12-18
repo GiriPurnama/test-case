@@ -18,6 +18,7 @@ use App\Models\UatFinding;
 use App\Models\UatFindingAudit;
 use App\Models\VisualBaselineHistory;
 use App\Models\WebhookLog;
+use App\Support\AutomationRunnerKey;
 use App\Support\TestCaseAuditLogger;
 use App\Support\UatFindingAuditLogger;
 use App\Support\WebhookSigner;
@@ -1436,6 +1437,22 @@ class TestCaseAutomationService
      *
      * @param  array<int, string>  $command
      */
+    /**
+     * Ambil token rekaman dari argumen --token=... lalu hitung kunci runner.
+     *
+     * @param  array<int, string>  $command
+     */
+    private function runnerKeyFromCommand(array $command): string
+    {
+        foreach ($command as $argument) {
+            if (is_string($argument) && str_starts_with($argument, '--token=')) {
+                return AutomationRunnerKey::forRecording(substr($argument, 8));
+            }
+        }
+
+        return '';
+    }
+
     protected function launch(array $command): void
     {
         $logFile = storage_path('logs/automation.log');
@@ -1446,8 +1463,10 @@ class TestCaseAutomationService
         ];
 
         $env = getenv();
+        $env = is_array($env) ? $env : [];
+        $env['AUTOMATION_RUNNER_KEY'] = $this->runnerKeyFromCommand($command);
 
-        $process = @proc_open($command, $descriptors, $pipes, base_path(), is_array($env) ? $env : null);
+        $process = @proc_open($command, $descriptors, $pipes, base_path(), $env);
 
         if (! is_resource($process)) {
             throw new RuntimeException('Proses Node tidak dapat dijalankan.');
@@ -1484,7 +1503,9 @@ class TestCaseAutomationService
         ];
 
         $env = getenv();
-        $process = @proc_open($command, $descriptors, $pipes, base_path(), is_array($env) ? $env : null);
+        $env = is_array($env) ? $env : [];
+        $env['AUTOMATION_RUNNER_KEY'] = $this->runnerKeyFromCommand($command);
+        $process = @proc_open($command, $descriptors, $pipes, base_path(), $env);
 
         if (! is_resource($process)) {
             throw new RuntimeException('Proses Node tidak dapat dijalankan.');

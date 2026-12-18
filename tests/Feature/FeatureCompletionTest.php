@@ -19,6 +19,7 @@ use App\Models\TestSuite;
 use App\Models\UatFinding;
 use App\Models\User;
 use App\Services\FindingIssueTracker;
+use App\Support\WebhookSigner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -95,7 +96,12 @@ class FeatureCompletionTest extends TestCase
 
         Http::fake([
             'https://issuer.example/token' => Http::response(['access_token' => 'access-token'], 200),
-            'https://issuer.example/userinfo' => Http::response(['email' => 'sso@example.test', 'name' => 'SSO User'], 200),
+            'https://issuer.example/userinfo' => Http::response([
+                'sub' => 'sso-user-1',
+                'email' => 'sso@example.test',
+                'email_verified' => true,
+                'name' => 'SSO User',
+            ], 200),
         ]);
 
         $this->get(route('auth.sso.redirect'))->assertRedirect();
@@ -260,14 +266,17 @@ class FeatureCompletionTest extends TestCase
         $result = app(FindingIssueTracker::class)->push($finding);
         $this->assertSame('42', $result['key']);
 
-        config(['uat.api_token' => 'secret-token', 'uat.webhook_secret' => '']);
+        config(['uat.api_token' => 'secret-token', 'uat.webhook_secret' => 'webhook-secret']);
 
         $finding->update(['issue_key' => 'PROJ-1', 'status' => 'siap_uji']);
 
-        $this->withHeaders(['X-Api-Token' => 'secret-token'])
-            ->postJson('/api/integrations/tracker/webhook', [
-                'issue' => ['key' => 'PROJ-1', 'fields' => ['status' => ['name' => 'Done']]],
-            ])
+        $jiraPayload = ['issue' => ['key' => 'PROJ-1', 'fields' => ['status' => ['name' => 'Done']]]];
+
+        $this->withHeaders([
+            'X-Api-Token' => 'secret-token',
+            'X-Uat-Signature' => WebhookSigner::signature(json_encode($jiraPayload), 'webhook-secret'),
+        ])
+            ->postJson('/api/integrations/tracker/webhook', $jiraPayload)
             ->assertOk();
 
         $this->assertSame('selesai', $finding->fresh()->status);
@@ -281,10 +290,13 @@ class FeatureCompletionTest extends TestCase
             'issue_key' => '99',
         ]);
 
-        $this->withHeaders(['X-Api-Token' => 'secret-token'])
-            ->postJson('/api/integrations/tracker/webhook', [
-                'resource' => ['id' => 99, 'fields' => ['System.State' => 'Active']],
-            ])
+        $azurePayload = ['resource' => ['id' => 99, 'fields' => ['System.State' => 'Active']]];
+
+        $this->withHeaders([
+            'X-Api-Token' => 'secret-token',
+            'X-Uat-Signature' => WebhookSigner::signature(json_encode($azurePayload), 'webhook-secret'),
+        ])
+            ->postJson('/api/integrations/tracker/webhook', $azurePayload)
             ->assertOk();
 
         $this->assertSame('proses', $azureFinding->fresh()->status);

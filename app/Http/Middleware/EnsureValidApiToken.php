@@ -12,8 +12,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * Token WAJIB dikirim lewat header X-Api-Token (query string dinonaktifkan
  * secara default karena bocor ke access log, browser history, dan header
- * Referer). Header X-User-Email dapat dipakai untuk bertindak atas nama
- * pengguna tertentu sehingga akses mengikuti visibilitas proyeknya.
+ * Referer). Identitas aktor ditentukan server lewat UAT_API_USER_EMAIL;
+ * header X-User-Email dari klien ditolak agar tidak bisa menyamar.
  */
 class EnsureValidApiToken
 {
@@ -38,13 +38,19 @@ class EnsureValidApiToken
             ], 401);
         }
 
-        $email = trim((string) $request->header('X-User-Email'));
+        if ($request->headers->has('X-User-Email')) {
+            return response()->json([
+                'message' => 'Header X-User-Email tidak didukung. Aktor API ditentukan oleh server.',
+            ], 400);
+        }
+
+        $email = trim((string) config('uat.api_user_email'));
 
         if ($email !== '') {
             $user = User::query()->where('email', $email)->where('is_active', true)->first();
 
             if (! $user) {
-                return response()->json(['message' => 'Pengguna pada header X-User-Email tidak ditemukan atau nonaktif.'], 403);
+                return response()->json(['message' => 'Akun API yang dikonfigurasi tidak ditemukan atau nonaktif.'], 403);
             }
 
             $request->attributes->set('api_user', $user);

@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Models\WebhookLog;
 use App\Services\QualityMetricsService;
 use App\Services\TestCaseAutomationService;
+use App\Support\WebhookSigner;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -106,7 +107,7 @@ class HardeningTest extends TestCase
 
     public function test_tracker_webhook_cannot_close_finding_before_ready(): void
     {
-        config(['uat.api_token' => 'secret-token', 'uat.webhook_secret' => '']);
+        config(['uat.api_token' => 'secret-token', 'uat.webhook_secret' => 'webhook-secret']);
 
         $finding = UatFinding::create([
             'title' => 'Temuan',
@@ -115,11 +116,14 @@ class HardeningTest extends TestCase
             'issue_key' => 'JIRA-1',
         ]);
 
-        $this->withHeaders(['X-Api-Token' => 'secret-token'])
-            ->postJson(route('api.integrations.tracker.webhook'), [
-                'issue_key' => 'JIRA-1',
-                'status' => 'closed',
-            ])
+        $payload = ['issue_key' => 'JIRA-1', 'status' => 'closed'];
+        $headers = [
+            'X-Api-Token' => 'secret-token',
+            'X-Uat-Signature' => WebhookSigner::signature(json_encode($payload), 'webhook-secret'),
+        ];
+
+        $this->withHeaders($headers)
+            ->postJson(route('api.integrations.tracker.webhook'), $payload)
             ->assertOk()
             ->assertJsonPath('warning', 'Status ditutup dari tracker diabaikan: temuan belum berstatus Siap Diuji.');
 
@@ -127,11 +131,8 @@ class HardeningTest extends TestCase
 
         $finding->update(['status' => 'siap_uji']);
 
-        $this->withHeaders(['X-Api-Token' => 'secret-token'])
-            ->postJson(route('api.integrations.tracker.webhook'), [
-                'issue_key' => 'JIRA-1',
-                'status' => 'closed',
-            ])
+        $this->withHeaders($headers)
+            ->postJson(route('api.integrations.tracker.webhook'), $payload)
             ->assertOk();
 
         $this->assertSame('selesai', $finding->fresh()->status);

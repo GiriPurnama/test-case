@@ -18,6 +18,7 @@ class ProfileTest extends TestCase
         $this->actingAs($user)->put(route('profile.update'), [
             'name' => 'Nama Baru',
             'email' => 'baru@example.test',
+            'current_password' => 'password',
         ])->assertRedirect(route('profile.edit'));
 
         $this->assertDatabaseHas('users', [

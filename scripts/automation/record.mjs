@@ -34,7 +34,11 @@ async function postJson(path, body) {
     try {
         const response = await fetch(base + path, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-Automation-Key': process.env.AUTOMATION_RUNNER_KEY || '',
+            },
             body: JSON.stringify(body),
         });
         return response.ok;
@@ -87,7 +91,11 @@ try {
         try {
             const response = await fetch(base + '/assertion', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-Automation-Key': process.env.AUTOMATION_RUNNER_KEY || '',
+                },
                 body: JSON.stringify(assertion),
             });
             return response.ok ? await response.json() : null;
@@ -126,7 +134,12 @@ try {
             return;
         }
         try {
-            const response = await fetch(base + '/config', { headers: { Accept: 'application/json' } });
+            const response = await fetch(base + '/config', {
+                headers: {
+                    Accept: 'application/json',
+                    'X-Automation-Key': process.env.AUTOMATION_RUNNER_KEY || '',
+                },
+            });
             if (response.status === 404) {
                 // Rekaman dibatalkan dari halaman aplikasi.
                 finished = true;

@@ -11,6 +11,7 @@ use App\Support\TestCaseAuditLogger;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Penjalan uji API (HTTP): kirim request, periksa status/body/waktu respons,
@@ -23,6 +24,12 @@ class ApiTestService
      */
     public function create(TestCase $testCase, array $data, ?User $user): ApiTestRequest
     {
+        try {
+            $this->assertSafeUrl(trim((string) $data['url']));
+        } catch (\RuntimeException $exception) {
+            throw ValidationException::withMessages(['url' => $exception->getMessage()]);
+        }
+
         return $testCase->apiTestRequests()->create([
             'name' => Str::limit(trim((string) $data['name']), 150, ''),
             'method' => strtoupper((string) $data['method']),
@@ -52,8 +59,10 @@ class ApiTestService
         $error = null;
 
         try {
+            $this->assertSafeUrl((string) $apiTest->url);
+
             $headers = is_array($apiTest->headers) ? $apiTest->headers : [];
-            $client = Http::withHeaders($headers)->timeout(20);
+            $client = Http::withHeaders($headers)->timeout(20)->withoutRedirecting();
             $body = $apiTest->body;
             $method = strtoupper($apiTest->method);
 
@@ -136,6 +145,7 @@ class ApiTestService
      */
     public function parseHeaders(string $raw): array
     {
+        $blocked = ['host', 'connection', 'content-length', 'transfer-encoding', 'upgrade', 'proxy-authorization', 'proxy-connection'];
         $headers = [];
         foreach (preg_split('/\r\n|\r|\n/', $raw) ?: [] as $line) {
             $line = trim($line);
@@ -144,12 +154,96 @@ class ApiTestService
             }
             [$key, $value] = explode(':', $line, 2);
             $key = trim($key);
-            if ($key !== '') {
-                $headers[$key] = trim($value);
+            $value = trim($value);
+            if ($key === '' || preg_match('/[\r\n]/', $key.$value) === 1) {
+                continue;
             }
+            if (in_array(strtolower($key), $blocked, true)) {
+                continue;
+            }
+            $headers[$key] = $value;
         }
 
         return $headers;
+    }
+
+    /**
+     * Cegah SSRF: hanya http/https ke host publik, tanpa redirect dan tanpa
+     * alamat loopback/privat/metadata cloud.
+     */
+    public function assertSafeUrl(string $url): void
+    {
+        $parts = parse_url($url);
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = strtolower(trim((string) ($parts['host'] ?? ''), '[]'));
+
+        if (! in_array($scheme, ['http', 'https'], true) || $host === '') {
+            throw new \RuntimeException('URL uji API harus memakai http:// atau https://.');
+        }
+
+        if (isset($parts['user']) || isset($parts['pass'])) {
+            throw new \RuntimeException('URL uji API tidak boleh memuat kredensial.');
+        }
+
+        if ($host === 'localhost' || str_ends_with($host, '.localhost') || str_ends_with($host, '.local') || str_ends_with($host, '.internal') || $host === 'metadata.google.internal') {
+            throw new \RuntimeException('URL uji API tidak boleh mengarah ke jaringan internal.');
+        }
+
+        $ips = [];
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            $ips[] = $host;
+        } else {
+            $resolved = @gethostbynamel($host);
+            if (is_array($resolved)) {
+                $ips = $resolved;
+            }
+        }
+
+        foreach ($ips as $ip) {
+            if (! $this->isPublicIp($ip)) {
+                throw new \RuntimeException('URL uji API tidak boleh mengarah ke alamat IP privat, loopback, atau metadata cloud.');
+            }
+        }
+    }
+
+    private function isPublicIp(string $ip): bool
+    {
+        $ip = trim($ip, '[]');
+
+        if (stripos($ip, '::ffff:') === 0) {
+            $ip = substr($ip, 7);
+        }
+
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+            return false;
+        }
+
+        // Rentang khusus yang tidak selalu ditandai reserved oleh PHP.
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+            $long = ip2long($ip);
+            $blocked = [
+                ['0.0.0.0', 8],
+                ['10.0.0.0', 8],
+                ['100.64.0.0', 10],
+                ['127.0.0.0', 8],
+                ['169.254.0.0', 16],
+                ['172.16.0.0', 12],
+                ['192.0.0.0', 24],
+                ['192.168.0.0', 16],
+                ['198.18.0.0', 15],
+                ['224.0.0.0', 4],
+                ['240.0.0.0', 4],
+            ];
+            foreach ($blocked as [$network, $bits]) {
+                $netLong = ip2long($network);
+                $mask = -1 << (32 - $bits);
+                if (($long & $mask) === ($netLong & $mask)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private function nullableString(mixed $value): ?string

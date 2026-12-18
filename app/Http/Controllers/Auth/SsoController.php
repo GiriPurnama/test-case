@@ -98,25 +98,52 @@ class SsoController extends Controller
                 ->json();
 
             $email = strtolower(trim((string) ($profile['email'] ?? '')));
+            $sub = trim((string) ($profile['sub'] ?? ''));
+            $verified = $profile['email_verified'] ?? $profile['email_verified_at'] ?? false;
+            $isVerified = $verified === true || $verified === 1 || in_array(strtolower((string) $verified), ['true', '1', 'yes'], true);
 
             if ($email === '') {
                 throw new \RuntimeException('Profil SSO tidak memuat email.');
             }
 
+            if ($sub === '') {
+                throw new \RuntimeException('Profil SSO tidak memuat identitas sub.');
+            }
+
+            if (! $isVerified) {
+                throw new \RuntimeException('Email SSO belum terverifikasi.');
+            }
+
             $name = trim((string) ($profile['name'] ?? $profile['preferred_username'] ?? strtok($email, '@')));
 
-            $user = User::query()->whereRaw('lower(email) = ?', [$email])->first();
+            // Utamakan pengikatan berdasarkan sub agar email yang sama tidak
+            // bisa membajak akun milik identitas lain di penyedia SSO.
+            $user = User::query()->where('sso_sub', $sub)->first();
+
+            if (! $user) {
+                $user = User::query()->whereRaw('lower(email) = ?', [$email])->first();
+
+                if ($user) {
+                    if ($user->sso_sub !== null && $user->sso_sub !== $sub) {
+                        throw new \RuntimeException('Akun sudah terikat ke identitas SSO lain.');
+                    }
+                    $user->forceFill(['sso_sub' => $sub])->save();
+                }
+            }
 
             if (! $user) {
                 $user = User::create([
                     'name' => $name ?: $email,
                     'email' => $email,
+                    'sso_sub' => $sub,
                     'password' => Str::random(48),
                     'role' => User::ROLE_TESTER,
                     'is_active' => true,
                     'must_change_password' => false,
                 ]);
                 $user->forceFill(['email_verified_at' => now()])->save();
+            } elseif ($user->sso_sub !== $sub) {
+                throw new \RuntimeException('Identitas SSO tidak cocok dengan akun.');
             }
 
             if (! $user->is_active) {

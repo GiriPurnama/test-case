@@ -30,11 +30,22 @@ class ProfileController extends Controller
     public function update(Request $request): RedirectResponse
     {
         $user = $request->user();
+        $emailChanged = strcasecmp(trim((string) $request->input('email', '')), (string) $user->email) !== 0;
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'string', 'email', 'max:150', Rule::unique('users', 'email')->ignore($user->id)],
+            'current_password' => $emailChanged ? ['required', 'string', 'current_password'] : ['nullable'],
+        ], [
+            'current_password.required' => 'Masukkan password saat ini untuk mengubah email.',
+            'current_password.current_password' => 'Password saat ini tidak sesuai.',
         ]);
+
+        unset($data['current_password']);
+
+        if ($emailChanged) {
+            $data['email_verified_at'] = null;
+        }
 
         $user->update($data);
 
