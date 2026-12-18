@@ -12,6 +12,7 @@ use App\Models\UatCycle;
 use App\Services\ChangeManagementNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -100,6 +101,103 @@ class RequirementController extends Controller
                 ->orderBy('code')
                 ->get(),
         ]);
+    }
+
+    /**
+     * Halaman celah cakupan: requirement tanpa test case atau yang belum
+     * memiliki test case berstatus Passed.
+     */
+    public function gaps(Request $request): View
+    {
+        $projectId = $request->filled('project_id') ? (int) $request->query('project_id') : null;
+
+        $requirements = $this->visibleRequirements($request)
+            ->with([
+                'project:id,name',
+                'testCases' => fn ($query) => $query->select('test_cases.id', 'test_cases.test_id', 'test_cases.module', 'test_cases.function_name', 'test_cases.result'),
+            ])
+            ->when($projectId, fn ($query, $id) => $query->where('test_project_id', $id))
+            ->orderBy('code')
+            ->get();
+
+        $gaps = $requirements->map(function (Requirement $requirement) {
+            $cases = $requirement->testCases;
+
+            if ($cases->isEmpty()) {
+                return ['requirement' => $requirement, 'type' => 'belum_ada', 'cases' => $cases];
+            }
+
+            if (! $cases->contains(fn (TestCase $case) => $case->result === TestCase::RESULT_PASSED)) {
+                return ['requirement' => $requirement, 'type' => 'belum_lulus', 'cases' => $cases];
+            }
+
+            return null;
+        })->filter()->values();
+
+        return view('requirements.gaps', [
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
+            'projectId' => $projectId,
+            'gaps' => $gaps,
+            'counts' => [
+                'belum_ada' => $gaps->where('type', 'belum_ada')->count(),
+                'belum_lulus' => $gaps->where('type', 'belum_lulus')->count(),
+                'total' => $gaps->count(),
+            ],
+        ]);
+    }
+
+    /**
+     * Buat draft test case otomatis dari requirement yang belum tercover.
+     */
+    public function createDraftTestCase(Request $request, Requirement $requirement): RedirectResponse
+    {
+        $this->ensureRequirementVisible($request, $requirement);
+
+        if (! $requirement->test_project_id) {
+            return back()->withErrors(['requirement' => 'Hubungkan requirement ke proyek UAT terlebih dahulu sebelum membuat test case.']);
+        }
+
+        $project = $requirement->project;
+        abort_if(! $project || ! $project->isVisibleTo($request->user()), 403, 'Proyek tidak dapat diakses.');
+
+        $user = $request->user();
+        abort_if($user->isDeveloper(), 403);
+        abort_if(! $user->isAdmin() && $user->projectRole($project->id) === 'viewer', 403, 'Peran viewer hanya dapat membaca.');
+
+        $baseId = 'REQ-'.Str::upper(Str::slug((string) $requirement->code, '-'));
+        $testId = $baseId;
+        $suffix = 1;
+        while (TestCase::withTrashed()->where('test_project_id', $project->id)->where('test_id', $testId)->exists()) {
+            $suffix++;
+            $testId = $baseId.'-'.$suffix;
+        }
+
+        $criteria = implode("\n", array_map('strval', (array) ($requirement->acceptance_criteria ?? [])));
+        $script = 'Verifikasi requirement '.$requirement->code.': '.$requirement->title;
+        if (filled($requirement->description)) {
+            $script .= "\n\n".Str::limit((string) $requirement->description, 1500);
+        }
+
+        $case = TestCase::create([
+            'test_project_id' => $project->id,
+            'no' => (int) TestCase::withTrashed()->max('no') + 1,
+            'module' => Str::limit((string) $requirement->code, 150, ''),
+            'function_name' => Str::limit((string) $requirement->title, 200, ''),
+            'test_id' => $testId,
+            'type' => 'Positif',
+            'script_test' => $script,
+            'procedure_test' => $criteria !== '' ? $criteria : null,
+            'expected_result' => $criteria !== '' ? $criteria : 'Hasil sesuai requirement '.$requirement->code.'.',
+            'result' => TestCase::RESULT_NOT_RUN,
+            'approval_status' => TestCase::APPROVAL_DRAFT,
+            'created_by' => $user->id,
+            'updated_by' => $user->id,
+        ]);
+
+        $case->requirements()->syncWithoutDetaching([$requirement->id]);
+
+        return redirect()->route('test-cases.show', $case)
+            ->with('status', 'Draft test case '.$testId.' dibuat dan ditautkan ke requirement '.$requirement->code.'.');
     }
 
     /**

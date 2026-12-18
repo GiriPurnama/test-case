@@ -239,6 +239,8 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
         Route::get('/requirements', [RequirementController::class, 'index'])->name('requirements.index');
         Route::get('/requirements/rtm', [RequirementController::class, 'traceability'])->name('requirements.rtm');
         Route::get('/requirements/rtm/pdf', [RequirementController::class, 'traceabilityPdf'])->name('requirements.rtm.pdf');
+        Route::get('/requirements/gaps', [RequirementController::class, 'gaps'])->name('requirements.gaps');
+        Route::post('/requirements/{requirement}/draft-test-case', [RequirementController::class, 'createDraftTestCase'])->name('requirements.draft-test-case');
         Route::get('/requirements/{requirement}/edit', [RequirementController::class, 'edit'])->name('requirements.edit');
         Route::get('/requirements/import', [RequirementController::class, 'importForm'])->name('requirements.import');
         Route::post('/requirements/import', [RequirementController::class, 'importStore'])->name('requirements.import.store');
@@ -294,9 +296,14 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
     Route::get('/projects/{project}/activity', [\App\Http\Controllers\ProjectActivityController::class, 'index'])->name('projects.activity');
     Route::get('/releases', [\App\Http\Controllers\ReleaseController::class, 'index'])->name('releases.index');
     Route::get('/releases/compare', [\App\Http\Controllers\ReleaseController::class, 'compare'])->name('releases.compare');
+    Route::get('/releases/{release}/test-plan', [\App\Http\Controllers\ReleaseTestPlanController::class, 'show'])->name('releases.test-plan.show');
 
     Route::middleware('not.developer')->group(function () {
         Route::post('/releases', [\App\Http\Controllers\ReleaseController::class, 'store'])->name('releases.store');
+        Route::post('/releases/{release}/test-plan', [\App\Http\Controllers\ReleaseTestPlanController::class, 'store'])->name('releases.test-plan.store');
+        Route::put('/releases/{release}/test-plan/status', [\App\Http\Controllers\ReleaseTestPlanController::class, 'updateStatus'])->name('releases.test-plan.status');
+        Route::delete('/releases/{release}/test-plan/{test_case}', [\App\Http\Controllers\ReleaseTestPlanController::class, 'remove'])->name('releases.test-plan.remove');
+        Route::post('/releases/{release}/regression', [\App\Http\Controllers\ReleaseController::class, 'storeRegressionFinding'])->name('releases.regression.store');
         Route::post('/releases/{release}/baseline', [\App\Http\Controllers\ReleaseController::class, 'freezeBaseline'])->name('releases.baseline.freeze');
         Route::get('/releases/{release}/berita-acara', [\App\Http\Controllers\ReleaseController::class, 'beritaAcaraForm'])->name('releases.berita-acara');
         Route::post('/releases/{release}/berita-acara', [\App\Http\Controllers\ReleaseController::class, 'beritaAcaraStore'])->name('releases.berita-acara.store');

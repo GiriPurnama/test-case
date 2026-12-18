@@ -19,11 +19,13 @@ class UserDigest extends Mailable
     /**
      * @param  Collection<int, UatFinding>  $findings
      * @param  Collection<int, TestCase>  $cases
+     * @param  Collection<int, UatFinding>  $retests
      */
     public function __construct(
         public User $user,
         public Collection $findings,
         public Collection $cases,
+        public Collection $retests = new Collection(),
     ) {}
 
     public function envelope(): Envelope
@@ -39,6 +41,7 @@ class UserDigest extends Mailable
                 'user' => $this->user,
                 'findings' => $this->findings,
                 'cases' => $this->cases,
+                'retests' => $this->retests,
             ],
         );
     }

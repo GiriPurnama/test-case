@@ -7,12 +7,16 @@ use App\Models\ReleaseBaseline;
 use App\Models\TestCase;
 use App\Models\TestProject;
 use App\Models\UatFinding;
+use App\Models\UatFindingAudit;
 use App\Services\ReleaseGateService;
 use App\Services\ReleaseWebhook;
+use App\Support\SlaCalculator;
+use App\Support\UatFindingAuditLogger;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -245,10 +249,38 @@ class ReleaseController extends Controller
                 }
             }
 
+            $regressions = collect();
+            foreach ($new as $id => $row) {
+                $previous = $old->get($id);
+                if (! $previous) {
+                    continue;
+                }
+                if ($previous->result === TestCase::RESULT_PASSED
+                    && in_array($row->result, [TestCase::RESULT_FAILED, TestCase::RESULT_BLOCKED], true)) {
+                    $regressions->push(['old' => $previous, 'new' => $row]);
+                }
+            }
+
+            $existingFindings = UatFinding::query()
+                ->whereIn('test_case_id', $regressions->pluck('new.test_case_id')->all())
+                ->whereIn('status', UatFinding::OPEN_STATUSES)
+                ->where('title', 'like', 'Regresi:%')
+                ->orderByDesc('id')
+                ->get()
+                ->unique('test_case_id')
+                ->keyBy('test_case_id');
+
+            $regressions = $regressions->map(function (array $item) use ($existingFindings) {
+                $item['finding'] = $existingFindings->get($item['new']->test_case_id);
+
+                return $item;
+            })->values();
+
             $diff = [
                 'added' => $added,
                 'removed' => $removed,
                 'changed' => $changed,
+                'regressions' => $regressions,
                 'from' => $from,
                 'to' => $to,
             ];
@@ -262,6 +294,75 @@ class ReleaseController extends Controller
             'toId' => $toId,
             'diff' => $diff,
         ]);
+    }
+
+    /**
+     * Buat temuan regresi dari tabel perbandingan rilis.
+     */
+    public function storeRegressionFinding(Request $request, Release $release): RedirectResponse
+    {
+        $this->authorizeManage($request, $release->project);
+
+        $data = $request->validate([
+            'test_case_id' => ['required', 'integer', 'exists:test_cases,id'],
+            'from_release_id' => ['nullable', 'integer', 'exists:releases,id'],
+        ]);
+
+        $case = TestCase::findOrFail($data['test_case_id']);
+        abort_if((int) $case->test_project_id !== (int) $release->test_project_id, 404, 'Test case bukan milik proyek rilis ini.');
+        abort_if(! $case->project || ! $case->project->isVisibleTo($request->user()), 403, 'Proyek tidak dapat diakses.');
+
+        $existing = UatFinding::query()
+            ->where('test_case_id', $case->id)
+            ->whereIn('status', UatFinding::OPEN_STATUSES)
+            ->where('title', 'like', 'Regresi:%')
+            ->orderByDesc('id')
+            ->first();
+
+        if ($existing) {
+            return redirect()->route('findings.show', $existing)
+                ->with('status', 'Temuan regresi untuk test case ini sudah ada.');
+        }
+
+        $from = ! empty($data['from_release_id']) ? Release::find($data['from_release_id']) : null;
+        if ($from && (int) $from->test_project_id !== (int) $release->test_project_id) {
+            $from = null;
+        }
+
+        $oldResult = $from
+            ? $from->baselines()->where('test_case_id', $case->id)->value('result')
+            : null;
+        $newResult = $release->baselines()->where('test_case_id', $case->id)->value('result') ?: $case->result;
+        $oldLabel = $oldResult ?: TestCase::RESULT_PASSED;
+
+        $title = 'Regresi: '.($case->test_id ?: '#'.$case->id).' — '.Str::limit((string) ($case->function_name ?: $case->module ?: 'test case'), 140, '');
+        $description = 'Regresi terdeteksi dari rilis '.($from?->name ?? 'sebelumnya').' ('.$oldLabel.')'
+            .' ke rilis '.$release->name.' ('.$newResult.').'
+            .' Test case: '.($case->test_id ?: '#'.$case->id).' — '.($case->module ?: '—').'.';
+
+        $due = SlaCalculator::dueDate('tinggi', null, (int) config('uat.priority_sla_days.high', 3)) ?? now()->addDays(3);
+
+        $finding = UatFinding::create([
+            'test_case_id' => $case->id,
+            'test_project_id' => $release->test_project_id,
+            'title' => Str::limit($title, 200, ''),
+            'description' => $description,
+            'severity' => 'tinggi',
+            'priority' => 'high',
+            'status' => 'terbuka',
+            'build_version' => $release->version,
+            'environment' => $release->environment,
+            'due_date' => $due->toDateString(),
+            'sla_due_date' => $due->toDateString(),
+            'sla_days' => (int) config('uat.sla_days.tinggi', 3),
+            'created_by' => $request->user()->id,
+            'updated_by' => $request->user()->id,
+        ]);
+
+        UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_CREATED, null, $request->user());
+
+        return redirect()->route('findings.show', $finding)
+            ->with('status', 'Temuan regresi berhasil dibuat.');
     }
 
     /**

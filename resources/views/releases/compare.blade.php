@@ -72,6 +72,56 @@
         <div class="card mt-3">
             <div class="card-header">
                 <div>
+                    <h2>Regresi ({{ ($diff['regressions'] ?? collect())->count() }})</h2>
+                    <p>Test case yang sebelumnya Passed, tetapi sekarang Failed atau Blocked.</p>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th scope="col">Test ID</th>
+                            <th scope="col">Modul</th>
+                            <th scope="col">Fungsi</th>
+                            <th scope="col">Hasil Lama</th>
+                            <th scope="col">Hasil Baru</th>
+                            <th scope="col">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse (($diff['regressions'] ?? collect()) as $regression)
+                            <tr>
+                                <td class="mono">{{ $regression['new']->test_id ?: '#'.$regression['new']->test_case_id }}</td>
+                                <td>{{ $regression['new']->module ?: '—' }}</td>
+                                <td>{{ $regression['new']->function_name ?: '—' }}</td>
+                                <td><span class="badge badge-passed">{{ $regression['old']->result }}</span></td>
+                                <td><span class="badge badge-failed">{{ $regression['new']->result }}</span></td>
+                                <td>
+                                    @if (! empty($regression['finding']))
+                                        <a href="{{ route('findings.show', $regression['finding']) }}" class="btn btn-secondary btn-sm">Lihat Temuan</a>
+                                    @elseif (! auth()->user()->isDeveloper())
+                                        <form method="POST" action="{{ route('releases.regression.store', $diff['to']) }}" data-confirm="Buat temuan regresi untuk test case ini?">
+                                            @csrf
+                                            <input type="hidden" name="test_case_id" value="{{ $regression['new']->test_case_id }}">
+                                            <input type="hidden" name="from_release_id" value="{{ $diff['from']->id }}">
+                                            <button type="submit" class="btn btn-primary btn-sm">Buat Temuan</button>
+                                        </form>
+                                    @else
+                                        —
+                                    @endif
+                                </td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="6" class="cell-muted">Tidak ada regresi antar rilis yang dipilih.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card mt-3">
+            <div class="card-header">
+                <div>
                     <h2>Test Case Baru ({{ $diff['added']->count() }})</h2>
                     <p>Ada di rilis pembanding, tidak ada di baseline awal.</p>
                 </div>

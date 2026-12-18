@@ -11,6 +11,7 @@
         </div>
         <div class="page-actions">
             <a href="{{ route('releases.compare', array_filter(['project_id' => $projectId])) }}" class="btn btn-secondary">Bandingkan Rilis</a>
+            <a href="{{ route('requirements.gaps', array_filter(['project_id' => $projectId])) }}" class="btn btn-secondary">Celah Cakupan</a>
             <a href="{{ route('projects.index') }}" class="btn btn-secondary">Daftar Proyek</a>
         </div>
     </div>
@@ -135,6 +136,7 @@
                             <td class="cell-muted nowrap">{{ $release->target_date?->format('d/m/Y') ?? '—' }}</td>
                             <td>
                                 <div class="actions">
+                                    <a href="{{ route('releases.test-plan.show', $release) }}" class="btn btn-secondary btn-sm">Rencana Uji</a>
                                     @if (! auth()->user()->isDeveloper() && ! $release->hasBaseline() && auth()->user()->projectRole($release->test_project_id) !== 'viewer')
                                         <form method="POST" action="{{ route('releases.baseline.freeze', $release) }}" data-confirm="Bekukan baseline test case untuk rilis {{ $release->name }}?">
                                             @csrf

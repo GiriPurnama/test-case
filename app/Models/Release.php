@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Release extends Model
 {
@@ -86,5 +87,10 @@ class Release extends Model
     public function hasBaseline(): bool
     {
         return $this->baseline_frozen_at !== null;
+    }
+
+    public function testPlan(): HasOne
+    {
+        return $this->hasOne(ReleaseTestPlan::class);
     }
 }

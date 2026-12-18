@@ -11,6 +11,7 @@
         </div>
         <div class="flex" style="gap:8px;flex-wrap:wrap">
             <a href="{{ route('requirements.rtm') }}" class="btn btn-secondary btn-sm">Traceability Matrix</a>
+            <a href="{{ route('requirements.gaps') }}" class="btn btn-secondary btn-sm">Celah Cakupan</a>
             <a href="{{ route('requirements.coverage.export') }}" class="btn btn-secondary btn-sm">Export Coverage</a>
             <a href="{{ route('requirements.import') }}" class="btn btn-primary btn-sm">Import Requirement</a>
         </div>

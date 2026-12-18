@@ -39,11 +39,20 @@ class SendUserDigest extends Command
                     ->limit(20)
                     ->get();
 
-                if (! $this->option('force') && $findings->isEmpty() && $cases->isEmpty()) {
+                $retests = UatFinding::query()
+                    ->where('retest_assignee_id', $user->id)
+                    ->where('status', 'siap_uji')
+                    ->with('testCase')
+                    ->orderBy('retest_date')
+                    ->orderBy('due_date')
+                    ->limit(20)
+                    ->get();
+
+                if (! $this->option('force') && $findings->isEmpty() && $cases->isEmpty() && $retests->isEmpty()) {
                     continue;
                 }
 
-                Mail::to($user->email)->queue(new UserDigest($user, $findings, $cases));
+                Mail::to($user->email)->queue(new UserDigest($user, $findings, $cases, $retests));
                 $sent++;
             }
         });
