@@ -303,6 +303,24 @@
                         ({{ $findingStats['oldest']->ageInDays() }} hari, {{ $findingStats['oldest']->severityLabel() }}).
                     </div>
                 @endif
+
+                @if (($attentionFindings ?? collect())->isNotEmpty())
+                    <div class="divider"></div>
+                    <div class="small" style="font-weight:700;color:var(--red);margin-bottom:6px">Perlu Perhatian</div>
+                    <div class="stack" style="gap:8px">
+                        @foreach ($attentionFindings as $finding)
+                            <div class="small" style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap">
+                                <span>
+                                    <a href="{{ route('findings.show', $finding) }}"><strong>{{ \Illuminate\Support\Str::limit($finding->title, 60) }}</strong></a>
+                                    <span class="muted">· {{ $finding->assignee?->name ?? 'Tanpa PIC' }}</span>
+                                </span>
+                                <span class="badge {{ $finding->sla_escalated_at ? 'badge-failed' : 'badge-blocked' }}">
+                                    {{ $finding->sla_escalated_at ? 'Eskalasi' : 'Terlambat' }} {{ $finding->due_date?->format('d/m/Y') }}
+                                </span>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
             </div>
         </div>
 

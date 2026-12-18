@@ -35,6 +35,11 @@ class ReleaseGateService
 
         $totalCases = TestCase::query()->where('test_project_id', $projectId)->count();
 
+        $unapprovedCases = TestCase::query()
+            ->where('test_project_id', $projectId)
+            ->where('approval_status', '!=', TestCase::APPROVAL_APPROVED)
+            ->count();
+
         $blockers = [];
 
         if ($blockingFindings > 0) {
@@ -45,10 +50,15 @@ class ReleaseGateService
             $blockers[] = "{$failedCases} test case masih berstatus Failed.";
         }
 
+        if ($unapprovedCases > 0) {
+            $blockers[] = "{$unapprovedCases} test case belum disetujui (Approved).";
+        }
+
         return [
             'blocking_findings' => $blockingFindings,
             'open_findings' => $openFindings,
             'failed_cases' => $failedCases,
+            'unapproved_cases' => $unapprovedCases,
             'total_cases' => $totalCases,
             'ready' => $blockers === [],
             'blockers' => $blockers,

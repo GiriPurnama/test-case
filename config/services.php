@@ -28,6 +28,13 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'ai' => [
+        'key' => env('AI_API_KEY'),
+        'base_url' => env('AI_BASE_URL', 'https://api.openai.com/v1'),
+        'model' => env('AI_MODEL', 'gpt-4o-mini'),
+        'timeout' => (int) env('AI_TIMEOUT', 90),
+    ],
+
     'minimax' => [
         'key' => env('MINIMAX_API_KEY'),
         'base_url' => env('MINIMAX_BASE_URL', 'https://api.minimax.io/v1'),

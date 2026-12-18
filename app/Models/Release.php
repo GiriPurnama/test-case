@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Release extends Model
 {
@@ -25,6 +26,11 @@ class Release extends Model
         'released_at',
         'notes',
         'gate_snapshot',
+        'baseline_frozen_at',
+        'baseline_frozen_by',
+        'berita_acara_number',
+        'berita_acara_generated_at',
+        'berita_acara_signatories',
         'created_by',
         'released_by',
     ];
@@ -36,6 +42,9 @@ class Release extends Model
             'target_date' => 'date',
             'released_at' => 'datetime',
             'gate_snapshot' => 'array',
+            'baseline_frozen_at' => 'datetime',
+            'berita_acara_generated_at' => 'datetime',
+            'berita_acara_signatories' => 'array',
         ];
     }
 
@@ -62,5 +71,20 @@ class Release extends Model
     public function isReleased(): bool
     {
         return in_array($this->status, ['dirilis', 'ditutup'], true);
+    }
+
+    public function baselines(): HasMany
+    {
+        return $this->hasMany(ReleaseBaseline::class);
+    }
+
+    public function baselineFrozenBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'baseline_frozen_by');
+    }
+
+    public function hasBaseline(): bool
+    {
+        return $this->baseline_frozen_at !== null;
     }
 }

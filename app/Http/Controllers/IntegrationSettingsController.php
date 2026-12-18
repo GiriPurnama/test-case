@@ -15,12 +15,16 @@ class IntegrationSettingsController extends Controller
         'webhook_url',
         'finding_webhook_url',
         'minimax_api_key',
+        'ai_api_key',
+        'ai_base_url',
+        'ai_model',
         'issue_tracker_url',
         'issue_tracker_token',
     ];
 
     private const SECRET_FIELDS = [
         'minimax_api_key',
+        'ai_api_key',
         'issue_tracker_token',
         'api_token',
     ];
@@ -41,6 +45,9 @@ class IntegrationSettingsController extends Controller
                 'webhook_url' => (string) config('uat.webhook_url'),
                 'finding_webhook_url' => (string) config('uat.finding_webhook_url'),
                 'minimax_api_key' => filled(config('services.minimax.key')),
+                'ai_api_key' => filled(config('services.ai.key')),
+                'ai_base_url' => (string) config('services.ai.base_url'),
+                'ai_model' => (string) config('services.ai.model'),
                 'issue_tracker_url' => (string) config('uat.issue_tracker_url'),
                 'issue_tracker_token' => filled(config('uat.issue_tracker_token')),
             ],
@@ -54,6 +61,9 @@ class IntegrationSettingsController extends Controller
             'webhook_url' => ['nullable', 'url', 'max:500'],
             'finding_webhook_url' => ['nullable', 'url', 'max:500'],
             'minimax_api_key' => ['nullable', 'string', 'max:255'],
+            'ai_api_key' => ['nullable', 'string', 'max:255'],
+            'ai_base_url' => ['nullable', 'url', 'max:500'],
+            'ai_model' => ['nullable', 'string', 'max:150'],
             'issue_tracker_url' => ['nullable', 'url', 'max:500'],
             'issue_tracker_token' => ['nullable', 'string', 'max:255'],
         ]);

@@ -86,6 +86,7 @@ class UatCycleController extends Controller
 
         $availableCases = TestCase::query()
             ->visibleTo(request()->user())
+            ->where('approval_status', TestCase::APPROVAL_APPROVED)
             ->whereNotIn('id', $assignedIds)
             ->orderBy('module')
             ->orderBy('no')
@@ -343,12 +344,20 @@ class UatCycleController extends Controller
         $allowedIds = TestCase::query()
             ->visibleTo($request->user())
             ->whereIn('id', $data['ids'])
+            ->where('approval_status', TestCase::APPROVAL_APPROVED)
             ->pluck('id')
             ->all();
 
+        if ($allowedIds === []) {
+            return back()->withErrors(['ids' => 'Hanya test case berstatus Approved yang dapat ditambahkan ke ronde UAT. Setujui test case terlebih dahulu.']);
+        }
+
         $cycle->testCases()->syncWithoutDetaching($allowedIds);
 
-        return back()->with('status', count($data['ids']).' test case ditambahkan ke ronde '.$cycle->name.'.');
+        $skipped = count($data['ids']) - count($allowedIds);
+
+        return back()->with('status', count($allowedIds).' test case ditambahkan ke ronde '.$cycle->name.'.'
+            .($skipped > 0 ? " {$skipped} test case dilewati karena belum Approved." : ''));
     }
 
     private function lockedGuard(UatCycle $cycle, Request $request): ?RedirectResponse

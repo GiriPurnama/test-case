@@ -31,6 +31,38 @@
         </div>
     @endif
 
+    <div class="card" style="margin-bottom:16px">
+        <div class="card-header">
+            <div>
+                <h2>Asisten AI</h2>
+                <p>Generate draf modul, fungsi, skenario, langkah, dan expected result dari requirement memakai AI yang dikonfigurasi.</p>
+            </div>
+            <span class="badge {{ $aiReady ? 'badge-passed' : 'badge-neutral' }}">{{ $aiReady ? 'AI siap' : 'AI belum diatur' }}</span>
+        </div>
+        <div class="card-body">
+            @if ($aiReady)
+                <div class="form-grid">
+                    <div class="field col-8">
+                        <label for="ai_requirement_id">Requirement (sumber generate)</label>
+                        <select id="ai_requirement_id" class="select">
+                            <option value="">— Tanpa requirement (pakai isian form) —</option>
+                            @foreach ($requirements ?? [] as $requirement)
+                                <option value="{{ $requirement->id }}">{{ $requirement->code }} — {{ \Illuminate\Support\Str::limit($requirement->title, 70) }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="field col-4">
+                        <label>&nbsp;</label>
+                        <button type="button" id="aiGenerateBtn" class="btn btn-primary" style="width:100%">Generate Test Case dengan AI</button>
+                    </div>
+                </div>
+                <div class="small muted mt-2" id="aiGenerateStatus" role="status" aria-live="polite"></div>
+            @else
+                <div class="small muted">Isi <span class="code-inline">AI_API_KEY</span> dan <span class="code-inline">AI_BASE_URL</span> di .env atau halaman Pengaturan Integrasi untuk mengaktifkan asisten AI.</div>
+            @endif
+        </div>
+    </div>
+
     <form method="POST" action="{{ $action }}" enctype="multipart/form-data">
         @csrf
         @if ($isEdit)
@@ -220,4 +252,50 @@
             </div>
         </div>
     </form>
+
+    @if ($aiReady)
+        @push('scripts')
+            <script>
+                (function () {
+                    var btn = document.getElementById('aiGenerateBtn');
+                    var status = document.getElementById('aiGenerateStatus');
+                    if (!btn) return;
+                    btn.addEventListener('click', function () {
+                        var reqId = document.getElementById('ai_requirement_id').value;
+                        var script = document.getElementById('script_test').value;
+                        if (!reqId && !script.trim()) {
+                            status.textContent = 'Pilih requirement atau isi Skenario Test terlebih dahulu.';
+                            return;
+                        }
+                        btn.disabled = true;
+                        status.textContent = 'AI sedang menyusun draft…';
+                        var token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+                        fetch(@json(route('ai.test-case')), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
+                            body: JSON.stringify({
+                                requirement_id: reqId || null,
+                                project_id: document.getElementById('test_project_id') ? (document.getElementById('test_project_id').value || null) : null,
+                                module: document.getElementById('module') ? document.getElementById('module').value : '',
+                                function_name: document.getElementById('function_name') ? document.getElementById('function_name').value : '',
+                                script_test: script
+                            })
+                        }).then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+                        .then(function (result) {
+                            if (!result.ok) { throw new Error(result.data.message || 'Gagal generate test case.'); }
+                            var d = result.data;
+                            if (d.module) document.getElementById('module').value = d.module;
+                            if (d.function_name) document.getElementById('function_name').value = d.function_name;
+                            if (d.script_test) document.getElementById('script_test').value = d.script_test;
+                            if (d.procedure_test) document.getElementById('procedure_test').value = d.procedure_test;
+                            if (d.expected_result) document.getElementById('expected_result').value = d.expected_result;
+                            status.textContent = 'Draft test case terisi. Periksa dan ubah sebelum menyimpan.';
+                        }).catch(function (error) {
+                            status.textContent = error.message;
+                        }).finally(function () { btn.disabled = false; });
+                    });
+                })();
+            </script>
+        @endpush
+    @endif
 @endsection

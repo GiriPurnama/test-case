@@ -10,6 +10,7 @@
                 <h2>{{ $testCase->test_id ?: 'Test Case #'.$testCase->id }}</h2>
                 <x-result-badge :result="$testCase->result" />
                 <x-type-badge :type="$testCase->type" />
+                <span class="badge {{ $testCase->approvalBadgeClass() }}">{{ $testCase->approvalLabel() }}</span>
                 @if ($testCase->hasRegression())
                     <span class="badge badge-failed">Regresi</span>
                 @endif
@@ -53,6 +54,59 @@
 
     <div class="detail-layout">
         <div class="detail-main">
+            @php
+                $canReviewCase = auth()->user()->isAdmin() || ($testCase->test_project_id && in_array(auth()->user()->projectRole($testCase->test_project_id), ['approver', 'admin'], true));
+            @endphp
+            <div class="card">
+                <div class="card-header">
+                    <div>
+                        <h2>Approval Test Case</h2>
+                        <p>Test case harus berstatus Approved sebelum dipakai di ronde UAT dan release gate.</p>
+                    </div>
+                    <span class="badge {{ $testCase->approvalBadgeClass() }}">{{ $testCase->approvalLabel() }}</span>
+                </div>
+                <div class="card-body">
+                    @error('approval')<div class="error-text" style="margin-bottom:8px">{{ $message }}</div>@enderror
+                    @error('review_notes')<div class="error-text" style="margin-bottom:8px">{{ $message }}</div>@enderror
+
+                    @if ($testCase->submitted_at)
+                        <div class="small muted">Diajukan oleh {{ $testCase->submitter?->name ?? '—' }} · {{ $testCase->submitted_at->format('d/m/Y H:i') }}</div>
+                    @endif
+                    @if ($testCase->reviewed_at)
+                        <div class="small muted">Direview oleh {{ $testCase->reviewer?->name ?? '—' }} · {{ $testCase->reviewed_at->format('d/m/Y H:i') }}</div>
+                    @endif
+                    @if ($testCase->review_notes)
+                        <div class="alert alert-info mt-2"><div><strong>Catatan review:</strong> {{ $testCase->review_notes }}</div></div>
+                    @endif
+
+                    <div class="flex mt-3" style="gap:8px;flex-wrap:wrap">
+                        @can('update', $testCase)
+                            @if (in_array($testCase->approval_status, [\App\Models\TestCase::APPROVAL_DRAFT, \App\Models\TestCase::APPROVAL_REJECTED], true))
+                                <form method="POST" action="{{ route('test-cases.approval.submit', $testCase) }}">
+                                    @csrf
+                                    <button type="submit" class="btn btn-primary btn-sm">Ajukan untuk Review</button>
+                                </form>
+                            @endif
+                        @endcan
+
+                        @if ($testCase->approval_status === \App\Models\TestCase::APPROVAL_REVIEW && $canReviewCase)
+                            <form method="POST" action="{{ route('test-cases.approval.approve', $testCase) }}" class="flex" style="gap:6px;flex-wrap:wrap">
+                                @csrf
+                                <input type="text" name="review_notes" class="input" placeholder="Catatan persetujuan (opsional)" maxlength="2000" style="max-width:260px">
+                                <button type="submit" class="btn btn-primary btn-sm">Setujui</button>
+                            </form>
+                            <form method="POST" action="{{ route('test-cases.approval.reject', $testCase) }}" class="flex" style="gap:6px;flex-wrap:wrap">
+                                @csrf
+                                <input type="text" name="review_notes" class="input" placeholder="Catatan revisi (wajib)" maxlength="2000" required style="max-width:260px">
+                                <button type="submit" class="btn btn-danger btn-sm">Minta Revisi</button>
+                            </form>
+                        @elseif ($testCase->approval_status === \App\Models\TestCase::APPROVAL_REVIEW)
+                            <span class="small muted">Menunggu review oleh approver proyek atau admin.</span>
+                        @endif
+                    </div>
+                </div>
+            </div>
+
             <div class="card">
                 <div class="card-header">
                     <h2>Detail Skenario</h2>

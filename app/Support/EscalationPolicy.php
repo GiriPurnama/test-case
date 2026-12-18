@@ -44,6 +44,7 @@ class EscalationPolicy
                 'admin' => $users->merge(
                     User::query()->where('role', User::ROLE_ADMIN)->where('is_active', true)->get()
                 ),
+                'lead' => $users->merge(self::projectLeads($finding)),
                 default => $users,
             };
         }
@@ -53,5 +54,24 @@ class EscalationPolicy
         }
 
         return $users->filter()->unique('id')->values();
+    }
+
+    /**
+     * Lead proyek: anggota proyek dengan peran admin atau approver.
+     *
+     * @return Collection<int, User>
+     */
+    public static function projectLeads(UatFinding $finding): Collection
+    {
+        $project = $finding->effectiveProject();
+
+        if (! $project) {
+            return collect();
+        }
+
+        return $project->members()
+            ->wherePivotIn('role', ['admin', 'approver'])
+            ->where('users.is_active', true)
+            ->get();
     }
 }

@@ -12,7 +12,9 @@ use App\Models\TestCaseAudit;
 use App\Models\TestProject;
 use App\Models\UatCycle;
 use App\Models\User;
+use App\Services\AiClient;
 use App\Services\ChangeManagementNotifier;
+use App\Services\NotificationService;
 use App\Services\TestCaseRunRecorder;
 use App\Services\TestCaseVersionRecorder;
 use App\Services\TestCaseWebhook;
@@ -90,10 +92,13 @@ class TestCaseController extends Controller
                 'test_date' => Carbon::today(),
                 'type' => 'Positif',
                 'result' => TestCase::RESULT_NOT_RUN,
+                'approval_status' => TestCase::APPROVAL_DRAFT,
                 'no' => (int) TestCase::max('no') + 1,
             ]),
             'projects' => TestProject::query()->visibleTo(request()->user())->orderBy('name')->get(),
             'suites' => \App\Models\TestSuite::query()->with('project')->whereIn('test_project_id', TestProject::query()->visibleTo(request()->user())->pluck('id'))->orderBy('name')->get(),
+            'requirements' => Requirement::query()->orderBy('code')->get(['id', 'code', 'title', 'test_project_id']),
+            'aiReady' => app(AiClient::class)->isConfigured(),
         ]);
     }
 
@@ -106,6 +111,7 @@ class TestCaseController extends Controller
         $this->ensureSuiteBelongsToProject($data['test_suite_id'] ?? null, $data['test_project_id'] ?? null);
         $data['regression_flag'] = $request->boolean('regression_flag');
         $data['risk_level'] = $data['risk_level'] ?? 'medium';
+        $data['approval_status'] = TestCase::APPROVAL_DRAFT;
         $data['created_by'] = $request->user()->id;
         $data['updated_by'] = $request->user()->id;
 
@@ -133,11 +139,19 @@ class TestCaseController extends Controller
         $copy->evidence_original_name = null;
         $copy->created_by = null;
         $copy->updated_by = null;
+        $copy->approval_status = TestCase::APPROVAL_DRAFT;
+        $copy->submitted_by = null;
+        $copy->submitted_at = null;
+        $copy->reviewed_by = null;
+        $copy->reviewed_at = null;
+        $copy->review_notes = null;
 
         return view('test-cases.form', [
             'testCase' => $copy,
             'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
             'suites' => \App\Models\TestSuite::query()->with('project')->whereIn('test_project_id', TestProject::query()->visibleTo($request->user())->pluck('id'))->orderBy('name')->get(),
+            'requirements' => Requirement::query()->orderBy('code')->get(['id', 'code', 'title', 'test_project_id']),
+            'aiReady' => app(AiClient::class)->isConfigured(),
             'source' => $testCase,
         ]);
     }
@@ -176,6 +190,8 @@ class TestCaseController extends Controller
             'testCase' => $testCase,
             'projects' => TestProject::query()->visibleTo(request()->user())->orderBy('name')->get(),
             'suites' => \App\Models\TestSuite::query()->with('project')->whereIn('test_project_id', TestProject::query()->visibleTo(request()->user())->pluck('id'))->orderBy('name')->get(),
+            'requirements' => Requirement::query()->orderBy('code')->get(['id', 'code', 'title', 'test_project_id']),
+            'aiReady' => app(AiClient::class)->isConfigured(),
         ]);
     }
 
@@ -206,6 +222,27 @@ class TestCaseController extends Controller
         $this->ensureSuiteBelongsToProject($data['test_suite_id'] ?? null, $data['test_project_id'] ?? $testCase->test_project_id);
         $data['regression_flag'] = $request->boolean('regression_flag');
         $data['risk_level'] = $data['risk_level'] ?? $testCase->risk_level ?? 'medium';
+
+        // Perubahan isi test case yang sudah Approved mengembalikannya ke Draft.
+        if ($testCase->isApproved()) {
+            $contentFields = ['module', 'function_name', 'test_id', 'type', 'script_test', 'procedure_test', 'expected_result'];
+            $contentChanged = false;
+            foreach ($contentFields as $field) {
+                if (array_key_exists($field, $data) && (string) $data[$field] !== (string) $testCase->{$field}) {
+                    $contentChanged = true;
+                    break;
+                }
+            }
+            if ($contentChanged) {
+                $data['approval_status'] = TestCase::APPROVAL_DRAFT;
+                $data['submitted_by'] = null;
+                $data['submitted_at'] = null;
+                $data['reviewed_by'] = null;
+                $data['reviewed_at'] = null;
+                $data['review_notes'] = null;
+            }
+        }
+
         $changes = TestCaseAuditLogger::diff($testCase, $data);
         $data['updated_by'] = $request->user()->id;
 
@@ -289,6 +326,180 @@ class TestCaseController extends Controller
 
         return redirect()->route('test-cases.index')
             ->with('status', 'Test case berhasil dihapus (arsip, dapat dipulihkan admin).');
+    }
+
+    /**
+     * Antrian test case yang menunggu review.
+     */
+    public function reviewQueue(Request $request): View
+    {
+        $cases = TestCase::query()
+            ->visibleTo($request->user())
+            ->with(['project', 'submitter', 'creator'])
+            ->whereIn('approval_status', [TestCase::APPROVAL_REVIEW, TestCase::APPROVAL_REJECTED])
+            ->orderByRaw("case when approval_status = 'review' then 0 else 1 end")
+            ->orderByDesc('submitted_at')
+            ->orderByDesc('id')
+            ->paginate(20);
+
+        return view('test-cases.review', [
+            'cases' => $cases,
+            'canReview' => $request->user()->isAdmin() || in_array($request->user()->role, ['tester', 'admin'], true),
+        ]);
+    }
+
+    /**
+     * Ajukan test case untuk review/approval.
+     */
+    public function submitReview(Request $request, TestCase $testCase, NotificationService $notifications): RedirectResponse
+    {
+        $this->authorize('update', $testCase);
+
+        if (! in_array($testCase->approval_status, [TestCase::APPROVAL_DRAFT, TestCase::APPROVAL_REJECTED], true)) {
+            return back()->withErrors(['approval' => 'Test case ini sudah diajukan atau sudah disetujui.']);
+        }
+
+        $previous = $testCase->approval_status;
+        $testCase->update([
+            'approval_status' => TestCase::APPROVAL_REVIEW,
+            'submitted_by' => $request->user()->id,
+            'submitted_at' => now(),
+            'reviewed_by' => null,
+            'reviewed_at' => null,
+            'updated_by' => $request->user()->id,
+        ]);
+
+        TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, [
+            'Approval' => ['old' => TestCase::APPROVAL_STATUSES[$previous] ?? $previous, 'new' => TestCase::APPROVAL_STATUSES[TestCase::APPROVAL_REVIEW]],
+        ]);
+
+        $recipients = $this->reviewers($testCase)->reject(fn (User $user) => $user->id === $request->user()->id);
+
+        $notifications->notifyMany(
+            $recipients,
+            'test_case_approval',
+            'Test case menunggu review: '.($testCase->test_id ?: '#'.$testCase->id),
+            ($testCase->module ?: '-').' · '.($testCase->function_name ?: $testCase->script_test),
+            route('test-cases.show', $testCase),
+        );
+
+        return back()->with('status', 'Test case diajukan untuk review.');
+    }
+
+    /**
+     * Setujui test case.
+     */
+    public function approve(Request $request, TestCase $testCase, NotificationService $notifications): RedirectResponse
+    {
+        $this->authorizeReviewer($request, $testCase);
+
+        if ($testCase->approval_status !== TestCase::APPROVAL_REVIEW) {
+            return back()->withErrors(['approval' => 'Hanya test case berstatus Menunggu Review yang dapat disetujui.']);
+        }
+
+        $data = $request->validate(['review_notes' => ['nullable', 'string', 'max:2000']]);
+
+        $testCase->update([
+            'approval_status' => TestCase::APPROVAL_APPROVED,
+            'reviewed_by' => $request->user()->id,
+            'reviewed_at' => now(),
+            'review_notes' => $data['review_notes'] ?? null,
+            'updated_by' => $request->user()->id,
+        ]);
+
+        TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, [
+            'Approval' => ['old' => TestCase::APPROVAL_STATUSES[TestCase::APPROVAL_REVIEW], 'new' => TestCase::APPROVAL_STATUSES[TestCase::APPROVAL_APPROVED]],
+        ]);
+
+        $this->notifyApprovalResult($testCase, $request->user()->id, 'Test case disetujui: ', $notifications);
+
+        return back()->with('status', 'Test case disetujui.');
+    }
+
+    /**
+     * Tolak test case dan minta revisi.
+     */
+    public function reject(Request $request, TestCase $testCase, NotificationService $notifications): RedirectResponse
+    {
+        $this->authorizeReviewer($request, $testCase);
+
+        if ($testCase->approval_status !== TestCase::APPROVAL_REVIEW) {
+            return back()->withErrors(['approval' => 'Hanya test case berstatus Menunggu Review yang dapat diminta revisi.']);
+        }
+
+        $data = $request->validate(['review_notes' => ['required', 'string', 'max:2000']], [
+            'review_notes.required' => 'Tuliskan catatan revisi untuk pembuat test case.',
+        ]);
+
+        $testCase->update([
+            'approval_status' => TestCase::APPROVAL_REJECTED,
+            'reviewed_by' => $request->user()->id,
+            'reviewed_at' => now(),
+            'review_notes' => $data['review_notes'],
+            'updated_by' => $request->user()->id,
+        ]);
+
+        TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, [
+            'Approval' => ['old' => TestCase::APPROVAL_STATUSES[TestCase::APPROVAL_REVIEW], 'new' => TestCase::APPROVAL_STATUSES[TestCase::APPROVAL_REJECTED]],
+        ]);
+
+        $this->notifyApprovalResult($testCase, $request->user()->id, 'Test case perlu revisi: ', $notifications);
+
+        return back()->with('status', 'Test case dikembalikan untuk revisi.');
+    }
+
+    private function authorizeReviewer(Request $request, TestCase $testCase): void
+    {
+        $user = $request->user();
+
+        if ($user->isAdmin()) {
+            return;
+        }
+
+        $project = $testCase->project;
+
+        if ($project) {
+            abort_unless(in_array($user->projectRole($project->id), ['approver', 'admin'], true), 403, 'Hanya approver proyek atau admin yang dapat mereview test case.');
+
+            return;
+        }
+
+        abort_unless(in_array($user->role, ['tester', 'admin'], true), 403, 'Hanya approver atau admin yang dapat mereview test case.');
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, User>
+     */
+    private function reviewers(TestCase $testCase)
+    {
+        $users = User::query()->where('role', User::ROLE_ADMIN)->where('is_active', true)->get();
+
+        if ($testCase->test_project_id) {
+            $project = TestProject::find($testCase->test_project_id);
+            if ($project) {
+                $users = $users->merge(
+                    $project->members()->wherePivotIn('role', ['approver', 'admin'])->where('users.is_active', true)->get()
+                );
+            }
+        }
+
+        return $users->filter()->unique('id')->values();
+    }
+
+    private function notifyApprovalResult(TestCase $testCase, int $actorId, string $prefix, NotificationService $notifications): void
+    {
+        $recipients = User::query()
+            ->whereIn('id', array_filter([$testCase->submitted_by, $testCase->created_by]))
+            ->where('id', '!=', $actorId)
+            ->get();
+
+        $notifications->notifyMany(
+            $recipients,
+            'test_case_approval',
+            $prefix.($testCase->test_id ?: '#'.$testCase->id),
+            $testCase->review_notes ?: ($testCase->module ?: '-'),
+            route('test-cases.show', $testCase),
+        );
     }
 
     private function ensureSuiteBelongsToProject(mixed $suiteId, mixed $projectId): void

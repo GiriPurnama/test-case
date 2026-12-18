@@ -194,6 +194,7 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
     Route::delete('/test-cases/{test_case}/comments/{comment}', [TestCaseCommentController::class, 'destroy'])->name('test-cases.comments.destroy');
 
     Route::get('/findings', [UatFindingController::class, 'index'])->name('findings.index');
+    Route::get('/findings/retest-tasks', [UatFindingController::class, 'retestTasks'])->name('findings.retest-tasks');
     Route::get('/findings/board', [UatFindingController::class, 'board'])->name('findings.board');
     Route::get('/findings/board/state', [UatFindingController::class, 'boardState'])->name('findings.board.state');
     Route::get('/findings/analytics', UatFindingAnalyticsController::class)->name('findings.analytics');
@@ -233,6 +234,7 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
     Route::middleware('not.developer')->group(function () {
         Route::get('/requirements', [RequirementController::class, 'index'])->name('requirements.index');
         Route::get('/requirements/rtm', [RequirementController::class, 'traceability'])->name('requirements.rtm');
+        Route::get('/requirements/rtm/pdf', [RequirementController::class, 'traceabilityPdf'])->name('requirements.rtm.pdf');
         Route::get('/requirements/{requirement}/edit', [RequirementController::class, 'edit'])->name('requirements.edit');
         Route::get('/requirements/import', [RequirementController::class, 'importForm'])->name('requirements.import');
         Route::post('/requirements/import', [RequirementController::class, 'importStore'])->name('requirements.import.store');
@@ -287,9 +289,14 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
 
     Route::get('/projects/{project}/activity', [\App\Http\Controllers\ProjectActivityController::class, 'index'])->name('projects.activity');
     Route::get('/releases', [\App\Http\Controllers\ReleaseController::class, 'index'])->name('releases.index');
+    Route::get('/releases/compare', [\App\Http\Controllers\ReleaseController::class, 'compare'])->name('releases.compare');
 
     Route::middleware('not.developer')->group(function () {
         Route::post('/releases', [\App\Http\Controllers\ReleaseController::class, 'store'])->name('releases.store');
+        Route::post('/releases/{release}/baseline', [\App\Http\Controllers\ReleaseController::class, 'freezeBaseline'])->name('releases.baseline.freeze');
+        Route::get('/releases/{release}/berita-acara', [\App\Http\Controllers\ReleaseController::class, 'beritaAcaraForm'])->name('releases.berita-acara');
+        Route::post('/releases/{release}/berita-acara', [\App\Http\Controllers\ReleaseController::class, 'beritaAcaraStore'])->name('releases.berita-acara.store');
+        Route::get('/releases/{release}/berita-acara/pdf', [\App\Http\Controllers\ReleaseController::class, 'beritaAcaraPdf'])->name('releases.berita-acara.pdf');
         Route::put('/releases/{release}', [\App\Http\Controllers\ReleaseController::class, 'update'])->name('releases.update');
         Route::post('/releases/{release}/release', [\App\Http\Controllers\ReleaseController::class, 'release'])->name('releases.release');
         Route::post('/releases/{release}/close', [\App\Http\Controllers\ReleaseController::class, 'close'])->name('releases.close');
@@ -337,7 +344,14 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
     Route::middleware('not.developer')->group(function () {
         Route::get('/test-cases/create', [TestCaseController::class, 'create'])->name('test-cases.create');
         Route::post('/test-cases', [TestCaseController::class, 'store'])->name('test-cases.store');
+        Route::get('/test-cases/review', [TestCaseController::class, 'reviewQueue'])->name('test-cases.review');
+        Route::post('/test-cases/{test_case}/approval/submit', [TestCaseController::class, 'submitReview'])->name('test-cases.approval.submit');
+        Route::post('/test-cases/{test_case}/approval/approve', [TestCaseController::class, 'approve'])->name('test-cases.approval.approve');
+        Route::post('/test-cases/{test_case}/approval/reject', [TestCaseController::class, 'reject'])->name('test-cases.approval.reject');
+        Route::post('/test-cases/ai-generate', [\App\Http\Controllers\AiAssistantController::class, 'generateTestCase'])->name('ai.test-case');
     });
+
+    Route::post('/ai/similar-findings', [\App\Http\Controllers\AiAssistantController::class, 'similarFindings'])->name('ai.similar-findings');
 
     Route::get('/test-cases', [TestCaseController::class, 'index'])->name('test-cases.index');
     Route::get('/test-cases/{test_case}', [TestCaseController::class, 'show'])->name('test-cases.show');

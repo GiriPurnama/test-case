@@ -12,7 +12,7 @@ class MiniMaxClient
 {
     public function isConfigured(): bool
     {
-        return filled(config('services.minimax.key'));
+        return filled(config('services.minimax.key')) || app(AiClient::class)->isConfigured();
     }
 
     /**
@@ -23,7 +23,17 @@ class MiniMaxClient
         $key = (string) config('services.minimax.key');
 
         if ($key === '') {
-            throw new RuntimeException('MINIMAX_API_KEY belum diisi pada .env.');
+            $ai = app(AiClient::class);
+
+            if ($ai->isConfigured()) {
+                return $ai->chat(
+                    'Anda adalah technical writer berpengalaman. Tulis panduan penggunaan aplikasi dalam bahasa Indonesia yang jelas, ringkas, dan berurutan. Jangan memakai markdown, bullet bertanda, atau penjelasan pembuka/penutup.',
+                    $this->prompt($case),
+                    800,
+                );
+            }
+
+            throw new RuntimeException('AI belum dikonfigurasi. Isi AI_API_KEY dan AI_BASE_URL (atau MINIMAX_API_KEY) pada .env.');
         }
 
         $model = (string) config('services.minimax.model', 'MiniMax-M3');

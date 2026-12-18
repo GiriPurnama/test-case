@@ -35,6 +35,12 @@
                         @error('description')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
 
+                    <div class="field col-12">
+                        <button type="button" id="aiSimilarBtn" class="btn btn-secondary btn-sm">Cari Temuan Mirip</button>
+                        <span class="small muted" id="aiSimilarStatus" role="status" aria-live="polite" style="margin-left:8px"></span>
+                        <div id="aiSimilarResults" class="mt-2"></div>
+                    </div>
+
                     <div class="field col-6">
                         <label for="reproduction_steps">Langkah Reproduksi</label>
                         <textarea id="reproduction_steps" name="reproduction_steps" rows="4" class="textarea @error('reproduction_steps') is-invalid @enderror" placeholder="1. Buka halaman&#10;2. Klik&#10;3. Hasil">{{ old('reproduction_steps', $finding->reproduction_steps) }}</textarea>
@@ -377,5 +383,56 @@
 
             render();
         });
+    </script>
+
+    <script>
+        (function () {
+            var btn = document.getElementById('aiSimilarBtn');
+            var status = document.getElementById('aiSimilarStatus');
+            var results = document.getElementById('aiSimilarResults');
+            if (!btn) return;
+
+            btn.addEventListener('click', function () {
+                var title = document.getElementById('title').value.trim();
+                var description = document.getElementById('description').value.trim();
+                if (!title) {
+                    status.textContent = 'Isi Judul Temuan terlebih dahulu.';
+                    return;
+                }
+                btn.disabled = true;
+                status.textContent = 'Mencari temuan mirip…';
+                results.innerHTML = '';
+                var token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+                fetch(@json(route('ai.similar-findings')), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': token },
+                    body: JSON.stringify({
+                        title: title,
+                        description: description,
+                        exclude_id: @json($finding->exists ? $finding->id : null)
+                    })
+                }).then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+                .then(function (result) {
+                    if (!result.ok) { throw new Error(result.data.message || 'Gagal mencari temuan mirip.'); }
+                    var matches = result.data.matches || [];
+                    if (!matches.length) {
+                        status.textContent = 'Tidak ada temuan mirip yang ditemukan.';
+                        return;
+                    }
+                    status.textContent = matches.length + ' temuan mirip ditemukan (' + (result.data.source === 'ai' ? 'AI' : 'kata kunci') + ').';
+                    var html = '<div class="table-wrap"><table class="data"><thead><tr><th>Kemiripan</th><th>Temuan</th><th>Status</th><th>Alasan</th></tr></thead><tbody>';
+                    matches.forEach(function (m) {
+                        html += '<tr><td><span class="badge badge-blocked">' + m.score + '%</span></td>'
+                            + '<td><a href="' + m.url + '" target="_blank" rel="noopener">' + m.title.replace(/</g, '&lt;') + '</a></td>'
+                            + '<td>' + m.status_label + ' · ' + m.severity + '</td>'
+                            + '<td class="small">' + (m.reason || '').replace(/</g, '&lt;') + '</td></tr>';
+                    });
+                    html += '</tbody></table></div>';
+                    results.innerHTML = html;
+                }).catch(function (error) {
+                    status.textContent = error.message;
+                }).finally(function () { btn.disabled = false; });
+            });
+        })();
     </script>
 @endpush

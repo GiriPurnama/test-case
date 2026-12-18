@@ -121,6 +121,48 @@ class RequirementController extends Controller
 
     public function traceability(Request $request): View
     {
+        [$requirements, $coverage, $projectId, $cycleId] = $this->rtmData($request);
+
+        return view('requirements.rtm', [
+            'requirements' => $requirements,
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
+            'cycles' => UatCycle::query()->orderByDesc('id')->get(['id', 'name', 'status']),
+            'projectId' => $projectId,
+            'cycleId' => $cycleId,
+            'coverage' => $coverage,
+        ]);
+    }
+
+    /**
+     * Ekspor matriks keterlacakan ke PDF.
+     */
+    public function traceabilityPdf(Request $request)
+    {
+        [$requirements, $coverage, $projectId, $cycleId] = $this->rtmData($request);
+
+        $project = $projectId ? TestProject::find($projectId) : null;
+        $cycle = $cycleId ? UatCycle::find($cycleId) : null;
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('requirements.rtm-pdf', [
+            'requirements' => $requirements,
+            'coverage' => $coverage,
+            'project' => $project,
+            'cycle' => $cycle,
+            'generatedAt' => now(),
+        ])->setPaper('a4', 'landscape');
+
+        return response()->streamDownload(
+            fn () => print ($pdf->output()),
+            'requirement-traceability-'.now()->format('Ymd-His').'.pdf',
+            ['Content-Type' => 'application/pdf'],
+        );
+    }
+
+    /**
+     * @return array{0: \Illuminate\Support\Collection<int, Requirement>, 1: array<string, mixed>, 2: ?int, 3: ?int}
+     */
+    private function rtmData(Request $request): array
+    {
         $projectId = $request->filled('project_id') ? (int) $request->query('project_id') : null;
         $cycleId = $request->filled('cycle_id') ? (int) $request->query('cycle_id') : null;
 
@@ -145,13 +187,9 @@ class RequirementController extends Controller
         $passed = $requirements->filter(fn (Requirement $requirement) => $requirement->testCases->isNotEmpty() && $requirement->testCases->every(fn ($case) => $case->result === TestCase::RESULT_PASSED))->count();
         $total = $requirements->count();
 
-        return view('requirements.rtm', [
-            'requirements' => $requirements,
-            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
-            'cycles' => UatCycle::query()->orderByDesc('id')->get(['id', 'name', 'status']),
-            'projectId' => $projectId,
-            'cycleId' => $cycleId,
-            'coverage' => [
+        return [
+            $requirements,
+            [
                 'total' => $total,
                 'linked' => $covered,
                 'executed' => $executed,
@@ -160,7 +198,9 @@ class RequirementController extends Controller
                 'percent_executed' => $total > 0 ? round($executed / $total * 100, 1) : 0.0,
                 'percent_passed' => $total > 0 ? round($passed / $total * 100, 1) : 0.0,
             ],
-        ]);
+            $projectId,
+            $cycleId,
+        ];
     }
 
     public function importForm(Request $request): View

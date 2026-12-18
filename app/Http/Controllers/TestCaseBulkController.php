@@ -215,13 +215,21 @@ class TestCaseBulkController extends Controller
             'cycle_id.exists' => 'Ronde UAT yang dipilih tidak ditemukan.',
         ]);
 
-        $testCases = $this->selectedTestCases($request)
+        $selected = $this->selectedTestCases($request)
             ->filter(fn (TestCase $case) => $request->user()->can('update', $case))
             ->values();
 
-        if ($testCases->isEmpty()) {
+        if ($selected->isEmpty()) {
             return back()->withInput()->withErrors([
                 'ids' => 'Pilih minimal satu test case terlebih dahulu.',
+            ]);
+        }
+
+        $testCases = $selected->filter(fn (TestCase $case) => $case->isApproved())->values();
+
+        if ($testCases->isEmpty()) {
+            return back()->withInput()->withErrors([
+                'ids' => 'Hanya test case berstatus Approved yang dapat ditambahkan ke ronde UAT.',
             ]);
         }
 
@@ -233,7 +241,10 @@ class TestCaseBulkController extends Controller
 
         $cycle->testCases()->syncWithoutDetaching($testCases->pluck('id')->all());
 
-        return back()->with('status', "{$testCases->count()} test case ditambahkan ke ronde {$cycle->name}.");
+        $skipped = $selected->count() - $testCases->count();
+
+        return back()->with('status', "{$testCases->count()} test case ditambahkan ke ronde {$cycle->name}."
+            .($skipped > 0 ? " {$skipped} test case dilewati karena belum Approved." : ''));
     }
 
     /**

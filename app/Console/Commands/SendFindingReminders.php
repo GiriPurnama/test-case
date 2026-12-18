@@ -2,8 +2,8 @@
 
 namespace App\Console\Commands;
 
-use App\Mail\FindingReminder;
 use App\Models\UatFinding;
+use App\Models\User;
 use App\Services\NotificationService;
 use App\Support\EscalationPolicy;
 use Illuminate\Console\Command;
@@ -15,7 +15,7 @@ class SendFindingReminders extends Command
         {--date= : Tanggal acuan (Y-m-d), default hari ini}
         {--days=2 : Kirim untuk temuan yang jatuh tempo dalam N hari ke depan}';
 
-    protected $description = 'Kirim pengingat SLA temuan UAT yang mendekati atau melewati target';
+    protected $description = 'Kirim pengingat SLA temuan UAT yang mendekati atau melewati target, beserta eskalasi ke lead proyek';
 
     public function handle(NotificationService $notifications): int
     {
@@ -30,6 +30,7 @@ class SendFindingReminders extends Command
         }
 
         $threshold = $date->copy()->addDays(max(0, (int) $this->option('days')));
+        $escalateAfterDays = max(0, (int) config('uat.escalate_after_days', 2));
 
         $findings = UatFinding::query()
             ->open()
@@ -45,36 +46,55 @@ class SendFindingReminders extends Command
             return self::SUCCESS;
         }
 
-        $sent = 0;
+        $reminded = 0;
+        $escalated = 0;
 
-        foreach ($findings->groupBy('assignee_id') as $group) {
-            $recipients = $group
-                ->flatMap(fn (UatFinding $finding) => EscalationPolicy::recipients($finding, $date))
-                ->unique('id')
-                ->values();
+        foreach ($findings as $finding) {
+            $isOverdue = $finding->due_date->lt($date);
+            $overdueDays = $isOverdue ? (int) $finding->due_date->diffInDays($date) : 0;
 
-            if ($recipients->isEmpty()) {
+            if (! $isOverdue) {
                 continue;
             }
 
-            $escalateAfterDays = max(0, (int) config('uat.escalate_after_days', 2));
+            // 1) Pengingat ke assignee (maksimal sekali per hari).
+            $alreadyRemindedToday = $finding->sla_reminded_at
+                && $finding->sla_reminded_at->copy()->startOfDay()->equalTo($date);
 
-            $escalated = $group->contains(fn (UatFinding $finding) => $finding->due_date
-                && $finding->due_date->lt($date->copy()->subDays($escalateAfterDays)));
+            if (! $alreadyRemindedToday && $finding->assignee) {
+                $notifications->notify(
+                    $finding->assignee,
+                    'sla_reminder',
+                    'Temuan melewati target: '.$finding->title,
+                    'Terlambat '.$overdueDays.' hari dari target '.$finding->due_date->format('d/m/Y').'. Segera tindak lanjuti.',
+                    route('findings.show', $finding),
+                );
 
-            $notifications->notifyMany(
-                $recipients,
-                'digest',
-                'Pengingat SLA temuan UAT',
-                $group->count().' temuan mendekati atau melewati target.',
-                route('findings.index', ['status' => 'terbuka']),
-                new FindingReminder($group, $date, $escalated),
-            );
+                $finding->forceFill(['sla_reminded_at' => now()])->saveQuietly();
+                $reminded++;
+            }
 
-            $sent++;
+            // 2) Eskalasi ke lead proyek dan admin setelah melewati batas eskalasi.
+            if ($overdueDays > $escalateAfterDays && ! $finding->sla_escalated_at) {
+                $admins = User::query()->where('role', User::ROLE_ADMIN)->where('is_active', true)->get();
+                $recipients = EscalationPolicy::projectLeads($finding)->merge($admins)->unique('id')->values();
+
+                if ($recipients->isNotEmpty()) {
+                    $notifications->notifyMany(
+                        $recipients,
+                        'sla_escalation',
+                        'Eskalasi SLA: '.$finding->title,
+                        'Temuan terlambat '.$overdueDays.' hari (target '.$finding->due_date->format('d/m/Y').'). PIC: '.($finding->assignee?->name ?? '-').'.',
+                        route('findings.show', $finding),
+                    );
+
+                    $finding->forceFill(['sla_escalated_at' => now()])->saveQuietly();
+                    $escalated++;
+                }
+            }
         }
 
-        $this->info("Pengingat temuan dikirim untuk {$findings->count()} temuan ({$sent} grup).");
+        $this->info("Pengingat SLA dikirim untuk {$findings->count()} temuan ({$reminded} pengingat, {$escalated} eskalasi).");
 
         return self::SUCCESS;
     }

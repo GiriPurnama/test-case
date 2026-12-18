@@ -82,6 +82,9 @@ class AppServiceProvider extends ServiceProvider
             'webhook_url' => 'uat.webhook_url',
             'finding_webhook_url' => 'uat.finding_webhook_url',
             'minimax_api_key' => 'services.minimax.key',
+            'ai_api_key' => 'services.ai.key',
+            'ai_base_url' => 'services.ai.base_url',
+            'ai_model' => 'services.ai.model',
             'issue_tracker_url' => 'uat.issue_tracker_url',
             'issue_tracker_token' => 'uat.issue_tracker_token',
         ];

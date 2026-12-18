@@ -10,6 +10,7 @@
             <p>Rilis hanya dapat ditandai Dirilis jika tidak ada temuan tinggi/kritis terbuka dan tidak ada test case Failed (admin dapat override dengan snapshot gate).</p>
         </div>
         <div class="page-actions">
+            <a href="{{ route('releases.compare', array_filter(['project_id' => $projectId])) }}" class="btn btn-secondary">Bandingkan Rilis</a>
             <a href="{{ route('projects.index') }}" class="btn btn-secondary">Daftar Proyek</a>
         </div>
     </div>
@@ -111,6 +112,11 @@
                             <td>
                                 <div class="cell-title">{{ $release->name }}</div>
                                 <div class="cell-sub">{{ $release->version ?: '—' }} · dibuat {{ $release->creator?->name ?? '—' }}</div>
+                                @if ($release->hasBaseline())
+                                    <div class="cell-sub">Baseline dibekukan {{ $release->baseline_frozen_at->format('d/m/Y H:i') }}</div>
+                                @else
+                                    <div class="cell-sub">Baseline belum dibekukan</div>
+                                @endif
                             </td>
                             <td class="cell-muted">{{ $release->project?->name ?? '—' }}</td>
                             <td class="cell-muted">{{ $release->environment ?: '—' }}</td>
@@ -129,6 +135,15 @@
                             <td class="cell-muted nowrap">{{ $release->target_date?->format('d/m/Y') ?? '—' }}</td>
                             <td>
                                 <div class="actions">
+                                    @if (! auth()->user()->isDeveloper() && ! $release->hasBaseline() && auth()->user()->projectRole($release->test_project_id) !== 'viewer')
+                                        <form method="POST" action="{{ route('releases.baseline.freeze', $release) }}" data-confirm="Bekukan baseline test case untuk rilis {{ $release->name }}?">
+                                            @csrf
+                                            <button type="submit" class="btn btn-secondary btn-sm">Bekukan Baseline</button>
+                                        </form>
+                                    @endif
+                                    @if (! auth()->user()->isDeveloper() && $release->isReleased() && auth()->user()->projectRole($release->test_project_id) !== 'viewer')
+                                        <a href="{{ route('releases.berita-acara', $release) }}" class="btn btn-secondary btn-sm">Berita Acara</a>
+                                    @endif
                                     @if (! auth()->user()->isDeveloper() && ! $release->isReleased() && auth()->user()->projectRole($release->test_project_id) !== 'viewer')
                                         <form method="POST" action="{{ route('releases.release', $release) }}" data-confirm="Tandai rilis {{ $release->name }} sebagai Dirilis?">
                                             @csrf

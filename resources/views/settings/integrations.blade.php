@@ -83,6 +83,16 @@
                             </td>
                         </tr>
                         <tr>
+                            <td class="cell-title">AI (generik)</td>
+                            <td>
+                                <span class="badge {{ $effective['ai_api_key'] ? 'badge-passed' : 'badge-neutral' }}">
+                                    {{ $effective['ai_api_key'] ? 'Siap' : 'Belum diisi' }}
+                                </span>
+                            </td>
+                            <td class="cell-muted" style="word-break:break-all">{{ $effective['ai_api_key'] ? ($effective['ai_model'] ?: '—').' · '.($effective['ai_base_url'] ?: '—') : '—' }}</td>
+                            <td></td>
+                        </tr>
+                        <tr>
                             <td class="cell-title">Kunci MiniMax</td>
                             <td>
                                 <span class="badge {{ $effective['minimax_api_key'] ? 'badge-passed' : 'badge-neutral' }}">
@@ -138,6 +148,25 @@
                         <input id="api_token" type="password" name="api_token" class="input @error('api_token') is-invalid @enderror" placeholder="Biarkan kosong untuk tidak mengubah" autocomplete="new-password">
                         <div class="hint">Dipakai header <span class="mono">X-Api-Token</span> pada endpoint /api.</div>
                         @error('api_token')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field">
+                        <label for="ai_api_key">Kunci API AI (generik)</label>
+                        <input id="ai_api_key" type="password" name="ai_api_key" class="input @error('ai_api_key') is-invalid @enderror" placeholder="Biarkan kosong untuk tidak mengubah" autocomplete="new-password">
+                        <div class="hint">Dipakai untuk generate test case dan pencarian temuan mirip. Bisa memakai OpenAI, OpenRouter, Groq, DeepSeek, Ollama, dan endpoint lain yang kompatibel.</div>
+                        @error('ai_api_key')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field">
+                        <label for="ai_base_url">URL Dasar AI</label>
+                        <input id="ai_base_url" type="url" name="ai_base_url" class="input @error('ai_base_url') is-invalid @enderror" placeholder="https://api.openai.com/v1">
+                        @error('ai_base_url')<div class="error-text">{{ $message }}</div>@enderror
+                    </div>
+
+                    <div class="field">
+                        <label for="ai_model">Model AI</label>
+                        <input id="ai_model" type="text" name="ai_model" class="input @error('ai_model') is-invalid @enderror" placeholder="gpt-4o-mini">
+                        @error('ai_model')<div class="error-text">{{ $message }}</div>@enderror
                     </div>
 
                     <div class="field">

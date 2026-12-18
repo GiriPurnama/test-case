@@ -94,6 +94,7 @@ class DashboardController extends Controller
             'testerWorkload' => $this->testerWorkload($user),
             'developerWorkload' => $this->developerWorkload(),
             'activeCycles' => $this->activeCycles(),
+            'attentionFindings' => $this->attentionFindings($user),
         ]);
     }
 
@@ -128,6 +129,25 @@ class DashboardController extends Controller
             'executed' => $executed,
             'pass_rate' => $executed > 0 ? round($passed / $executed * 100, 1) : 0,
         ];
+    }
+
+    /**
+     * Temuan yang perlu perhatian: melewati target atau sudah dieskalasi.
+     */
+    private function attentionFindings(User $user): Collection
+    {
+        return UatFinding::query()
+            ->visibleTo($user)
+            ->open()
+            ->whereNotNull('due_date')
+            ->where(function ($query) {
+                $query->whereDate('due_date', '<', now()->toDateString())
+                    ->orWhereNotNull('sla_escalated_at');
+            })
+            ->with(['assignee', 'project'])
+            ->orderBy('due_date')
+            ->limit(8)
+            ->get();
     }
 
     /**

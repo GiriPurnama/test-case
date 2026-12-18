@@ -111,6 +111,10 @@ class UatFinding extends Model
         'retest_date',
         'retest_build',
         'retest_outcome',
+        'retest_assignee_id',
+        'retest_task_status',
+        'sla_reminded_at',
+        'sla_escalated_at',
         'uat_cycle_id',
         'requirement_id',
         'closed_at',
@@ -133,6 +137,8 @@ class UatFinding extends Model
             'triaged_at' => 'datetime',
             'rejected_at' => 'datetime',
             'retest_scheduled_at' => 'datetime',
+            'sla_reminded_at' => 'datetime',
+            'sla_escalated_at' => 'datetime',
             'issue_pushed_at' => 'datetime',
             'custom_fields' => 'array',
             'estimated_mandays' => 'float',
@@ -228,6 +234,16 @@ class UatFinding extends Model
     public function audits(): HasMany
     {
         return $this->hasMany(UatFindingAudit::class)->latest();
+    }
+
+    public function retests(): HasMany
+    {
+        return $this->hasMany(FindingRetest::class)->latest('id');
+    }
+
+    public function retestAssignee(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'retest_assignee_id');
     }
 
     public function isSyncedToTracker(): bool

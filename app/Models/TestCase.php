@@ -42,6 +42,21 @@ class TestCase extends Model
         'Negatif',
     ];
 
+    public const APPROVAL_DRAFT = 'draft';
+
+    public const APPROVAL_REVIEW = 'review';
+
+    public const APPROVAL_APPROVED = 'approved';
+
+    public const APPROVAL_REJECTED = 'rejected';
+
+    public const APPROVAL_STATUSES = [
+        self::APPROVAL_DRAFT => 'Draft',
+        self::APPROVAL_REVIEW => 'Menunggu Review',
+        self::APPROVAL_APPROVED => 'Approved',
+        self::APPROVAL_REJECTED => 'Perlu Revisi',
+    ];
+
     protected $fillable = [
         'test_project_id',
         'test_suite_id',
@@ -62,6 +77,12 @@ class TestCase extends Model
         'datasets',
         'expected_result',
         'result',
+        'approval_status',
+        'submitted_by',
+        'submitted_at',
+        'reviewed_by',
+        'reviewed_at',
+        'review_notes',
         'actual_result',
         'tester_name',
         'tester_id',
@@ -79,6 +100,8 @@ class TestCase extends Model
         return [
             'test_date' => 'date',
             'assigned_at' => 'datetime',
+            'submitted_at' => 'datetime',
+            'reviewed_at' => 'datetime',
             'version' => 'integer',
             'regression_flag' => 'boolean',
             'datasets' => 'array',
@@ -348,6 +371,37 @@ class TestCase extends Model
     public function hasEvidenceFile(): bool
     {
         return $this->evidences()->exists();
+    }
+
+    public function submitter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'submitted_by');
+    }
+
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    public function approvalLabel(): string
+    {
+        return self::APPROVAL_STATUSES[$this->approval_status ?? self::APPROVAL_APPROVED]
+            ?? ucfirst((string) $this->approval_status);
+    }
+
+    public function isApproved(): bool
+    {
+        return ($this->approval_status ?? self::APPROVAL_APPROVED) === self::APPROVAL_APPROVED;
+    }
+
+    public function approvalBadgeClass(): string
+    {
+        return match ($this->approval_status ?? self::APPROVAL_APPROVED) {
+            self::APPROVAL_APPROVED => 'badge-passed',
+            self::APPROVAL_REVIEW => 'badge-blocked',
+            self::APPROVAL_REJECTED => 'badge-failed',
+            default => 'badge-neutral',
+        };
     }
 
     /**

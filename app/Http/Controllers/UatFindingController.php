@@ -6,6 +6,7 @@ use App\Events\FindingActivity;
 use App\Exports\FindingsExport;
 use App\Http\Requests\StoreFindingRequest;
 use App\Http\Requests\UpdateFindingRequest;
+use App\Models\FindingRetest;
 use App\Models\ProjectPhase;
 use App\Models\Requirement;
 use App\Models\SavedFindingView;
@@ -214,7 +215,7 @@ class UatFindingController extends Controller
         $this->authorizeProject($finding);
         $this->authorizeFindingAccess($finding);
 
-        $finding->load(['testCase', 'assignee', 'project.members', 'attachments.uploader', 'audits.user', 'comments.user', 'tags', 'watchers']);
+        $finding->load(['testCase', 'assignee', 'retestAssignee', 'project.members', 'attachments.uploader', 'audits.user', 'comments.user', 'tags', 'watchers', 'retests.tester']);
 
         $duplicates = UatFinding::query()
             ->visibleTo(request()->user())
@@ -567,9 +568,20 @@ class UatFindingController extends Controller
 
         app(TestCaseWebhook::class)->notify($testCase->fresh(), 'test_case.run');
 
+        FindingRetest::create([
+            'uat_finding_id' => $finding->id,
+            'test_case_id' => $testCase->id,
+            'result' => $data['result'],
+            'notes' => $data['notes'] ?? null,
+            'retest_build' => $data['retest_build'] ?? null,
+            'test_date' => $data['test_date'] ?? now()->toDateString(),
+            'tester_id' => $request->user()->id,
+        ]);
+
         if ($data['result'] === TestCase::RESULT_PASSED) {
             $finding->retest_build = $data['retest_build'] ?? $finding->retest_build;
             $finding->retest_outcome = 'lulus';
+            $finding->retest_task_status = 'done';
             $finding->save();
             $states->changeStatus($finding, 'selesai', $request->user(), [
                 'retest_date' => $data['test_date'] ?? null,
@@ -578,6 +590,7 @@ class UatFindingController extends Controller
             // Hasil uji ulang gagal: kembalikan ke developer dengan alasan penolakan.
             $finding->retest_build = $data['retest_build'] ?? $finding->retest_build;
             $finding->retest_outcome = 'gagal';
+            $finding->retest_task_status = 'done';
             $finding->save();
             $states->changeStatus($finding, 'perlu_diperbaiki', $request->user(), [
                 'rejection_reason' => $data['notes'] ?? 'Uji ulang gagal.',
@@ -603,6 +616,30 @@ class UatFindingController extends Controller
 
         return redirect()->route('findings.index')
             ->with('status', 'Temuan berhasil dihapus dan dapat dikembalikan dari Recycle Bin.');
+    }
+
+    /**
+     * Daftar tugas uji ulang untuk temuan berstatus Siap Diuji.
+     */
+    public function retestTasks(Request $request): View
+    {
+        $user = $request->user();
+
+        $findings = UatFinding::query()
+            ->visibleTo($user)
+            ->where('status', 'siap_uji')
+            ->when(! $user->isAdmin(), function ($query) use ($user) {
+                $query->where(function ($inner) use ($user) {
+                    $inner->where('retest_assignee_id', $user->id)
+                        ->orWhereNull('retest_assignee_id');
+                });
+            })
+            ->with(['testCase', 'assignee', 'retestAssignee', 'project'])
+            ->orderBy('retest_date')
+            ->orderBy('due_date')
+            ->paginate(20);
+
+        return view('findings.retest-tasks', ['findings' => $findings]);
     }
 
     /**

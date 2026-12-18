@@ -48,8 +48,14 @@ class FindingStateService
             $updates['ready_at'] = $finding->ready_at ?? now();
             $updates['retest_scheduled_at'] = $extra['retest_scheduled_at'] ?? now();
             $updates['retest_date'] = $extra['retest_date'] ?? $this->defaultRetestDate();
+            $updates['retest_assignee_id'] = $extra['retest_assignee_id'] ?? $this->resolveRetestAssignee($finding, $actor);
+            $updates['retest_task_status'] = 'open';
         } else {
             $updates['ready_at'] = null;
+
+            if ($previous === 'siap_uji') {
+                $updates['retest_task_status'] = 'done';
+            }
         }
 
         if (FindingWorkflow::isRejection($previous, $status)) {
@@ -130,12 +136,57 @@ class FindingStateService
     }
 
     /**
+     * Tentukan tester yang mendapat tugas uji ulang.
+     */
+    private function resolveRetestAssignee(UatFinding $finding, User $actor): ?int
+    {
+        $candidates = [
+            $finding->testCase?->tester_id,
+            $finding->created_by,
+        ];
+
+        foreach ($candidates as $candidate) {
+            if ($candidate && (int) $candidate !== $actor->id) {
+                return (int) $candidate;
+            }
+        }
+
+        $project = $finding->effectiveProject();
+
+        if ($project) {
+            $tester = $project->members()
+                ->wherePivot('role', 'tester')
+                ->where('users.is_active', true)
+                ->where('users.id', '!=', $actor->id)
+                ->first();
+
+            if ($tester) {
+                return $tester->id;
+            }
+        }
+
+        return $finding->testCase?->tester_id ?: ($finding->created_by ?: $actor->id);
+    }
+
+    /**
      * Notifikasi sesuai jenis transisi.
      */
     private function notify(UatFinding $finding, string $previous, string $status, User $actor): void
     {
         if ($status === 'siap_uji') {
             $this->reviewNotifier->notifyReady($finding, $actor->id);
+
+            $assignee = $finding->retest_assignee_id ? User::query()->find($finding->retest_assignee_id) : null;
+
+            if ($assignee && $assignee->id !== $actor->id && $assignee->wantsNotification('retest_task', 'in_app')) {
+                $this->notifications->notify(
+                    $assignee,
+                    'retest_task',
+                    'Tugas uji ulang: '.$finding->title,
+                    'Temuan sudah diperbaiki dan siap diuji ulang. Target uji: '.($finding->retest_date?->format('d/m/Y') ?? '-').'.',
+                    route('findings.show', $finding),
+                );
+            }
 
             return;
         }

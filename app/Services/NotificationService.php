@@ -21,6 +21,10 @@ class NotificationService
         'change' => 'Perubahan saat ronde UAT berjalan',
         'critical' => 'Temuan kritis/tinggi',
         'digest' => 'Ringkasan harian/mingguan',
+        'retest_task' => 'Tugas uji ulang temuan',
+        'sla_reminder' => 'Pengingat SLA temuan',
+        'sla_escalation' => 'Eskalasi SLA temuan',
+        'test_case_approval' => 'Approval test case',
     ];
 
     public const CHANNELS = [

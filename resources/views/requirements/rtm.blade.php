@@ -10,6 +10,7 @@
             <p>Keterlacakan requirement terhadap test case dan temuan yang terkait.</p>
         </div>
         <div class="page-actions">
+            <a href="{{ route('requirements.rtm.pdf', array_filter(['project_id' => $projectId, 'cycle_id' => $cycleId])) }}" class="btn btn-secondary">Ekspor PDF</a>
             <a href="{{ route('requirements.coverage.export', array_filter(['project_id' => $projectId, 'cycle_id' => $cycleId])) }}" class="btn btn-secondary">Ekspor CSV</a>
             <a href="{{ route('requirements.index') }}" class="btn btn-secondary">Kembali</a>
         </div>
@@ -100,14 +101,16 @@
                                 @php($cases = $requirement->testCases)
                                 @php($executed = $cases->filter(fn ($c) => $c->result !== \App\Models\TestCase::RESULT_NOT_RUN))
                                 @php($allPassed = $cases->isNotEmpty() && $cases->every(fn ($c) => $c->result === \App\Models\TestCase::RESULT_PASSED))
+                                @php($openFindings = $requirement->findings->whereIn('status', \App\Models\UatFinding::OPEN_STATUSES))
                                 @if ($cases->isEmpty())
-                                    <span class="badge badge-failed">Belum tertaut</span>
-                                @elseif ($allPassed)
-                                    <span class="badge badge-passed">Lulus ({{ $cases->count() }} case)</span>
-                                @elseif ($executed->isNotEmpty())
-                                    <span class="badge badge-blocked">Sudah diuji ({{ $executed->count() }}/{{ $cases->count() }})</span>
+                                    <span class="badge badge-failed">Not Covered</span>
+                                    <div class="cell-sub">Belum ada test case tertaut</div>
+                                @elseif ($allPassed && $openFindings->isEmpty())
+                                    <span class="badge badge-passed">Covered</span>
+                                    <div class="cell-sub">Semua {{ $cases->count() }} case lulus</div>
                                 @else
-                                    <span class="badge badge-neutral">Tertaut, belum diuji</span>
+                                    <span class="badge badge-blocked">Partial</span>
+                                    <div class="cell-sub">Sudah diuji {{ $executed->count() }}/{{ $cases->count() }} · {{ $openFindings->count() }} temuan terbuka</div>
                                 @endif
                             </td>
                             <td>
@@ -121,9 +124,9 @@
                             </td>
                             <td>
                                 @forelse ($requirement->findings as $finding)
-                                    <span class="badge {{ in_array($finding->status, \App\Models\UatFinding::OPEN_STATUSES, true) ? 'badge-blocked' : 'badge-passed' }}" style="margin:2px 4px 2px 0">
+                                    <a href="{{ route('findings.show', $finding) }}" class="badge {{ in_array($finding->status, \App\Models\UatFinding::OPEN_STATUSES, true) ? 'badge-blocked' : 'badge-passed' }}" style="margin:2px 4px 2px 0" title="{{ $finding->title }} · {{ $finding->severity }} · {{ $finding->status }}">
                                         {{ \Illuminate\Support\Str::limit($finding->title, 30) }}
-                                    </span>
+                                    </a>
                                 @empty
                                     —
                                 @endforelse

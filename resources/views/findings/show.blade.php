@@ -334,6 +334,36 @@
             <div class="card-body">
                 @error('retest')<div class="error-text" style="margin-bottom:8px">{{ $message }}</div>@enderror
 
+                @if ($finding->retests->isNotEmpty())
+                    <div class="mb-3">
+                        <div class="small" style="font-weight:700;margin-bottom:6px">Riwayat Uji Ulang</div>
+                        <div class="table-wrap">
+                            <table class="data">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Tanggal</th>
+                                        <th scope="col">Hasil</th>
+                                        <th scope="col">Tester</th>
+                                        <th scope="col">Build</th>
+                                        <th scope="col">Catatan</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($finding->retests as $retest)
+                                        <tr>
+                                            <td class="nowrap">{{ $retest->test_date?->format('d/m/Y') ?? $retest->created_at->format('d/m/Y') }}</td>
+                                            <td><span class="badge {{ $retest->result === \App\Models\TestCase::RESULT_PASSED ? 'badge-passed' : ($retest->result === \App\Models\TestCase::RESULT_FAILED ? 'badge-failed' : 'badge-blocked') }}">{{ $retest->result }}</span></td>
+                                            <td class="cell-muted">{{ $retest->tester?->name ?? '—' }}</td>
+                                            <td class="cell-muted">{{ $retest->retest_build ?: '—' }}</td>
+                                            <td class="small">{{ $retest->notes ?: '—' }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                @endif
+
                 <form method="POST" action="{{ route('findings.retest', $finding) }}" class="evidence-upload" enctype="multipart/form-data">
                     @csrf
 
