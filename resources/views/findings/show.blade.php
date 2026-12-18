@@ -28,6 +28,14 @@
                     <button type="submit" class="btn btn-secondary">Kirim ke Issue Tracker</button>
                 </form>
             @endif
+            @if (! auth()->user()->isDeveloper())
+            @can('update', $finding)
+            <form method="POST" action="{{ route('findings.auto-assign', $finding) }}" data-confirm="Tugaskan temuan ini secara otomatis ke developer dengan beban paling ringan?">
+                @csrf
+                <button type="submit" class="btn btn-secondary">Tugaskan Otomatis</button>
+            </form>
+            @endcan
+            @endif
             @can('update', $finding)
             <a href="{{ route('findings.edit', $finding) }}" class="btn btn-primary">Edit</a>
             @endcan

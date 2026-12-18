@@ -102,6 +102,11 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
     Route::delete('/profile/two-factor', [TwoFactorController::class, 'disable'])->name('two-factor.disable');
 
     Route::middleware('not.developer')->group(function () {
+        Route::get('/test-cases/quick-run', [TestCaseController::class, 'quickRun'])->name('test-cases.quick-run');
+        Route::get('/test-cases/risk', [TestCaseController::class, 'risk'])->name('test-cases.risk');
+        Route::get('/test-cases/duplicates', [\App\Http\Controllers\TestCaseDuplicateController::class, 'index'])->name('test-cases.duplicates');
+        Route::post('/test-cases/duplicates/merge', [\App\Http\Controllers\TestCaseDuplicateController::class, 'merge'])->name('test-cases.duplicates.merge');
+        Route::post('/test-cases/duplicates/ignore', [\App\Http\Controllers\TestCaseDuplicateController::class, 'ignore'])->name('test-cases.duplicates.ignore');
         Route::get('/test-cases/import', [TestCaseImportController::class, 'create'])->name('test-cases.import');
         Route::post('/test-cases/import', [TestCaseImportController::class, 'store'])->name('test-cases.import.store');
         Route::post('/test-cases/import/preview', [TestCaseImportController::class, 'preview'])->name('test-cases.import.preview');
@@ -226,6 +231,7 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
         Route::post('/findings/import/preview', [UatFindingImportController::class, 'preview'])->name('findings.import.preview');
         Route::post('/findings/import/confirm', [UatFindingImportController::class, 'confirm'])->name('findings.import.confirm');
         Route::post('/findings/{finding}/retest', [UatFindingController::class, 'retest'])->name('findings.retest');
+        Route::post('/findings/{finding}/auto-assign', [UatFindingController::class, 'autoAssign'])->name('findings.auto-assign');
         Route::post('/findings/{finding}/merge/{duplicate}', [UatFindingController::class, 'merge'])->name('findings.merge');
         Route::post('/findings/{finding}/tracker', [UatFindingController::class, 'pushTracker'])->name('findings.tracker');
     });
@@ -297,6 +303,7 @@ Route::middleware(['auth', 'password.changed', 'not.stakeholder'])->group(functi
     Route::get('/releases', [\App\Http\Controllers\ReleaseController::class, 'index'])->name('releases.index');
     Route::get('/releases/compare', [\App\Http\Controllers\ReleaseController::class, 'compare'])->name('releases.compare');
     Route::get('/releases/{release}/test-plan', [\App\Http\Controllers\ReleaseTestPlanController::class, 'show'])->name('releases.test-plan.show');
+    Route::get('/releases/{release}/readiness', [\App\Http\Controllers\ReleaseController::class, 'readiness'])->name('releases.readiness.show');
 
     Route::middleware('not.developer')->group(function () {
         Route::post('/releases', [\App\Http\Controllers\ReleaseController::class, 'store'])->name('releases.store');

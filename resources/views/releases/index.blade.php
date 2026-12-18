@@ -137,6 +137,7 @@
                             <td>
                                 <div class="actions">
                                     <a href="{{ route('releases.test-plan.show', $release) }}" class="btn btn-secondary btn-sm">Rencana Uji</a>
+                                    <a href="{{ route('releases.readiness.show', $release) }}" class="btn btn-secondary btn-sm">Kesiapan</a>
                                     @if (! auth()->user()->isDeveloper() && ! $release->hasBaseline() && auth()->user()->projectRole($release->test_project_id) !== 'viewer')
                                         <form method="POST" action="{{ route('releases.baseline.freeze', $release) }}" data-confirm="Bekukan baseline test case untuk rilis {{ $release->name }}?">
                                             @csrf

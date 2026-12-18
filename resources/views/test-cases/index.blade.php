@@ -11,6 +11,9 @@
         </div>
         @if (! auth()->user()->isDeveloper())
         <div class="page-actions">
+            <a href="{{ route('test-cases.quick-run', array_filter(['project_id' => $filters['project_id'] ?? null, 'module' => $filters['module'] ?? null, 'result' => $filters['result'] ?? null])) }}" class="btn btn-secondary">Eksekusi Cepat</a>
+            <a href="{{ route('test-cases.risk', array_filter(['project_id' => $filters['project_id'] ?? null])) }}" class="btn btn-secondary">Prioritas Risiko</a>
+            <a href="{{ route('test-cases.duplicates', array_filter(['project_id' => $filters['project_id'] ?? null])) }}" class="btn btn-secondary">Deteksi Duplikat</a>
             <a href="{{ route('test-cases.import') }}" class="btn btn-secondary">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
                 Import

@@ -9,6 +9,7 @@ use App\Models\TestProject;
 use App\Models\UatFinding;
 use App\Models\UatFindingAudit;
 use App\Services\ReleaseGateService;
+use App\Services\ReleaseReadinessService;
 use App\Services\ReleaseWebhook;
 use App\Support\SlaCalculator;
 use App\Support\UatFindingAuditLogger;
@@ -363,6 +364,38 @@ class ReleaseController extends Controller
 
         return redirect()->route('findings.show', $finding)
             ->with('status', 'Temuan regresi berhasil dibuat.');
+    }
+
+    /**
+     * Halaman skor kesiapan rilis beserta tren antar-rilis.
+     */
+    public function readiness(Request $request, Release $release, ReleaseReadinessService $readiness): View
+    {
+        abort_if(! $release->project || ! $release->project->isVisibleTo($request->user()), 403, 'Proyek tidak dapat diakses.');
+
+        $evaluation = $readiness->evaluate($release);
+        $releases = Release::query()
+            ->where('test_project_id', $release->test_project_id)
+            ->orderBy('start_date')
+            ->orderBy('id')
+            ->get();
+
+        $trend = $releases->map(function (Release $item) use ($readiness, $release) {
+            $ev = $readiness->evaluate($item);
+
+            return [
+                'release' => $item,
+                'score' => $ev['score'],
+                'level' => $ev['level'],
+                'current' => $item->id === $release->id,
+            ];
+        });
+
+        return view('releases.readiness', [
+            'release' => $release->load(['project', 'testPlan']),
+            'evaluation' => $evaluation,
+            'trend' => $trend,
+        ]);
     }
 
     /**

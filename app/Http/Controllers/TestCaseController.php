@@ -20,6 +20,8 @@ use App\Services\TestCaseVersionRecorder;
 use App\Services\TestCaseWebhook;
 use App\Support\TestCaseAuditLogger;
 use App\Support\TestCaseFilters;
+use App\Services\TestCaseRiskService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -59,6 +61,61 @@ class TestCaseController extends Controller
                 })
                 ->orderBy('name')
                 ->get(),
+        ]);
+    }
+
+    public function quickRun(Request $request): View
+    {
+        $user = $request->user();
+        $filters = [
+            'project_id' => $request->integer('project_id') ?: null,
+            'module' => trim((string) $request->query('module', '')),
+            'result' => trim((string) $request->query('result', '')),
+        ];
+
+        $cases = TestCase::query()
+            ->visibleTo($user)
+            ->with('project:id,name')
+            ->when($filters['project_id'], fn ($query, $id) => $query->where('test_project_id', $id))
+            ->when($filters['module'] !== '', fn ($query) => $query->where('module', $filters['module']))
+            ->when($filters['result'] !== '', fn ($query) => $query->where('result', $filters['result']))
+            ->orderBy('module')
+            ->orderBy('no')
+            ->orderBy('id')
+            ->limit(200)
+            ->get(['id', 'test_project_id', 'no', 'module', 'test_id', 'function_name', 'script_test', 'procedure_test', 'expected_result', 'result', 'actual_result', 'test_date', 'approval_status']);
+
+        $payload = $cases->map(fn (TestCase $case) => [
+            'id' => $case->id,
+            'test_id' => $case->test_id ?: '#'.$case->id,
+            'module' => $case->module ?: '—',
+            'function_name' => $case->function_name ?: '—',
+            'script_test' => $case->script_test ?: '',
+            'procedure_test' => $case->procedure_test ?: '',
+            'expected_result' => $case->expected_result ?: '',
+            'result' => $case->result,
+            'actual_result' => $case->actual_result ?: '',
+            'project' => $case->project?->name,
+            'url' => route('test-cases.show', $case),
+        ])->values();
+
+        return view('test-cases.quick-run', [
+            'cases' => $payload,
+            'filters' => $filters,
+            'projects' => TestProject::query()->visibleTo($user)->orderBy('name')->get(),
+            'modules' => TestCase::query()->visibleTo($user)->whereNotNull('module')->distinct()->orderBy('module')->pluck('module'),
+        ]);
+    }
+
+    public function risk(Request $request): View
+    {
+        $projectId = $request->integer('project_id') ?: null;
+        $rows = app(TestCaseRiskService::class)->scores($request->user(), $projectId);
+
+        return view('test-cases.risk', [
+            'rows' => $rows,
+            'projectId' => $projectId,
+            'projects' => TestProject::query()->visibleTo($request->user())->orderBy('name')->get(),
         ]);
     }
 
@@ -273,11 +330,15 @@ class TestCaseController extends Controller
     /**
      * Perbarui hasil eksekusi (status, tanggal uji & catatan) langsung dari halaman detail.
      */
-    public function quickUpdate(Request $request, TestCase $testCase): RedirectResponse
+    public function quickUpdate(Request $request, TestCase $testCase): RedirectResponse|JsonResponse
     {
         $this->authorize('update', $testCase);
 
         if ($testCase->isFrozenFor($request->user())) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Test case berada pada ronde UAT yang sudah ditutup.'], 423);
+            }
+
             return back()->withErrors(['change' => 'Test case berada pada ronde UAT yang sudah ditutup. Perubahan hanya dapat dilakukan administrator.']);
         }
 
@@ -298,6 +359,10 @@ class TestCaseController extends Controller
         $changes = TestCaseAuditLogger::diff($testCase, $updates);
 
         if ($changes === []) {
+            if ($request->expectsJson()) {
+                return response()->json(['status' => 'unchanged', 'result' => $testCase->result, 'actual_result' => $testCase->actual_result]);
+            }
+
             return redirect()->route('test-cases.show', $testCase)
                 ->with('status', 'Tidak ada perubahan pada hasil eksekusi.');
         }
@@ -308,6 +373,14 @@ class TestCaseController extends Controller
         TestCaseAuditLogger::log($testCase, TestCaseAudit::ACTION_UPDATED, $changes);
 
         app(TestCaseWebhook::class)->notify($testCase->fresh(), 'test_case.updated');
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'status' => 'updated',
+                'result' => $testCase->fresh()->result,
+                'actual_result' => $testCase->fresh()->actual_result,
+            ]);
+        }
 
         return redirect()->route('test-cases.show', $testCase)
             ->with('status', 'Hasil eksekusi berhasil diperbarui.');

@@ -243,6 +243,49 @@ class UatFindingController extends Controller
     }
 
     /**
+     * Tugaskan temuan ke developer dengan beban paling ringan dan
+     * pengalaman modul yang cocok.
+     */
+    public function autoAssign(Request $request, UatFinding $finding, NotificationService $notifications): RedirectResponse
+    {
+        $this->authorizeProject($finding);
+        $this->authorizeFindingAccess($finding);
+        abort_if($request->user()->cannot('update', $finding), 403);
+        abort_if($request->user()->isDeveloper(), 403);
+
+        $developer = app(\App\Services\FindingAutoAssignService::class)->pick($finding);
+
+        if (! $developer) {
+            return back()->withErrors(['assignee_id' => 'Tidak ada developer aktif yang tersedia untuk penugasan otomatis.']);
+        }
+
+        if ((int) $finding->assignee_id === (int) $developer->id) {
+            return back()->with('status', 'Temuan sudah ditugaskan ke '.$developer->name.'.');
+        }
+
+        $oldAssignee = $finding->assignee?->name ?? ($finding->assignee_id ? '#'.$finding->assignee_id : '—');
+        $finding->update([
+            'assignee_id' => $developer->id,
+            'updated_by' => $request->user()->id,
+        ]);
+
+        UatFindingAuditLogger::log($finding, UatFindingAudit::ACTION_UPDATED, [
+            'PIC' => ['old' => $oldAssignee, 'new' => $developer->name],
+        ], $request->user());
+
+        $notifications->notify(
+            $developer,
+            'status',
+            'Temuan ditugaskan kepada Anda: '.$finding->title,
+            $finding->testCase?->module,
+            route('findings.show', $finding),
+        );
+
+        return redirect()->route('findings.show', $finding)
+            ->with('status', 'Temuan ditugaskan otomatis ke '.$developer->name.'.');
+    }
+
+    /**
      * Gabungkan temuan duplikat ke temuan utama.
      */
     public function merge(Request $request, UatFinding $finding, UatFinding $duplicate, NotificationService $notifications): RedirectResponse
